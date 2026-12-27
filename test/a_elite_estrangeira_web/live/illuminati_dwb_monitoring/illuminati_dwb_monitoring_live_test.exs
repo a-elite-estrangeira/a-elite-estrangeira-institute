@@ -253,7 +253,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLiveTest do
     refute has_element?(view, "p", "Current: #{Path.dirname(scan_dir)}")
   end
 
-  test "export pushes the scan results as JSON for download", %{
+  test "export renders a save link with the scan results as JSON", %{
     conn: conn,
     scan_dir: scan_dir
   } do
@@ -265,13 +265,22 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLiveTest do
     |> element("button", "Scan this folder")
     |> render_click()
 
-    view
-    |> element("button", "Export results")
-    |> render_click()
+    html =
+      view
+      |> element("button", "Export results")
+      |> render_click()
 
     filename = "dwb-monitoring-#{Path.basename(scan_dir)}.json"
 
-    assert_push_event(view, "download_results", %{filename: ^filename})
+    assert has_element?(view, "a[download='#{filename}']", "Save #{filename}")
+
+    [_, base64] =
+      Regex.run(~r/href="data:application\/json;base64,([^"]+)"/, html)
+
+    data = base64 |> Base.decode64!() |> Jason.decode!()
+    assert data["folder"] == scan_dir
+    assert data["total_lines"] == 6
+    assert length(data["files"]) == 3
   end
 
   test "export before any scan shows an error instead of crashing", %{conn: conn} do
@@ -294,12 +303,15 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLiveTest do
     |> element("button", "Scan this folder")
     |> render_click()
 
-    view
-    |> element("button", "Export results")
-    |> render_click()
+    html =
+      view
+      |> element("button", "Export results")
+      |> render_click()
 
-    assert_push_event(view, "download_results", %{json: json})
-    data = Jason.decode!(json)
+    [_, base64] =
+      Regex.run(~r/href="data:application\/json;base64,([^"]+)"/, html)
+
+    data = base64 |> Base.decode64!() |> Jason.decode!()
     [first | _] = data["files"]
     assert is_integer(first["mtime"])
     refute Map.has_key?(first, "sha256")
