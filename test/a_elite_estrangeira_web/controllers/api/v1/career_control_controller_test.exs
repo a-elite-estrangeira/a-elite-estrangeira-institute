@@ -42,7 +42,16 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
     overview = json_response(conn, 200)
 
     assert overview["actions"] ==
-             ["import", "check_session", "remove_import", "generate_resumes", "swap_resumes"]
+             [
+               "import",
+               "check_session",
+               "remove_import",
+               "generate_resumes",
+               "swap_resumes",
+               "list_files",
+               "select_file",
+               "clear_selection"
+             ]
 
     assert Enum.map(overview["resumes"], & &1["name"]) == [full["name"], lean["name"]]
   end
@@ -104,5 +113,55 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
     assert body["state"] == "error"
     assert body["error"] == "no surface"
     assert length(body["resumes"]) == 2
+  end
+
+  test "internal explorer lists, selects and swap uploads the selection",
+       %{conn: conn, dir: dir} do
+    File.mkdir_p!(dir)
+    first = Path.join(dir, "chosen-first.pdf")
+    second = Path.join(dir, "chosen-second.pdf")
+    File.write!(first, "%PDF-1.4 first")
+    File.write!(second, "%PDF-1.4 second")
+
+    conn = post(conn, "/api/v1/career-control/actions", %{"action" => "list_files"})
+    body = json_response(conn, 200)
+    assert body["ok"] == true
+    names = Enum.map(body["explorer"]["entries"], & &1["name"])
+    assert "chosen-first.pdf" in names
+    assert "chosen-second.pdf" in names
+
+    for path <- [first, second] do
+      conn =
+        post(build_conn(), "/api/v1/career-control/actions", %{
+          "action" => "select_file",
+          "path" => path
+        })
+
+      assert json_response(conn, 200)["ok"] == true
+    end
+
+    tool = Path.join(dir, "fake-cdp.py")
+
+    File.write!(tool, """
+    import base64, json, sys
+    payload = json.loads(base64.b64decode(sys.argv[2]))
+    assert [p.split("/")[-1] for p in payload["files"]] == ["chosen-first.pdf", "chosen-second.pdf"], payload
+    print(json.dumps({"ok": True, "route": "external", "rings": [], "attached": "chosen-second.pdf", "elapsed_ms": 10}))
+    """)
+
+    previous = System.get_env("ELITE_OPERATOR_TOOL")
+    System.put_env("ELITE_OPERATOR_TOOL", tool)
+
+    on_exit(fn ->
+      if previous,
+        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
+        else: System.delete_env("ELITE_OPERATOR_TOOL")
+    end)
+
+    conn = post(build_conn(), "/api/v1/career-control/actions", %{"action" => "swap_resumes"})
+    body = json_response(conn, 200)
+    assert body["ok"] == true
+    assert body["attached"] == "chosen-second.pdf"
+    assert Enum.map(body["resumes"], & &1["name"]) == ["chosen-first.pdf", "chosen-second.pdf"]
   end
 end

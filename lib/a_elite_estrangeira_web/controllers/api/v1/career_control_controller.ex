@@ -4,19 +4,31 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   use AEliteEstrangeiraWeb, :controller
 
   alias AEliteEstrangeira.BrowserProfileImport
+  alias AEliteEstrangeira.CareerFileExplorer
   alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.CareerSession
   alias AEliteEstrangeira.OperatorTool
 
-  @actions ["import", "check_session", "remove_import", "generate_resumes", "swap_resumes"]
-  @swap_timeout_ms 180_000
+  @actions [
+    "import",
+    "check_session",
+    "remove_import",
+    "generate_resumes",
+    "swap_resumes",
+    "list_files",
+    "select_file",
+    "clear_selection"
+  ]
+  @swap_timeout_ms 420_000
 
   def index(conn, params) do
     json(conn, overview(params["objective"]))
   end
 
   def run_action(conn, %{"action" => "import"}) do
-    Task.Supervisor.start_child(AEliteEstrangeira.TaskSupervisor, fn -> BrowserProfileImport.import_personal() end)
+    Task.Supervisor.start_child(AEliteEstrangeira.TaskSupervisor, fn ->
+      BrowserProfileImport.import_personal()
+    end)
 
     conn
     |> put_status(202)
@@ -29,8 +41,11 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
 
   def run_action(conn, %{"action" => "remove_import", "confirm" => true}) do
     case BrowserProfileImport.remove_import([], true) do
-      :ok -> json(conn, %{action: "remove_import", state: "removed", overview: overview(nil)})
-      {:error, reason} -> json(conn, %{action: "remove_import", state: "error", error: inspect(reason)})
+      :ok ->
+        json(conn, %{action: "remove_import", state: "removed", overview: overview(nil)})
+
+      {:error, reason} ->
+        json(conn, %{action: "remove_import", state: "error", error: inspect(reason)})
     end
   end
 
@@ -65,10 +80,53 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
     end
   end
 
+  def run_action(conn, %{"action" => "list_files"} = params) do
+    case CareerFileExplorer.list(params["path"], resume_dir: resume_dir()) do
+      {:ok, listing} ->
+        json(conn, %{action: "list_files", ok: true, explorer: listing})
+
+      {:error, reason} ->
+        conn
+        |> put_status(422)
+        |> json(%{action: "list_files", ok: false, error: inspect(reason)})
+    end
+  end
+
+  def run_action(conn, %{"action" => "select_file", "path" => path}) do
+    case CareerFileExplorer.select(path, resume_dir: resume_dir()) do
+      {:ok, result} ->
+        json(conn, %{action: "select_file", ok: true, selected: result.selected})
+
+      {:error, reason} ->
+        conn
+        |> put_status(422)
+        |> json(%{action: "select_file", ok: false, error: inspect(reason)})
+    end
+  end
+
+  def run_action(conn, %{"action" => "clear_selection"}) do
+    {:ok, result} = CareerFileExplorer.clear_selection(resume_dir: resume_dir())
+    json(conn, %{action: "clear_selection", ok: true, selected: result.selected})
+  end
+
   def run_action(conn, %{"action" => "swap_resumes"}) do
-    case CareerResume.generate(dir: resume_dir()) do
-      {:ok, generated} -> json(conn, swap(generated))
-      {:error, reason} -> json(conn, swap_error([], "resume generation failed: #{inspect(reason)}"))
+    case CareerFileExplorer.selected_paths(resume_dir: resume_dir()) do
+      [] ->
+        case CareerResume.generate(dir: resume_dir()) do
+          {:ok, generated} ->
+            json(conn, swap(generated))
+
+          {:error, reason} ->
+            json(conn, swap_error([], "resume generation failed: #{inspect(reason)}"))
+        end
+
+      paths ->
+        resumes =
+          Enum.map(paths, fn path ->
+            %{name: Path.basename(path), path: path, variant: "selected"}
+          end)
+
+        json(conn, swap(%{resumes: resumes}))
     end
   end
 
@@ -157,6 +215,10 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
       personal_detected: personal != nil,
       import_status: BrowserProfileImport.import_status(),
       resumes: CareerResume.existing(dir: resume_dir()),
+      explorer: %{
+        roots: CareerFileExplorer.roots(resume_dir: resume_dir()),
+        selected: CareerFileExplorer.selected(resume_dir: resume_dir())
+      },
       actions: @actions
     }
   end

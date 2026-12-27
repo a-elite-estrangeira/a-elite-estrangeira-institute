@@ -184,6 +184,10 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError(
                 "resume_swap files must be a list of 1-8 file paths")
         parsed["files"] = files
+        method = payload.get("method", "dialog")
+        if method not in ("dialog", "drop"):
+            raise ValueError("resume_swap method must be dialog or drop")
+        parsed["method"] = method
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
         parsed["text"] = (_check_text_arg("text", args[1], 500)
@@ -625,6 +629,109 @@ def heal_candidates(cdp, role, text):
 DESKTOP_PS = r"""
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+if (-not ('EliteMouse' -as [type])) {
+  Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class EliteMouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, string l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, System.Text.StringBuilder s, int n);
+  public static bool ForceForeground(IntPtr hwnd) {
+    IntPtr fg = GetForegroundWindow();
+    uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero);
+    uint curThread = GetCurrentThreadId();
+    bool attached = false;
+    if (fgThread != curThread) attached = AttachThreadInput(curThread, fgThread, true);
+    ShowWindow(hwnd, 9);
+    BringWindowToTop(hwnd);
+    bool ok = SetForegroundWindow(hwnd);
+    if (attached) AttachThreadInput(curThread, fgThread, false);
+    return ok;
+  }
+}
+'@
+}
+function FocusTopWindow($el) {
+  try {
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+    $current = $el
+    while ($true) {
+      $parent = $walker.GetParent($current)
+      if ($null -eq $parent) { break }
+      if ([System.Windows.Automation.Automation]::Compare($parent, $rootEl)) { break }
+      $current = $parent
+    }
+    $hwnd = $current.Current.NativeWindowHandle
+    if ($hwnd -ne 0) {
+      [EliteMouse]::ForceForeground([IntPtr]$hwnd) | Out-Null
+      Start-Sleep -Milliseconds 350
+    }
+  } catch { }
+}
+function ClickElement($el) {
+  try {
+    if ($el.Current.IsOffscreen) { return $false }
+    $hwnd = $el.Current.NativeWindowHandle
+    if ($hwnd -ne 0) {
+      [EliteMouse]::PostMessage([IntPtr]$hwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+      Start-Sleep -Milliseconds 400
+      return $true
+    }
+    FocusTopWindow $el
+    $r = $el.Current.BoundingRectangle
+    if ($r.Width -lt 2 -or $r.Height -lt 2) { return $false }
+    $x = [int]($r.X + $r.Width / 2)
+    $y = [int]($r.Y + $r.Height / 2)
+    [EliteMouse]::SetCursorPos($x, $y) | Out-Null
+    Start-Sleep -Milliseconds 120
+    [EliteMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 60
+    [EliteMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+    return $true
+  } catch { return $false }
+}
+function EscapeSendKeys($text) {
+  return ($text -replace '([+^%~(){}[\]])', '{$1}')
+}
+function TypeIntoElement($el, $value) {
+  try {
+    $hwnd = $el.Current.NativeWindowHandle
+    if ($hwnd -ne 0) {
+      [EliteMouse]::SendMessage([IntPtr]$hwnd, 0x000C, [IntPtr]::Zero, [string]$value) | Out-Null
+      Start-Sleep -Milliseconds 250
+      return $true
+    }
+    FocusTopWindow $el
+    $el.SetFocus()
+    Start-Sleep -Milliseconds 250
+    [System.Windows.Forms.SendKeys]::SendWait('^a')
+    Start-Sleep -Milliseconds 80
+    [System.Windows.Forms.SendKeys]::SendWait((EscapeSendKeys ([string]$value)))
+    Start-Sleep -Milliseconds 200
+    return $true
+  } catch { return $false }
+}
+function LegacyValue($el) {
+  $pattern = $null
+  try {
+    if ($el.TryGetCurrentPattern(
+        [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,
+        [ref]$pattern)) { return $pattern.Current.Value }
+  } catch { }
+  return $null
+}
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $script:NodeCount = 0
@@ -846,6 +953,10 @@ if ($mode -eq 'list') {
         try { $readBack = $pattern.Current.Value } catch { }
       }
     } catch { $dead = $true }
+    if (-not $isSet -and -not $dead -and (TypeIntoElement $el $request.value)) {
+      $isSet = $true
+      $patternName = 'type'
+    }
     Start-Sleep -Milliseconds 200
     try { $readName = $el.Current.Name } catch { }
     if ($null -eq $readBack) {
@@ -855,6 +966,15 @@ if ($mode -eq 'list') {
             [System.Windows.Automation.ValuePattern]::Pattern,
             [ref]$pattern)) { $readBack = $pattern.Current.Value }
       } catch { }
+    }
+    if ($null -eq $readBack -or $readBack -eq '') {
+      $legacy = LegacyValue $el
+      if ($legacy) { $readBack = $legacy }
+    }
+    if (($null -eq $readBack -or $readBack -eq '') -and $el.Current.NativeWindowHandle -ne 0) {
+      $sb = New-Object Text.StringBuilder 1024
+      [EliteMouse]::GetWindowText([IntPtr]$el.Current.NativeWindowHandle, $sb, 1024) | Out-Null
+      if ($sb.Length -gt 0) { $readBack = $sb.ToString() }
     }
     $verified = ($null -ne $readBack -and $readBack -eq [string]$request.value) -or
       ($null -ne $readName -and $readName -eq [string]$request.value)
@@ -880,6 +1000,9 @@ if ($mode -eq 'list') {
     } catch { $dead = $true }
     if (-not $acted -and -not $dead -and (TryLegacyDefault $el)) {
       $acted = $true; $patternName = 'legacy'
+    }
+    if (-not $acted -and -not $dead -and (ClickElement $el)) {
+      $acted = $true; $patternName = 'mouse'
     }
     Start-Sleep -Milliseconds 600
     @{ ok = $acted; acted = $acted; dead = $dead; stale = $false;
@@ -1691,49 +1814,78 @@ def desktop(mode, text="", runner=None, cache_path=None, value=None,
             "phases": phases.as_list()}
 
 
-RESUME_SCOPE = "//form[name='A Elite Estrangeira']"
+RESUME_EXTERNAL_SCOPE = "//form[name*='LinkedIn - Brave']"
+RESUME_EMBEDDED_SCOPE = "//form[name='A Elite Estrangeira']"
+RESUME_SCOPE = RESUME_EXTERNAL_SCOPE
 RESUME_MAX_BYTES = 2 * 1024 * 1024
-RESUME_STOP_MARKERS = ("checkpoint", "sign in", "log in", "login")
-RESUME_JOBS_SELECTORS = (
-    RESUME_SCOPE + "//link[name='Jobs']",
-    RESUME_SCOPE + "//link[name*='Jobs']",
-    RESUME_SCOPE + "//listitem[name='Jobs']//link",
-)
-RESUME_PREFERENCES_SELECTORS = (
-    RESUME_SCOPE + "//link[name='Preferences']",
-    RESUME_SCOPE + "//button[name='Preferences']",
-    RESUME_SCOPE + "//listitem[name='Preferences']//link",
-    RESUME_SCOPE + "//*[name='Preferences']",
-)
-RESUME_DATA_SELECTORS = (
-    RESUME_SCOPE + "//link[name='Resumes and application data']",
-    RESUME_SCOPE + "//button[name='Resumes and application data']",
-    RESUME_SCOPE + "//link[name*='Resumes and application data']",
-    RESUME_SCOPE + "//*[name='Resumes and application data']",
-)
-RESUME_UPLOAD_SELECTORS = (
-    RESUME_SCOPE + "//button[name='Upload resume']",
-    RESUME_SCOPE + "//button[name='Upload']",
-    RESUME_SCOPE + "//link[name='Upload resume']",
-    RESUME_SCOPE + "//link[name='Upload']",
-    RESUME_SCOPE + "//*[name='Upload resume']",
-    RESUME_SCOPE + "//*[name='Upload']",
-)
+RESUME_STOP_MARKERS = ("checkpoint", "sign in", "log in")
+RESUME_MAX_ATTEMPTS = 3
+RESUME_JOBS_URL = "https://www.linkedin.com/jobs/"
+
+
+def _resume_selectors(scope):
+    return {
+        "jobs": (
+            scope + "//link[name='Jobs']",
+            scope + "//link[name*='Jobs']",
+            scope + "//listitem[name='Jobs']//link",
+        ),
+        "preferences": (
+            scope + "//link[name='Preferences']",
+            scope + "//button[name='Preferences']",
+            scope + "//listitem[name='Preferences']//link",
+            scope + "//*[name='Preferences']",
+        ),
+        "data": (
+            scope + "//*[name*='Resumes and application data']",
+            scope + "//link[name='Resumes and application data']",
+            scope + "//button[name='Resumes and application data']",
+        ),
+        "upload": (
+            scope + "//button[name='Upload resume']",
+            scope + "//button[name='Upload']",
+            scope + "//link[name='Upload resume']",
+            scope + "//*[name='Upload resume']",
+        ),
+        "done": (
+            scope + "//button[name='Done']",
+            scope + "//button[name='Save']",
+        ),
+        "heading": scope + "//text[name='Resumes and application data']",
+        "pdfs": scope + "//*[name*='.pdf']",
+    }
+
+
 RESUME_DIALOG_EDIT_SELECTORS = (
+    "//form[name*='LinkedIn - Brave']//form[class='#32770']"
+    "//container[class='Edit']",
+    "//form[name='A Elite Estrangeira']//form[class='#32770']"
+    "//container[class='Edit']",
+    "//form[class='#32770']//container[class='Edit']",
     "//form[name='Open']//text[name*='File name']",
     "//form[name='Open']//combobox[name*='File name']",
     "//form[name='Abrir']//text[name*='Nome do arquivo']",
     "//form[name='Abrir']//combobox[name*='Nome do arquivo']",
     "//text[name*='File name']",
     "//combobox[name*='File name']",
-    "//text[name*='Nome do arquivo']",
-    "//combobox[name*='Nome do arquivo']",
 )
 RESUME_DIALOG_OPEN_SELECTORS = (
+    "//form[name*='LinkedIn - Brave']//form[class='#32770']"
+    "//container[name='Open'][class='Button']",
+    "//form[name*='LinkedIn - Brave']//form[class='#32770']"
+    "//container[name='Abrir'][class='Button']",
+    "//form[class='#32770']//container[name='Open'][class='Button']",
+    "//form[class='#32770']//container[name='Abrir'][class='Button']",
     "//form[name='Open']//button[name='Open']",
     "//form[name='Abrir']//button[name='Abrir']",
     "//button[name='Open']",
     "//button[name='Abrir']",
+)
+RESUME_DIALOG_PRESENT_SELECTORS = (
+    "//form[name*='LinkedIn - Brave']//form[class='#32770']"
+    "//container[name='File name:']",
+    "//form[name='A Elite Estrangeira']//form[class='#32770']"
+    "//container[name='File name:']",
 )
 
 
@@ -1786,6 +1938,216 @@ def _validate_resume_files(files):
     return validated
 
 
+def _brave_exe():
+    candidates = []
+    env_exe = os.environ.get("ELITE_BRAVE_EXE")
+    if env_exe:
+        candidates.append(env_exe)
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(var)
+        if base:
+            candidates.append(os.path.join(
+                base, "BraveSoftware", "Brave-Browser", "Application",
+                "brave.exe"))
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def _brave_profile_dir():
+    here = os.path.dirname(os.path.abspath(__file__))
+    metadata = os.path.join(
+        here, "..", "..", "browser-data", "imported", "brave-personal",
+        "import.json")
+    try:
+        with open(metadata, encoding="utf-8") as handle:
+            profile_dir = json.load(handle).get("profile_dir")
+    except (OSError, ValueError):
+        return None
+    if profile_dir == "Default" or str(profile_dir).startswith("Profile "):
+        return profile_dir
+    return None
+
+
+def _launch_external_brave():
+    exe = _brave_exe()
+    profile_dir = _brave_profile_dir()
+    if not exe or not profile_dir:
+        return {"ok": False,
+                "error": "brave executable or imported profile not found"}
+    import subprocess
+    try:
+        subprocess.Popen(
+            [exe, f"--profile-directory={profile_dir}", "--new-window",
+             RESUME_JOBS_URL],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True)
+    except OSError as exc:
+        return {"ok": False, "error": _cap_str(exc, 300)}
+    return {"ok": True, "profile_dir": profile_dir}
+
+
+DRAG_PS = r"""
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+if (-not ('EliteMouse' -as [type])) {
+  Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class EliteMouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+  public static bool ForceForeground(IntPtr hwnd) {
+    IntPtr fg = GetForegroundWindow();
+    uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero);
+    uint curThread = GetCurrentThreadId();
+    bool attached = false;
+    if (fgThread != curThread) attached = AttachThreadInput(curThread, fgThread, true);
+    ShowWindow(hwnd, 9);
+    BringWindowToTop(hwnd);
+    bool ok = SetForegroundWindow(hwnd);
+    if (attached) AttachThreadInput(curThread, fgThread, false);
+    return ok;
+  }
+}
+'@
+}
+$request = ConvertFrom-Json $env:ELITE_DRAG_ARG
+$file = [string]$request.file
+$targetX = [int]$request.x
+$targetY = [int]$request.y
+$folder = Split-Path $file
+$name = Split-Path $file -Leaf
+$base = [IO.Path]::GetFileNameWithoutExtension($name)
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+function ExplorerWindows {
+  $found = @()
+  $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+    [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($w in $wins) {
+    try { if ($w.Current.ClassName -eq 'CabinetWClass') { $found += $w } } catch { }
+  }
+  return $found
+}
+$before = @{}
+foreach ($w in (ExplorerWindows)) {
+  try { $before[[int]$w.Current.NativeWindowHandle] = $true } catch { }
+}
+Start-Process explorer.exe -ArgumentList $folder
+$win = $null
+$deadline = [DateTime]::UtcNow.AddSeconds(10)
+while (-not $win -and [DateTime]::UtcNow -lt $deadline) {
+  foreach ($w in (ExplorerWindows)) {
+    try {
+      if (-not $before.ContainsKey([int]$w.Current.NativeWindowHandle)) { $win = $w; break }
+    } catch { }
+  }
+  if (-not $win) { Start-Sleep -Milliseconds 300 }
+}
+if (-not $win) {
+  @{ ok = $false; error = 'explorer window did not appear' } | ConvertTo-Json -Compress
+  return
+}
+$owned = $true
+Start-Sleep -Milliseconds 800
+try {
+  $pattern = $null
+  if ($win.TryGetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern, [ref]$pattern)) {
+    if ($pattern.Current.CanMove) { $pattern.Move(0, 0) }
+    if ($pattern.Current.CanResize) { $pattern.Resize(520, 420) }
+  }
+} catch { }
+Start-Sleep -Milliseconds 500
+$item = $null
+$deadline = [DateTime]::UtcNow.AddSeconds(10)
+while (-not $item -and [DateTime]::UtcNow -lt $deadline) {
+  try {
+    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($el in $all) {
+      try {
+        if ($el.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and
+            ($el.Current.Name -eq $name -or $el.Current.Name -eq $base)) { $item = $el; break }
+      } catch { }
+    }
+  } catch { }
+  if (-not $item) { Start-Sleep -Milliseconds 300 }
+}
+if (-not $item) {
+  @{ ok = $false; error = "file item not in explorer: $name" } | ConvertTo-Json -Compress
+  return
+}
+foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+    [System.Windows.Automation.Condition]::TrueCondition)) {
+  try {
+    if ($w.Current.Name -like '*LinkedIn - Brave') {
+      [EliteMouse]::ForceForeground(
+        [IntPtr]$w.Current.NativeWindowHandle) | Out-Null
+      Start-Sleep -Milliseconds 350
+    }
+  } catch { }
+}
+try { $win.SetFocus() } catch { }
+Start-Sleep -Milliseconds 300
+$r = $item.Current.BoundingRectangle
+$startX = [int]($r.X + $r.Width / 2)
+$startY = [int]($r.Y + $r.Height / 2)
+try { $item.SetFocus() } catch { }
+Start-Sleep -Milliseconds 300
+[EliteMouse]::SetCursorPos($startX, $startY) | Out-Null
+Start-Sleep -Milliseconds 250
+[EliteMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 400
+$steps = 28
+for ($i = 1; $i -le $steps; $i++) {
+  $x = [int]($startX + ($targetX - $startX) * $i / $steps)
+  $y = [int]($startY + ($targetY - $startY) * $i / $steps)
+  [EliteMouse]::SetCursorPos($x, $y) | Out-Null
+  Start-Sleep -Milliseconds 45
+}
+Start-Sleep -Milliseconds 500
+[EliteMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 800
+try {
+  $pattern = $null
+  if ($win.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$pattern)) {
+    $pattern.Close()
+  }
+} catch { }
+@{ ok = $true; from = @($startX, $startY); to = @($targetX, $targetY); file = $name } |
+  ConvertTo-Json -Compress
+"""
+
+
+def _drag_file_to(path, x, y):
+    import subprocess
+    try:
+        env = dict(os.environ, ELITE_DRAG_ARG=json.dumps(
+            {"file": path, "x": int(x), "y": int(y)}))
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-Command", "& {\n" + DRAG_PS + "\n}"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=60, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": _cap_str(exc, 300)}
+    out = (result.stdout or "").strip()
+    if not out:
+        return {"ok": False, "error": _cap_str(result.stderr or "", 300)}
+    try:
+        return json.loads(out[out.index("{"):], strict=False)
+    except ValueError:
+        return {"ok": False, "error": _cap_str(out, 300)}
+
+
 class _ResumeFailure(Exception):
     def __init__(self, error, ring, stop=None):
         super().__init__(error)
@@ -1796,7 +2158,9 @@ class _ResumeFailure(Exception):
 
 def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
                 cache_path=None, sleep=time.sleep, clock=time.monotonic,
-                wait_timeout=45.0, poll_interval=0.5):
+                wait_timeout=45.0, poll_interval=0.5, launcher=None,
+                max_attempts=RESUME_MAX_ATTEMPTS, method="dialog",
+                drag_fn=None):
     if desktop_fn is None:
         def desktop_fn(mode, text, value=None, fresh=False):
             return desktop(mode, text, runner=runner,
@@ -1804,9 +2168,15 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
     if emit_event is None:
         def emit_event(event):
             print(json.dumps(event, ensure_ascii=False), flush=True)
+    if launcher is None:
+        launcher = _launch_external_brave
+    if drag_fn is None:
+        drag_fn = _drag_file_to
     started = clock()
     rings = []
     initial = {"pdfs": [], "on_page": False}
+    route = {"name": None, "scope": None, "selectors": None}
+    recoveries = []
 
     def elapsed_ms(since=None):
         return int(round((clock() - (started if since is None else since))
@@ -1836,22 +2206,27 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
         return None, None
 
     def read_state():
+        selectors = route["selectors"]
+        scope = route["scope"]
+        upload, upload_result = first_selector(
+            selectors["upload"], fresh_first=True)
+        upload_rect = None
+        if upload_result:
+            found = upload_result.get("found") or []
+            if found and isinstance(found[0], dict):
+                upload_rect = found[0].get("rect")
+        heading = bool(upload) or total_of(find(selectors["heading"])) > 0
+        pdfs = _resume_pdf_names(names_of(find(selectors["pdfs"])))
+        on_page = heading or bool(upload)
         stop = None
-        for position, marker in enumerate(RESUME_STOP_MARKERS):
-            result = find(f"{RESUME_SCOPE}//*[name*='{marker}']",
-                          fresh=position == 0)
-            stop = _resume_stop_marker(names_of(result))
-            if stop:
-                break
-        pdfs = _resume_pdf_names(names_of(
-            find(RESUME_SCOPE + "//*[name*='.pdf']")))
-        upload, _ = first_selector(RESUME_UPLOAD_SELECTORS)
-        heading = total_of(find(
-            RESUME_SCOPE
-            + "//text[name='Resumes and application data']")) > 0
-        on_page = heading or bool(
-            upload and ("Upload resume" in upload or pdfs))
+        if not on_page:
+            for marker in RESUME_STOP_MARKERS:
+                result = find(f"{scope}//*[name*='{marker}']")
+                stop = _resume_stop_marker(names_of(result))
+                if stop:
+                    break
         return {"stop": stop, "pdfs": pdfs, "upload": upload,
+                "upload_rect": upload_rect,
                 "heading": heading, "on_page": on_page}
 
     def check_stop(state, ring):
@@ -1860,17 +2235,6 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
                 f"stop declared: {state['stop']} surface detected",
                 ring, stop=state["stop"])
 
-    def wait_for(label, predicate, ring):
-        deadline = clock() + wait_timeout
-        while True:
-            value = predicate()
-            if value:
-                return value
-            if clock() >= deadline:
-                raise _ResumeFailure(
-                    f"timed out waiting for {label}", ring)
-            sleep(poll_interval)
-
     def act_selector(selector, label, ring):
         result = desktop_fn("act", selector)
         if not isinstance(result, dict) or not result.get("ok"):
@@ -1878,11 +2242,104 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
             raise _ResumeFailure(f"{label}: {error}", ring)
         return result
 
-    def act_first(selectors, label, ring):
-        selector, _ = first_selector(selectors, fresh_first=True)
+    def try_act_first(selectors, label, ring):
+        selector, _ = first_selector(selectors)
         if not selector:
-            raise _ResumeFailure(f"{label} element not found", ring)
-        return act_selector(selector, label, ring)
+            return False
+        act_selector(selector, label, ring)
+        return True
+
+    def dialog_selector():
+        return first_selector(RESUME_DIALOG_PRESENT_SELECTORS)[0]
+
+    def ensure_modal(ring, reason="open"):
+        selectors = route["selectors"]
+        deadline = clock() + wait_timeout
+        while True:
+            state = read_state()
+            check_stop(state, ring)
+            if state["on_page"]:
+                return state
+            progressed = False
+            for key, label in (("data", "Resumes and application data"),
+                               ("preferences", "Preferences"),
+                               ("jobs", "Jobs link")):
+                if try_act_first(selectors[key], label, ring):
+                    progressed = True
+                    break
+            if clock() >= deadline:
+                raise _ResumeFailure(
+                    f"timed out reaching resumes modal ({reason})", ring)
+            if not progressed:
+                sleep(poll_interval)
+            else:
+                sleep(min(poll_interval, 1.0))
+
+    def surface_present(scope):
+        selectors = _resume_selectors(scope)
+        for position, key in enumerate(("upload", "jobs")):
+            selector, _ = first_selector(
+                selectors[key], fresh_first=position == 0)
+            if selector:
+                return True
+        return False
+
+    def pick_route(ring):
+        external = _resume_selectors(RESUME_EXTERNAL_SCOPE)
+        if surface_present(RESUME_EXTERNAL_SCOPE):
+            route.update(name="external", scope=RESUME_EXTERNAL_SCOPE,
+                         selectors=external)
+            return
+        launched = launcher()
+        if isinstance(launched, dict) and launched.get("ok"):
+            deadline = clock() + wait_timeout
+            while clock() < deadline:
+                if surface_present(RESUME_EXTERNAL_SCOPE):
+                    route.update(name="external",
+                                 scope=RESUME_EXTERNAL_SCOPE,
+                                 selectors=external)
+                    return
+                sleep(poll_interval)
+        if surface_present(RESUME_EMBEDDED_SCOPE):
+            route.update(name="embedded", scope=RESUME_EMBEDDED_SCOPE,
+                         selectors=_resume_selectors(RESUME_EMBEDDED_SCOPE))
+            return
+        error = ""
+        if isinstance(launched, dict) and launched.get("error"):
+            error = f"; external launch: {launched['error']}"
+        raise _ResumeFailure(
+            f"no career surface found external or embedded{error}", ring)
+
+    def wait_dialog(ring, timeout):
+        deadline = clock() + timeout
+        while True:
+            selector = first_selector(RESUME_DIALOG_EDIT_SELECTORS)[0]
+            if selector:
+                return selector
+            if clock() >= deadline:
+                return None
+            sleep(poll_interval)
+
+    def wait_filename(item, ring, timeout):
+        deadline = clock() + timeout
+        missing_since = None
+        while True:
+            state = read_state()
+            check_stop(state, ring)
+            visible = item["filename"].lower() in [
+                name.lower() for name in state["pdfs"]]
+            if visible and not dialog_selector():
+                return state
+            if not state["on_page"] and not dialog_selector():
+                if missing_since is None:
+                    missing_since = clock()
+                elif clock() - missing_since >= min(3.0, timeout):
+                    return None
+            else:
+                missing_since = None
+            if clock() >= deadline:
+                return None
+            sleep(poll_interval)
 
     try:
         validated = _validate_resume_files(files)
@@ -1890,99 +2347,119 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
         return {"ok": False, "error": _cap_str(exc, 500), "ring": 0,
                 "rings": rings, "elapsed_ms": elapsed_ms()}
     try:
-        state = read_state()
-        initial = {"pdfs": state["pdfs"], "on_page": state["on_page"]}
-        check_stop(state, 1)
-        if not state["on_page"]:
-            act_first(RESUME_JOBS_SELECTORS, "Jobs link", 1)
-
-            def after_jobs():
-                current = read_state()
-                check_stop(current, 1)
-                if current["on_page"]:
-                    return current
-                selector, _ = first_selector(
-                    RESUME_PREFERENCES_SELECTORS)
-                if selector:
-                    current["preferences"] = selector
-                    return current
-                return None
-
-            state = wait_for("Preferences", after_jobs, 1)
-            if not state["on_page"]:
-                act_selector(state["preferences"], "Preferences", 1)
-
-                def after_preferences():
-                    current = read_state()
-                    check_stop(current, 1)
-                    if current["on_page"]:
-                        return current
-                    selector, _ = first_selector(RESUME_DATA_SELECTORS)
-                    if selector:
-                        current["data"] = selector
-                        return current
-                    return None
-
-                state = wait_for("Resumes and application data",
-                                 after_preferences, 1)
-                if not state["on_page"]:
-                    act_selector(state["data"],
-                                 "Resumes and application data", 1)
-
-                    def on_resumes_page():
-                        current = read_state()
-                        check_stop(current, 1)
-                        return current if current["on_page"] else None
-
-                    state = wait_for("resumes page", on_resumes_page, 1)
+        pick_route(1)
+        state = ensure_modal(1, "initial")
+        initial = {"pdfs": state["pdfs"], "on_page": state["on_page"],
+                   "route": route["name"]}
+        verified = set()
         for ring, item in enumerate(validated, 1):
             ring_started = clock()
-            state = read_state()
-            check_stop(state, ring)
-            if not state["on_page"] or not state["upload"]:
-                raise _ResumeFailure(
-                    "upload control not found on resumes page", ring)
-            act_selector(state["upload"], "Upload resume", ring)
-            edit_selector = wait_for(
-                "file dialog",
-                lambda: first_selector(RESUME_DIALOG_EDIT_SELECTORS,
-                                       fresh_first=True)[0],
-                ring)
-            result = desktop_fn("set", edit_selector, value=item["path"])
-            if not isinstance(result, dict) or not result.get("ok"):
-                error = (result or {}).get("error") or "set failed"
-                raise _ResumeFailure(f"File name set: {error}", ring)
-            if result.get("verified") is False:
-                raise _ResumeFailure(
-                    "File name value was not verified", ring)
-            act_first(RESUME_DIALOG_OPEN_SELECTORS, "Open button", ring)
-
-            def filename_visible():
-                current = read_state()
-                check_stop(current, ring)
-                visible = item["filename"].lower() in [
-                    name.lower() for name in current["pdfs"]]
-                if not visible:
-                    return None
-                dialog, _ = first_selector(RESUME_DIALOG_EDIT_SELECTORS)
-                return None if dialog else current
-
-            wait_for(f"filename {item['filename']} on page",
-                     filename_visible, ring)
+            attempts = 0
+            ring_recoveries = 0
+            method_used = "already-attached"
+            while item["filename"].lower() not in verified:
+                attempts += 1
+                if attempts > max_attempts:
+                    raise _ResumeFailure(
+                        f"ring {ring} exceeded {max_attempts} attempts",
+                        ring)
+                state = read_state()
+                check_stop(state, ring)
+                if not state["on_page"]:
+                    ring_recoveries += 1
+                    recoveries.append(
+                        {"ring": ring, "attempt": attempts,
+                         "reason": "modal closed before ring"})
+                    state = ensure_modal(ring, "modal closed recovery")
+                if item["filename"].lower() in [
+                        name.lower() for name in state["pdfs"]]:
+                    verified.add(item["filename"].lower())
+                    break
+                if method == "drop" and attempts == 1 \
+                        and not dialog_selector():
+                    rect = state.get("upload_rect") or []
+                    if len(rect) == 4 and rect[2] > 0 and rect[3] > 0:
+                        drop = drag_fn(item["path"],
+                                       rect[0] + rect[2] // 2,
+                                       rect[1] + rect[3] // 2)
+                        if isinstance(drop, dict) and drop.get("ok"):
+                            state = wait_filename(item, ring, min(wait_timeout, 20.0))
+                            if state is not None:
+                                method_used = "drag-and-drop"
+                                verified.add(item["filename"].lower())
+                                break
+                        ring_recoveries += 1
+                        recoveries.append(
+                            {"ring": ring, "attempt": attempts,
+                             "reason": "drag-and-drop did not deliver; "
+                                       "dialog route next"})
+                        continue
+                edit_selector = None
+                if dialog_selector():
+                    edit_selector = wait_dialog(ring, wait_timeout)
+                if not edit_selector:
+                    if not state["upload"]:
+                        ring_recoveries += 1
+                        recoveries.append(
+                            {"ring": ring, "attempt": attempts,
+                             "reason": "upload control missing"})
+                        state = ensure_modal(ring, "upload missing")
+                        continue
+                    act_selector(state["upload"], "Upload resume", ring)
+                    edit_selector = wait_dialog(
+                        ring, min(wait_timeout, 20.0))
+                if not edit_selector:
+                    ring_recoveries += 1
+                    recoveries.append(
+                        {"ring": ring, "attempt": attempts,
+                         "reason": "file dialog did not open"})
+                    continue
+                result = desktop_fn("set", edit_selector,
+                                    value=item["path"])
+                if not isinstance(result, dict) or not (
+                        result.get("ok") or result.get("set")):
+                    error = (result or {}).get("error") or "set failed"
+                    raise _ResumeFailure(f"File name set: {error}", ring)
+                if not try_act_first(RESUME_DIALOG_OPEN_SELECTORS,
+                                     "Open button", ring):
+                    raise _ResumeFailure("Open button not found", ring)
+                state = wait_filename(item, ring, wait_timeout)
+                if state is None:
+                    ring_recoveries += 1
+                    recoveries.append(
+                        {"ring": ring, "attempt": attempts,
+                         "reason": "filename not visible after upload"})
+                    continue
+                method_used = "file-dialog"
+                verified.add(item["filename"].lower())
+            done = try_act_first(route["selectors"]["done"], "Done", ring)
+            if done:
+                sleep(min(poll_interval, 1.0))
+                state = ensure_modal(ring, "verify after save")
+                if item["filename"].lower() not in [
+                        name.lower() for name in state["pdfs"]]:
+                    raise _ResumeFailure(
+                        "attached resume not visible after save", ring)
             event = {"event": "ring", "ring": ring,
                      "file": item["path"],
                      "filename": item["filename"],
                      "verified": item["filename"],
+                     "route": route["name"],
+                     "method": method_used,
+                     "attempts": attempts,
+                     "recoveries": ring_recoveries,
                      "elapsed_ms": elapsed_ms(ring_started)}
             rings.append(event)
             emit_event(event)
         return {"ok": True, "rings": rings,
                 "attached": validated[-1]["filename"],
-                "initial": initial,
+                "initial": initial, "route": route["name"],
+                "recoveries": recoveries,
                 "elapsed_ms": elapsed_ms()}
     except _ResumeFailure as exc:
         result = {"ok": False, "error": exc.error, "ring": exc.ring,
                   "rings": rings, "initial": initial,
+                  "route": route["name"], "recoveries": recoveries,
                   "elapsed_ms": elapsed_ms()}
         if exc.stop:
             result["stop"] = exc.stop
@@ -1991,6 +2468,7 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
         return {"ok": False,
                 "error": _cap_str(f"{type(exc).__name__}: {exc}", 500),
                 "ring": len(rings) + 1, "rings": rings,
+                "route": route["name"], "recoveries": recoveries,
                 "elapsed_ms": elapsed_ms()}
 
 
@@ -3129,7 +3607,7 @@ def _dispatch(cdp, command, parsed, timeout):
     elif command == "desktop_set":
         emit(desktop("set", parsed["text"], value=parsed["value"]))
     elif command == "resume_swap":
-        result = resume_swap(parsed["files"])
+        result = resume_swap(parsed["files"], method=parsed.get("method", "dialog"))
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "surface_run":

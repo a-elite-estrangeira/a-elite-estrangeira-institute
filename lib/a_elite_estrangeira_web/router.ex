@@ -28,6 +28,7 @@ defmodule AEliteEstrangeiraWeb.Router do
     live "/illuminati-dwb-monitoring", IlluminatiDwbMonitoringLive
     live "/illuminati-mission-control", IlluminatiMissionControlLive
     live "/illuminati-career-control", IlluminatiCareerControlLive
+    live "/illuminati-career-control/files", IlluminatiCareerControlLive, :files
     live "/illuminati-bhv-telegram", IlluminatiBhvTelegramLive
     live "/illuminati-whatsapp-leads", IlluminatiWhatsappLeadsLive
   end

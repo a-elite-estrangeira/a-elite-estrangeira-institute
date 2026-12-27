@@ -172,7 +172,17 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
     assert body["direction"]["to_discover"] == "Which roles, people or signals need action today?"
     assert body["session"]["profile"] == "Personal"
     assert body["session"]["state"] in ["active", "expired", "unknown"]
-    assert body["actions"] == ["import", "check_session", "remove_import", "generate_resumes", "swap_resumes"]
+
+    assert body["actions"] == [
+             "import",
+             "check_session",
+             "remove_import",
+             "generate_resumes",
+             "swap_resumes",
+             "list_files",
+             "select_file",
+             "clear_selection"
+           ]
 
     conn = build_conn() |> post("/api/v1/career-control/actions", %{"action" => "remove_import"})
     assert json_response(conn, 422)["state"] == "confirmation_required"

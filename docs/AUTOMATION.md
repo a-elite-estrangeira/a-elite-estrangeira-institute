@@ -148,13 +148,36 @@ verifies; a click without a verified effect is not done.
   A selector anchored on the institute window collects that branch
   deeper, so embedded browser content stays reachable by element.
   Acting invalidates only the acted branch before verification.
-- resume_swap: swap the attached resume PDFs on the embedded
-  career surface ring by ring. Each file is validated before the
-  surface is touched, uploaded by element, and verified visible
-  on the page before the next ring pushes on it; each verified
-  ring is emitted as it lands with its elapsed time. A login or
-  checkpoint surface stops the run declared, never bypassed, and
-  an upload is never retried in a loop.
+- resume_swap: swap the attached resume PDFs ring by ring. The
+  external browser window in the signed-in profile is the first
+  route, launched by the operator when absent; the embedded
+  career surface is the fallback. Each file is validated before
+  the surface is touched, uploaded by element through the native
+  file dialog, saved, and verified visible after reopening the
+  modal before the next ring pushes on it; each verified ring is
+  emitted as it lands with route, attempts, recoveries and
+  elapsed time. The modal is idempotent to reach: a click
+  outside, lost focus or a moved window that closes it mid-ring
+  is a declared recoverable deviation, never a break. Recovery
+  reopens the modal and resumes from the last verified ring; a
+  resume already attached is never uploaded again. Attempts per
+  ring are capped and declared. A login or checkpoint surface
+  stops the run declared, never bypassed.
+- Mission Mode operates the resume swap as a saved event:
+  select the full PDF in the internal explorer, drag-and-drop it
+  on the external page, save and verify the ring, then select
+  and drop the lean PDF the same way. Each step is visible in
+  the Ask AI panel, advances only on its verified marker, and
+  persists live so a reload resumes the same step; a ring
+  already attached is never repeated. When a native drag does
+  not deliver, the file-dialog route seats the same ring and
+  the method used is declared per ring.
+- The internal file explorer lists the allowed roots inside the
+  application, selects resume PDFs by element in order, and
+  persists the selection; the swap uploads that selection when
+  present, so file choice does not depend on the native dialog.
+  Paths outside the roots and non-PDF or oversized files are
+  refused.
 - catalog: the full element catalog, no page required.
 
 The same commands are exposed as tools to the operator model, so a

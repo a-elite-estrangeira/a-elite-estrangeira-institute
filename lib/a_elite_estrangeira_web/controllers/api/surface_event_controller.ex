@@ -1,9 +1,15 @@
 defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   use AEliteEstrangeiraWeb, :controller
 
+  alias AEliteEstrangeira.CareerFileExplorer
+  alias AEliteEstrangeira.CareerResume
+  alias AEliteEstrangeira.OperatorTool
+
   @max_steps 50
   @timeout_ms 120_000
-  @actions ~w(open_folder create_text_document rename close_window)
+  @drop_timeout_ms 300_000
+  @actions ~w(open_folder create_text_document rename close_window select_resume drop_resume)
+  @variants ~w(full lean)
   @folders ~w(Downloads Documents Desktop)
   @name_pattern ~r/^[A-Za-z0-9][A-Za-z0-9 ._-]*\.txt$/
 
@@ -44,6 +50,10 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
 
   defp validate_step(%{"action" => "close_window"}), do: :ok
 
+  defp validate_step(%{"action" => action, "variant" => variant})
+       when action in ["select_resume", "drop_resume"] and variant in @variants,
+       do: :ok
+
   defp validate_step(%{"action" => action}) when action in @actions,
     do: {:error, "invalid parameters for #{action}"}
 
@@ -63,11 +73,141 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   defp validate_name(_name), do: {:error, "surface name not allowed"}
 
   defp execute(steps) do
-    case AEliteEstrangeira.OperatorTool.run("surface_run", steps, @timeout_ms,
+    started = System.monotonic_time(:millisecond)
+
+    {reports, ok} =
+      steps
+      |> Enum.chunk_by(&resume_step?/1)
+      |> Enum.reduce({[], true}, fn chunk, {reports, ok} ->
+        if ok do
+          {chunk_reports, chunk_ok} = execute_chunk(chunk)
+          {reports ++ chunk_reports, chunk_ok}
+        else
+          {reports, false}
+        end
+      end)
+
+    %{
+      ok: ok,
+      total_ms: System.monotonic_time(:millisecond) - started,
+      steps: reports,
+      final: final_detail(reports),
+      folder: "Career Control"
+    }
+  end
+
+  defp resume_step?(%{"action" => action}),
+    do: action in ["select_resume", "drop_resume"]
+
+  defp execute_chunk([%{"action" => action} | _] = chunk)
+       when action in ["select_resume", "drop_resume"] do
+    Enum.reduce_while(chunk, {[], true}, fn step, {reports, _ok} ->
+      report = execute_resume_step(step)
+      reports = reports ++ [report]
+      if report.ok, do: {:cont, {reports, true}}, else: {:halt, {reports, false}}
+    end)
+  end
+
+  defp execute_chunk(steps) do
+    case OperatorTool.run("surface_run", steps, @timeout_ms,
            timeout_error: "surface event timed out"
          ) do
-      {:ok, result} -> result
-      {:error, message} -> %{ok: false, error: message}
+      {:ok, result} when is_map(result) ->
+        reports =
+          Enum.map(result["steps"] || [], fn step ->
+            %{
+              action: step["action"],
+              ok: step["ok"] == true,
+              ms: step["ms"] || 0,
+              detail: step["detail"] || ""
+            }
+          end)
+
+        {reports, result["ok"] == true}
+
+      {:ok, _result} ->
+        {[%{action: "surface_run", ok: false, ms: 0, detail: "operator returned invalid output"}],
+         false}
+
+      {:error, message} ->
+        {[%{action: "surface_run", ok: false, ms: 0, detail: message}], false}
     end
+  end
+
+  defp execute_resume_step(%{"action" => "select_resume", "variant" => variant}) do
+    started = System.monotonic_time(:millisecond)
+
+    detail =
+      with {:ok, generated} <- CareerResume.generate(dir: resume_dir()),
+           resume when not is_nil(resume) <-
+             Enum.find(generated.resumes, &(&1.variant == variant)),
+           {:ok, _result} <-
+             CareerFileExplorer.select(resume.path, resume_dir: resume_dir()) do
+        {:ok, "selected #{resume.name} in the internal explorer"}
+      else
+        nil -> {:error, "resume variant not generated: #{variant}"}
+        {:error, reason} -> {:error, "selection failed: #{inspect(reason)}"}
+      end
+
+    step_report("select_resume", detail, started)
+  end
+
+  defp execute_resume_step(%{"action" => "drop_resume", "variant" => variant}) do
+    started = System.monotonic_time(:millisecond)
+
+    detail =
+      with {:ok, generated} <- CareerResume.generate(dir: resume_dir()),
+           resume when not is_nil(resume) <-
+             Enum.find(generated.resumes, &(&1.variant == variant)),
+           {:ok, _result} <-
+             CareerFileExplorer.select(resume.path, resume_dir: resume_dir()),
+           {:ok, result} when is_map(result) <-
+             OperatorTool.run(
+               "resume_swap",
+               %{files: [resume.path], method: "drop"},
+               @drop_timeout_ms,
+               timeout_error: "resume drop timed out"
+             ) do
+        if result["ok"] == true do
+          ring = List.first(result["rings"] || %{})
+
+          {:ok,
+           "dropped #{resume.name} on the external page, saved and verified " <>
+             "(route #{result["route"]}, method #{ring["method"]}, " <>
+             "#{ring["elapsed_ms"]}ms, recoveries #{ring["recoveries"]})"}
+        else
+          {:error, "drop blocked: #{result["error"]}"}
+        end
+      else
+        nil -> {:error, "resume variant not generated: #{variant}"}
+        {:error, reason} -> {:error, "drop failed: #{inspect(reason)}"}
+        {:ok, _result} -> {:error, "operator returned invalid output"}
+      end
+
+    step_report("drop_resume", detail, started)
+  end
+
+  defp step_report(action, {:ok, detail}, started) do
+    %{action: action, ok: true, ms: System.monotonic_time(:millisecond) - started, detail: detail}
+  end
+
+  defp step_report(action, {:error, detail}, started) do
+    %{
+      action: action,
+      ok: false,
+      ms: System.monotonic_time(:millisecond) - started,
+      detail: detail
+    }
+  end
+
+  defp final_detail(reports) do
+    case List.last(reports) do
+      %{detail: detail} -> detail
+      _ -> nil
+    end
+  end
+
+  defp resume_dir do
+    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || CareerResume.default_dir()
   end
 end

@@ -2,6 +2,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   use AEliteEstrangeiraWeb, :live_view
 
   alias AEliteEstrangeira.BrowserProfileImport
+  alias AEliteEstrangeira.CareerFileExplorer
+  alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.CareerSession
 
   def mount(params, _session, socket) do
@@ -28,12 +30,41 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
         import_status: import_status,
         import_state: :idle,
         import_message: import_message(personal, import_status),
-        confirm_remove: false
+        confirm_remove: false,
+        explorer: nil,
+        explorer_error: nil
       )
 
     if connected?(socket), do: send(self(), :check_session)
 
     {:ok, socket}
+  end
+
+  def handle_params(params, _uri, socket) do
+    if socket.assigns.live_action == :files do
+      {:noreply, load_explorer(socket, params["path"])}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("open_folder", %{"path" => path}, socket) do
+    {:noreply, load_explorer(socket, path)}
+  end
+
+  def handle_event("select_file", %{"path" => path}, socket) do
+    case CareerFileExplorer.select(path, resume_dir: resume_dir()) do
+      {:ok, _result} ->
+        {:noreply, load_explorer(socket, current_explorer_path(socket))}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, explorer_error: "Selection refused: #{inspect(reason)}")}
+    end
+  end
+
+  def handle_event("clear_selection", _params, socket) do
+    CareerFileExplorer.clear_selection(resume_dir: resume_dir())
+    {:noreply, load_explorer(socket, current_explorer_path(socket))}
   end
 
   def handle_event("import_profile", _params, socket) do
@@ -190,4 +221,25 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   defp session_action(_state, _status),
     do:
       "Import Brave Personal, then the embedded surface opens below. No new sign-in is requested here."
+
+  defp resume_dir do
+    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || CareerResume.default_dir()
+  end
+
+  defp current_explorer_path(socket) do
+    case socket.assigns.explorer do
+      %{path: path} -> path
+      _ -> nil
+    end
+  end
+
+  defp load_explorer(socket, path) do
+    case CareerFileExplorer.list(path, resume_dir: resume_dir()) do
+      {:ok, listing} ->
+        assign(socket, explorer: listing, explorer_error: nil)
+
+      {:error, reason} ->
+        assign(socket, explorer: nil, explorer_error: "Cannot open: #{inspect(reason)}")
+    end
+  end
 end

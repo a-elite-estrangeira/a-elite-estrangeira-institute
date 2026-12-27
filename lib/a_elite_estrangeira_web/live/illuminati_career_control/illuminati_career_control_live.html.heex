@@ -1,15 +1,68 @@
 <AEliteEstrangeiraWeb.SiteLayout.site_shell>
   <main class="w-full px-0">
-    <div
-      id="linkedin-internal"
-      data-visible="true"
-      style="height:calc(100vh - 105px);min-height:0"
-      phx-hook="BrowserOpener"
-      data-direction-known={@direction_known}
-      data-direction-to-discover={@direction_to_discover}
-      data-direction-check={@direction_check}
-      aria-label={"Career Control. Known: #{@direction_known}. To discover: #{@direction_to_discover}. Check: #{@direction_check}."}
-    >
-    </div>
+    <%= if @live_action == :files do %>
+      <section aria-label="Career files" style="height:calc(100vh - 105px);overflow:auto;padding:24px">
+        <h1>Career files</h1>
+        <p>Select resume PDFs. The swap uploads the selection in order.</p>
+        <nav aria-label="File roots">
+          <%= if @explorer do %>
+            <%= for root <- @explorer.roots do %>
+              <button type="button" phx-click="open_folder" phx-value-path={root.path}>
+                Open {root.name}
+              </button>
+            <% end %>
+          <% end %>
+          <a href="/illuminati-career-control">Back to Career Control</a>
+        </nav>
+        <%= if @explorer_error do %>
+          <p role="alert">{@explorer_error}</p>
+        <% end %>
+        <%= if @explorer do %>
+          <p aria-label="Current folder">{@explorer.path}</p>
+          <%= if @explorer.parent do %>
+            <button type="button" phx-click="open_folder" phx-value-path={@explorer.parent}>
+              Parent folder
+            </button>
+          <% end %>
+          <ul aria-label="Files">
+            <%= for entry <- @explorer.entries do %>
+              <li>
+                <%= if entry.kind == "folder" do %>
+                  <button type="button" phx-click="open_folder" phx-value-path={entry.path}>
+                    Open folder {entry.name}
+                  </button>
+                <% else %>
+                  <span>{entry.name} ({entry.size} bytes)</span>
+                  <%= if entry.selectable do %>
+                    <button type="button" phx-click="select_file" phx-value-path={entry.path}>
+                      Select {entry.name}
+                    </button>
+                  <% end %>
+                <% end %>
+              </li>
+            <% end %>
+          </ul>
+          <h2>Selected for upload</h2>
+          <ol aria-label="Selected resumes">
+            <%= for entry <- @explorer.selected do %>
+              <li>{entry.name}</li>
+            <% end %>
+          </ol>
+          <button type="button" phx-click="clear_selection">Clear selection</button>
+        <% end %>
+      </section>
+    <% else %>
+      <div
+        id="linkedin-internal"
+        data-visible="true"
+        style="height:calc(100vh - 105px);min-height:0"
+        phx-hook="BrowserOpener"
+        data-direction-known={@direction_known}
+        data-direction-to-discover={@direction_to_discover}
+        data-direction-check={@direction_check}
+        aria-label={"Career Control. Known: #{@direction_known}. To discover: #{@direction_to_discover}. Check: #{@direction_check}."}
+      >
+      </div>
+    <% end %>
   </main>
 </AEliteEstrangeiraWeb.SiteLayout.site_shell>

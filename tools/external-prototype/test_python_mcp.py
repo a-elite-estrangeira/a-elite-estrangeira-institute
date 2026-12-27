@@ -651,7 +651,9 @@ class DesktopSetTests(unittest.TestCase):
         for marker in ("LegacyIAccessiblePattern", "DoDefaultAction",
                        "Current.DefaultAction", "$mode -eq 'set_path'",
                        "ValuePattern", "SetValue([string]$request.value)",
-                       "Current.IsReadOnly", "verified"):
+                       "Current.IsReadOnly", "verified",
+                       "function ClickElement", "function TypeIntoElement",
+                       "mouse_event", "SendKeys"):
             self.assertIn(marker, ps)
 
     def test_cli_and_server_desktop_set_resume_swap(self):
@@ -703,12 +705,15 @@ class DesktopSetTests(unittest.TestCase):
 
 class FakeResumeSurface:
     def __init__(self, page="home", stop=None, pdfs=(),
-                 upload_ok=True, open_adds=True):
+                 upload_ok=True, open_adds=True, dialog_opens=True,
+                 close_after_open_once=False):
         self.page = page
         self.stop = stop
         self.pdfs = list(pdfs)
         self.upload_ok = upload_ok
         self.open_adds = open_adds
+        self.dialog_opens = dialog_opens
+        self.close_after_open_once = close_after_open_once
         self.dialog = False
         self.pending = ""
         self.calls = []
@@ -727,7 +732,8 @@ class FakeResumeSurface:
 
     def result(self, names):
         return {"ok": True, "total": len(names),
-                "found": [{"name": name} for name in names]}
+                "found": [{"name": name, "rect": [400, 400, 140, 32]}
+                          for name in names]}
 
     def find(self, selector):
         if self.stop and f"name*='{self.stop}'" in selector:
@@ -754,21 +760,32 @@ class FakeResumeSurface:
                 ["Preferences"] if self.page == "jobs" else [])
         if "Jobs" in selector:
             return self.result(["Jobs"] if self.page == "home" else [])
+        if "container[class='Edit']" in selector:
+            return self.result([""] if self.dialog else [])
         if "File name" in selector:
             return self.result(["File name:"] if self.dialog else [])
-        if "button[name='Open']" in selector:
+        if "name='Open'" in selector or "name='Abrir'" in selector:
             return self.result(["Open"] if self.dialog else [])
+        if "name='Done'" in selector or "name='Save'" in selector:
+            return self.result(
+                ["Done"] if self.page == "resumes" and not self.dialog
+                and "name='Done'" in selector else [])
         return self.result([])
 
     def act(self, selector):
         if "Upload" in selector:
             if not self.upload_ok:
                 return {"ok": False, "error": "no pattern"}
-            self.dialog = True
-        elif "button[name='Open']" in selector:
+            self.dialog = self.dialog_opens
+        elif "name='Open'" in selector or "name='Abrir'" in selector:
             self.dialog = False
             if self.open_adds and self.pending:
                 self.pdfs.append(pathlib.Path(self.pending).name)
+            if self.close_after_open_once:
+                self.close_after_open_once = False
+                self.page = "prefs"
+        elif "name='Done'" in selector:
+            self.page = "prefs"
         elif "Jobs" in selector:
             self.page = "jobs"
         elif "Preferences" in selector:
@@ -790,7 +807,7 @@ class ResumeSwapTests(unittest.TestCase):
             paths.append(str(path))
         return paths
 
-    def run_swap(self, surface, files, events):
+    def run_swap(self, surface, files, events, **kwargs):
         clock = [0.0]
 
         def sleep(seconds):
@@ -798,6 +815,8 @@ class ResumeSwapTests(unittest.TestCase):
 
         return cdp.resume_swap(
             files, desktop_fn=surface, emit_event=events.append,
+            launcher=lambda: {"ok": False, "error": "no launch in test"},
+            **kwargs,
             sleep=sleep, clock=lambda: clock[0],
             wait_timeout=1.0, poll_interval=0.1)
 
@@ -839,7 +858,8 @@ class ResumeSwapTests(unittest.TestCase):
             self.assertEqual(
                 sum("Upload" in act for act in acts), 2)
             self.assertEqual(
-                sum("button[name='Open']" in act for act in acts), 2)
+                sum("name='Open'" in act for act in acts), 2)
+            self.assertEqual(result["route"], "external")
             sets = [value for mode, _, value in surface.calls
                     if mode == "set"]
             self.assertEqual(sets, files)
@@ -907,7 +927,7 @@ class ResumeSwapTests(unittest.TestCase):
             self.assertEqual(
                 sum("Upload" in act for act in surface.acts()), 1)
 
-    def test_filename_timeout_fails_ring_without_retry(self):
+    def test_filename_missing_retries_are_capped(self):
         with tempfile.TemporaryDirectory() as directory:
             files = self.make_files(directory, ("only.pdf",))
             surface = FakeResumeSurface(page="resumes", open_adds=False)
@@ -915,10 +935,76 @@ class ResumeSwapTests(unittest.TestCase):
             result = self.run_swap(surface, files, events)
             self.assertFalse(result["ok"])
             self.assertEqual(result["ring"], 1)
-            self.assertIn("timed out", result["error"])
+            self.assertIn("exceeded 3 attempts", result["error"])
             self.assertEqual(events, [])
             self.assertEqual(
+                sum("Upload" in act for act in surface.acts()), 3)
+
+    def test_modal_closed_after_upload_recovers_without_reupload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(
+                page="resumes", close_after_open_once=True)
+            events = []
+            result = self.run_swap(surface, files, events)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(
                 sum("Upload" in act for act in surface.acts()), 1)
+            self.assertTrue(result["recoveries"])
+            self.assertEqual(events[0]["verified"], "only.pdf")
+
+    def test_already_attached_ring_is_not_repeated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(
+                page="resumes", pdfs=["only.pdf"])
+            result = self.run_swap(surface, files, [])
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(
+                sum("Upload" in act for act in surface.acts()), 0)
+
+    def test_drag_and_drop_delivers_ring(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(page="resumes")
+
+            def drag(path, x, y):
+                surface.pdfs.append(pathlib.Path(path).name)
+                return {"ok": True, "to": [x, y]}
+
+            events = []
+            result = self.run_swap(
+                surface, files, events, method="drop", drag_fn=drag)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(events[0]["method"], "drag-and-drop")
+            self.assertEqual(
+                sum("Upload" in act for act in surface.acts()), 0)
+
+    def test_drag_failure_falls_back_to_dialog_declared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(page="resumes")
+            events = []
+            result = self.run_swap(
+                surface, files, events, method="drop",
+                drag_fn=lambda path, x, y: {"ok": False,
+                                            "error": "no drop"})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(events[0]["method"], "file-dialog")
+            self.assertTrue(any(
+                "drag-and-drop did not deliver" in item["reason"]
+                for item in result["recoveries"]))
+
+    def test_dialog_never_opens_caps_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(
+                page="resumes", dialog_opens=False)
+            result = self.run_swap(surface, files, [])
+            self.assertFalse(result["ok"])
+            self.assertIn("exceeded 3 attempts", result["error"])
+            self.assertEqual(
+                sum("Upload" in act for act in surface.acts()), 3)
 
 
 class SurfaceRenameTests(unittest.TestCase):
