@@ -72,12 +72,30 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
     refute js =~ "if (document.getElementById(POLICY.internalMarkerId)) return;"
     assert js =~ "if (document.getElementById(POLICY.internalMarkerId)) {"
     assert js =~ "var internalByPath = {};"
-    assert js =~ "if (route.fullPage !== window.location.pathname) location.assign(route.fullPage);"
+
+    assert js =~
+             "if (route.fullPage !== window.location.pathname) location.assign(route.fullPage);"
+
     assert js =~ "location.assign(POLICY.rootPath);"
   end
 
   test "hashed standalone script machinery is gone" do
     refute function_exported?(ScriptAssets, :hashed?, 1)
     refute function_exported?(ScriptAssets, :hashed_path, 1)
+  end
+
+  test "mission planning is declared as not declared without blocking arm" do
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai.js")
+
+    assert js =~ "return value || \"not declared\";"
+    assert js =~ "function planningText(known, toDiscover)"
+    assert js =~ "planningText(missionEvent.known, missionEvent.toDiscover)"
+    assert js =~ "planningText(item.known, item.toDiscover)"
+    assert js =~ "escapeHtml(declaredPlanning(item.known))"
+    assert js =~ "escapeHtml(declaredPlanning(item.toDiscover))"
+    assert js =~ "escapeHtml(declaredPlanning(missionEvent.known))"
+    assert js =~ "if (!objectiveValue || !markerValue || !(maxCyclesValue > 0))"
+    refute js =~ "!knownValue"
+    refute js =~ "!toDiscoverValue"
   end
 end

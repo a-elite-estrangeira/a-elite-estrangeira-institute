@@ -3,6 +3,37 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
 
   import Phoenix.LiveViewTest
 
+  test "interface exposes only the monitor form, with no dead mission assigns", %{conn: conn} do
+    {:ok, view, html} = live(conn, ~p"/illuminati-mission-control")
+    assert html =~ ~s(id="monitor-config")
+    assert html =~ "Arm and send"
+    assert html =~ "[CONTINUE]"
+    refute html =~ "missionText"
+    refute html =~ "Detonation"
+    refute html =~ "Confirmo"
+
+    assigns = :sys.get_state(view.pid).socket.assigns
+
+    for dead <- [
+          :mission_text,
+          :mission_fresh_read,
+          :mission_cycles,
+          :mission_objective,
+          :mission_confirm,
+          :mission_skipped,
+          :mission_scope,
+          :mission_github,
+          :mission_concept_only,
+          :mission_status,
+          :mission_console
+        ] do
+      refute Map.has_key?(assigns, dead)
+    end
+
+    assert assigns.monitor_marker == "[CONTINUE]"
+    assert assigns.monitor_mode == "Mission Mode"
+  end
+
   test "load_url rejects a URL with embedded credentials", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
     assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
@@ -209,6 +240,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
     assert html =~ "Step 1 received, retrying Step 1"
     assert_push_event(view, "monitor_send", %{text: "Step 1 [Mission Mode]: do the thing"})
   end
+
   test "monitor sends the selected mode in the step text", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
     assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
@@ -558,7 +590,9 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
     end)
   end
 
-  test "monitor_response stores the browser action result and strips it from the flow", %{conn: conn} do
+  test "monitor_response stores the browser action result and strips it from the flow", %{
+    conn: conn
+  } do
     {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
     assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
 
@@ -604,7 +638,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
 
     html =
       render_hook(view, "monitor_response", %{
-        "text" => "done [CONTINUE]\n[UI-SNAPSHOT]\nbutton: New chat\nbutton: Toggle sidebar\n[/UI-SNAPSHOT]"
+        "text" =>
+          "done [CONTINUE]\n[UI-SNAPSHOT]\nbutton: New chat\nbutton: Toggle sidebar\n[/UI-SNAPSHOT]"
       })
 
     assert html =~ "Step 1 received, sending Step 2"
