@@ -1,0 +1,38 @@
+name: Lockfiles
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lockfiles-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lockfiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
+      - name: Set up Elixir and Erlang/OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20"
+          otp-version: "29"
+      - name: Check Mix lockfile
+        run: mix deps.get --check-locked
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Check native Cargo lockfile
+        run: cargo metadata --locked --format-version 1 --manifest-path native/illuminati_dwb_monitoring/Cargo.toml > /dev/null
+      - name: Check root Cargo lockfile
+        run: cargo metadata --locked --format-version 1 --manifest-path Cargo.toml > /dev/null

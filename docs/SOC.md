@@ -1,0 +1,25 @@
+# Security Operations
+
+## Mission
+
+Detect, triage, and respond to security events in the
+institute before they become incidents.
+
+## Scope
+
+- Collection: Alerts, DwB monitoring, session alerts.
+- Detection: spike, slow burn, and flatline windows
+  with named thresholds.
+- Response: ban, revoke, and rate limit through the
+  admin API.
+- Escalation: SIEM dispatch with validated destination.
+
+## Service levels
+
+- Routine handling starts within 24 hours.
+- High priority handling starts within 4 hours.
+
+## Analysis
+
+Honor doubt. Consider alternatives. State probability
+with the scale in docs/COMMUNICATION.md.
