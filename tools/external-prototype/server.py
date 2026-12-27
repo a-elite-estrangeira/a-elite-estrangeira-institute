@@ -95,6 +95,10 @@ TOOL_SCHEMAS = {
     "cdp_desktop": _cdp_schema({}),
     "cdp_desktop_find": _cdp_schema({"text": _STR}, ["text"]),
     "cdp_desktop_act": _cdp_schema({"text": _STR}, ["text"]),
+    "cdp_desktop_set": _cdp_schema(
+        {"text": _STR, "value": _STR}, ["text", "value"]),
+    "cdp_resume_swap": _cdp_schema(
+        {"files": {"type": "array"}}, ["files"]),
     "cdp_heal_image": _cdp_schema(
         {"path": _STR, "top_n": _INT}, ["path"]),
     "cdp_surface_run": _cdp_schema({"steps": {"type": "array"}}, ["steps"]),
@@ -103,7 +107,8 @@ TOOLS = list(TOOL_SCHEMAS)
 CDP_ARG = {"eval": "expression", "screenshot": "path",
            "find": "role", "act": "role", "path": "role",
            "heal": "role", "desktop_find": "text",
-           "desktop_act": "text", "heal_image": "path"}
+           "desktop_act": "text", "desktop_set": "text",
+           "heal_image": "path"}
 
 
 def _error(mid: object, code: int, message: str) -> dict:
@@ -126,6 +131,8 @@ def _type_ok(value: object, schema: dict) -> bool:
                 and not isinstance(value, bool))
     if kind == "boolean":
         return isinstance(value, bool)
+    if kind == "array":
+        return isinstance(value, list)
     return True
 
 
@@ -145,8 +152,17 @@ def validate_arguments(name: str, arguments: dict) -> str | None:
                     % (key, properties[key]["type"]))
     if name.startswith("cdp_"):
         for key in schema["required"]:
-            if not arguments[key].strip():
+            if key == "value":
+                continue
+            if isinstance(arguments[key], str) \
+                    and not arguments[key].strip():
                 return "argument %s must not be empty" % key
+    if name == "cdp_resume_swap":
+        files = arguments.get("files")
+        if not isinstance(files, list) or not 1 <= len(files) <= 8 \
+                or not all(isinstance(item, str) and item.strip()
+                           for item in files):
+            return "argument files must be a list of 1-8 file paths"
     if name == "cdp_heal_image" and "top_n" in arguments:
         if not 1 <= arguments["top_n"] <= 20:
             return "argument top_n must be in range 1-20"
@@ -197,7 +213,7 @@ def build_cdp_command(sub: str, arg: str = "", extra: str = "") -> str:
             base64.b64encode(arg.encode("utf-8")).decode("ascii")))
     elif arg:
         parts.append(_ps_quote(arg))
-    if extra:
+    if extra or sub == "desktop_set":
         parts.append(_ps_quote(extra))
     return " ".join(parts)
 
@@ -259,6 +275,12 @@ def handle(message: dict) -> dict | None:
                 arg = base64.b64encode(json.dumps(
                     arguments.get("steps", [])).encode("utf-8")
                 ).decode("ascii")
+            elif sub == "resume_swap":
+                arg = base64.b64encode(json.dumps(
+                    {"files": arguments.get("files", [])}).encode("utf-8")
+                ).decode("ascii")
+            elif sub == "desktop_set":
+                extra = arguments.get("value", "")
             elif sub in ("find", "act", "path", "heal"):
                 extra = arguments.get("text", "")
             elif sub == "heal_image" and arguments.get("top_n") is not None:

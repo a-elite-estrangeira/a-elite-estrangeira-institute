@@ -33,7 +33,7 @@ class ServerTests(unittest.TestCase):
         tools = server.handle(
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         )["result"]["tools"]
-        self.assertEqual(len(tools), 47)
+        self.assertEqual(len(tools), 49)
         self.assertTrue(all("properties" in t["inputSchema"] for t in tools))
 
     def test_notification_no_execute(self):
@@ -213,7 +213,7 @@ class DesktopSelectorTests(unittest.TestCase):
             if mode == "tree":
                 return {"tree": desktop_tree(), "nodes": 8,
                         "dead": 0, "truncated": False}
-            if mode == "act_path":
+            if mode in ("act_path", "set_path"):
                 return queue.pop(0) if queue else {
                     "ok": True, "acted": True, "pattern": "invoke"}
             return {"ok": False, "error": f"unexpected mode {mode}"}
@@ -407,10 +407,21 @@ class DesktopScopedTests(unittest.TestCase):
         self.assertTrue(result["shadow"]["scoped"])
         self.assertEqual(result["shadow"]["stubbedBranches"], 1)
         self.assertEqual(result["shadow"]["branchCap"],
-                         cdp.DESKTOP_BRANCH_MAX_NODES)
+                         cdp.DESKTOP_MAX_NODES)
+        self.assertEqual(result["shadow"]["maxDepth"],
+                         cdp.DESKTOP_SCOPED_MAX_DEPTH)
         branches = {b["path"]: b for b in result["shadow"]["branches"]}
         self.assertTrue(branches["0"]["truncated"])
         self.assertFalse(branches["0"]["collected"])
+        self.assertEqual(branches["1"]["maxDepth"],
+                         cdp.DESKTOP_SCOPED_MAX_DEPTH)
+        batch = [json.loads(arg) for mode, arg in run.calls
+                 if mode == "branches"]
+        self.assertEqual(len(batch), 1)
+        self.assertEqual(batch[0]["requests"], [{
+            "index": 1, "maxNodes": cdp.DESKTOP_MAX_NODES,
+            "maxDepth": cdp.DESKTOP_SCOPED_MAX_DEPTH,
+            "runtimeId": "w1"}])
 
     def test_second_equal_collection_reuses_persistent_cache(self):
         state = self.state()
@@ -456,6 +467,12 @@ class DesktopScopedTests(unittest.TestCase):
         self.assertLessEqual(batch[0]["branchCap"],
                              cdp.DESKTOP_BRANCH_MAX_NODES)
         self.assertEqual(batch[0]["budget"], cdp.DESKTOP_MAX_NODES)
+        self.assertTrue(all(
+            item["maxDepth"] == cdp.DESKTOP_MAX_DEPTH
+            and item["maxNodes"] == cdp.DESKTOP_BRANCH_MAX_NODES
+            for item in batch[0]["requests"]))
+        self.assertEqual(result["shadow"]["maxDepth"],
+                         cdp.DESKTOP_MAX_DEPTH)
 
     def test_expired_cache_entry_is_recollected(self):
         state = self.state()
@@ -480,7 +497,7 @@ class DesktopScopedTests(unittest.TestCase):
             "act", "//window[name='Downloads']//button[name='Rename']",
             runner=run, cache_path=self.cache_path)
         self.assertTrue(result["ok"])
-        self.assertEqual(run.branch_indices(), [1])
+        self.assertEqual(run.branch_indices(), [1, 1])
         act_arg = json.loads(
             [arg for mode, arg in run.calls if mode == "act_path"][0])
         self.assertEqual(act_arg["runtimeId"], "n1/0")
@@ -504,10 +521,404 @@ class DesktopScopedTests(unittest.TestCase):
         ps = cdp.DESKTOP_PS
         for marker in ("$mode -eq 'windows'", "$mode -eq 'branch'",
                        "$mode -eq 'branches'", "$request.maxNodes",
+                       "$request.maxDepth", "$item.maxNodes",
+                       "$item.maxDepth", "$script:MaxDepth = 14",
+                       "ConvertTo-Json -Depth 80",
                        "$request.branchCap", "$request.budget",
                        "$request.runtimeId", "childCount",
                        "$env:ELITE_DESKTOP_ARG"):
             self.assertIn(marker, ps)
+
+    def test_shallow_cache_recollects_deep_then_reuses_deep(self):
+        state = self.state()
+        cdp.desktop("find", "Rename", runner=self.runner(state),
+                    cache_path=self.cache_path)
+        run = self.runner(state)
+        result = cdp.desktop(
+            "find", "//window[name='Downloads']//button[name='Rename']",
+            runner=run, cache_path=self.cache_path)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(run.branch_indices(), [1])
+        run = self.runner(state)
+        result = cdp.desktop(
+            "find", "//window[name='Downloads']//button[name='Rename']",
+            runner=run, cache_path=self.cache_path)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(run.branch_indices(), [])
+        self.assertEqual(result["shadow"]["cachedBranches"], 1)
+
+    def test_fresh_find_bypasses_cache(self):
+        state = self.state()
+        cdp.desktop("find", "Rename", runner=self.runner(state),
+                    cache_path=self.cache_path)
+        run = self.runner(state)
+        result = cdp.desktop("find", "Rename", runner=run,
+                             cache_path=self.cache_path, fresh=True)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(sorted(run.branch_indices()), [0, 1])
+
+    def test_scoped_form_hint_reaches_deep_link_child(self):
+        def node(role, name, path, children=()):
+            return {"role": role, "name": name, "class": "",
+                    "path": path, "rect": [0, 0, 10, 10],
+                    "enabled": True, "offscreen": False,
+                    "runtimeId": f"n{path}",
+                    "children": list(children)}
+
+        deep = node("hyperlink", "Jobs", "0/" + "/".join(
+            ["0"] * 19))
+        for depth in range(18, 0, -1):
+            deep = node("group", f"level {depth}",
+                        "0/" + "/".join(["0"] * depth), [deep])
+        tree = node("window", "A Elite Estrangeira", "0", [
+            node("listitem", "Jobs", "0/0", [deep])])
+        tree["runtimeId"] = "w0"
+        state = {
+            "windows": [scoped_window(0, "A Elite Estrangeira"),
+                        scoped_window(1, "Other")],
+            "branches": {0: tree,
+                         1: scoped_branch(1, "Other", "Noise")},
+        }
+        run = self.runner(state)
+        result = cdp.desktop(
+            "find",
+            "//form[name='A Elite Estrangeira']//link[name='Jobs']",
+            runner=run, cache_path=self.cache_path)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["found"][0]["role"], "link")
+        self.assertEqual(run.branch_indices(), [0])
+        batch = [json.loads(arg) for mode, arg in run.calls
+                 if mode == "branches"][0]
+        self.assertEqual(batch["requests"][0]["maxDepth"], 24)
+
+
+class DesktopSetTests(unittest.TestCase):
+    def test_desktop_set_value_verified_and_request(self):
+        run = DesktopSelectorTests().runner(act_results=[{
+            "ok": True, "set": True, "acted": True, "pattern": "value",
+            "value": "C:\\resumes\\a.pdf", "name": "File name:",
+            "verified": True}])
+        result = cdp.desktop(
+            "set", "//window[name='Downloads']//button[name='Rename']",
+            runner=run, value="C:\\resumes\\a.pdf")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["pattern"], "value")
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["value"], "C:\\resumes\\a.pdf")
+        self.assertEqual(result["set"]["name"], "Rename")
+        set_arg = json.loads(
+            [arg for mode, arg in run.calls if mode == "set_path"][0])
+        self.assertEqual(set_arg["value"], "C:\\resumes\\a.pdf")
+        self.assertEqual(set_arg["path"], "0/1")
+
+    def test_desktop_set_retries_after_element_death(self):
+        run = DesktopSelectorTests().runner(act_results=[
+            {"ok": False, "set": False, "dead": True,
+             "error": "element died before act"},
+            {"ok": True, "set": True, "acted": True,
+             "pattern": "value", "value": "x", "verified": True},
+        ])
+        result = cdp.desktop("set", "Rename", runner=run, value="x")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["attempts"], 2)
+        self.assertTrue(result["recovered"])
+
+    def test_desktop_set_no_value_pattern_does_not_retry(self):
+        run = DesktopSelectorTests().runner(act_results=[
+            {"ok": False, "set": False, "acted": False,
+             "dead": False, "stale": False, "verified": False}])
+        result = cdp.desktop("set", "Rename", runner=run, value="x")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["attempts"], 1)
+        self.assertIn("value pattern", result["error"])
+
+    def test_desktop_set_unverified_readback_is_not_ok(self):
+        run = DesktopSelectorTests().runner(act_results=[{
+            "ok": False, "set": True, "acted": True, "pattern": "value",
+            "value": "other", "verified": False}])
+        result = cdp.desktop("set", "Rename", runner=run, value="x")
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["attempts"], 1)
+
+    def test_desktop_ps_pattern_order_and_set_contract(self):
+        ps = cdp.DESKTOP_PS
+        act_section = ps[ps.index("$mode -eq 'act_path'"):]
+        order = [act_section.index(marker) for marker in (
+            "InvokePattern", "SelectionItemPattern", "TogglePattern",
+            "TryLegacyDefault $el")]
+        self.assertEqual(order, sorted(order))
+        for marker in ("LegacyIAccessiblePattern", "DoDefaultAction",
+                       "Current.DefaultAction", "$mode -eq 'set_path'",
+                       "ValuePattern", "SetValue([string]$request.value)",
+                       "Current.IsReadOnly", "verified"):
+            self.assertIn(marker, ps)
+
+    def test_cli_and_server_desktop_set_resume_swap(self):
+        parsed = cdp._validate_args(
+            "desktop_set", ["//text[name*='File name']", "C:\\a.pdf"])
+        self.assertEqual(parsed["value"], "C:\\a.pdf")
+        payload = base64.b64encode(json.dumps(
+            {"files": ["a.pdf", "b.pdf"]}).encode()).decode()
+        self.assertEqual(
+            cdp._validate_args("resume_swap", [payload])["files"],
+            ["a.pdf", "b.pdf"])
+        with self.assertRaises(ValueError):
+            cdp._validate_args("resume_swap", [
+                base64.b64encode(b'{"files": []}').decode()])
+        captured = []
+
+        def fake_call(tool, arguments):
+            captured.append(arguments["command"])
+            return "{}", False
+
+        with mock.patch.object(server, "call_agent", fake_call):
+            response = server.handle({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "cdp_desktop_set", "arguments": {
+                    "text": "//text[name*='File name']",
+                    "value": "C:\\a.pdf"}}})
+            self.assertFalse(response["result"]["isError"])
+            response = server.handle({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "cdp_resume_swap", "arguments": {
+                    "files": ["a.pdf", "b.pdf"]}}})
+            self.assertFalse(response["result"]["isError"])
+            response = server.handle({
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "cdp_resume_swap", "arguments": {
+                    "files": "a.pdf"}}})
+            self.assertEqual(response["error"]["code"], -32602)
+        self.assertIn("desktop_set", captured[0])
+        self.assertIn("C:\\a.pdf", captured[0])
+        self.assertTrue(
+            server.build_cdp_command("desktop_set", "x", "")
+            .endswith("''"))
+        self.assertIn("resume_swap", captured[1])
+        encoded = captured[1].rsplit("'", 2)[-2]
+        self.assertEqual(
+            json.loads(base64.b64decode(encoded)),
+            {"files": ["a.pdf", "b.pdf"]})
+
+
+class FakeResumeSurface:
+    def __init__(self, page="home", stop=None, pdfs=(),
+                 upload_ok=True, open_adds=True):
+        self.page = page
+        self.stop = stop
+        self.pdfs = list(pdfs)
+        self.upload_ok = upload_ok
+        self.open_adds = open_adds
+        self.dialog = False
+        self.pending = ""
+        self.calls = []
+
+    def __call__(self, mode, text, value=None, fresh=False):
+        self.calls.append((mode, text, value))
+        if mode == "find":
+            return self.find(text)
+        if mode == "set":
+            self.pending = value
+            return {"ok": True, "set": True, "value": value,
+                    "verified": True}
+        if mode == "act":
+            return self.act(text)
+        raise AssertionError(mode)
+
+    def result(self, names):
+        return {"ok": True, "total": len(names),
+                "found": [{"name": name} for name in names]}
+
+    def find(self, selector):
+        if self.stop and f"name*='{self.stop}'" in selector:
+            return self.result([self.stop.title()])
+        if "name*='.pdf'" in selector:
+            return self.result(self.pdfs if self.page == "resumes"
+                               else [])
+        if "Upload resume" in selector or "name='Upload'" in selector:
+            return self.result(
+                ["Upload resume"] if self.page == "resumes"
+                and not self.dialog
+                and ("button" in selector or "Upload resume" in selector)
+                else [])
+        if "text[name='Resumes and application data']" in selector:
+            return self.result(
+                ["Resumes and application data"]
+                if self.page == "resumes" else [])
+        if "Resumes and application data" in selector:
+            return self.result(
+                ["Resumes and application data"]
+                if self.page in ("prefs", "resumes") else [])
+        if "Preferences" in selector:
+            return self.result(
+                ["Preferences"] if self.page == "jobs" else [])
+        if "Jobs" in selector:
+            return self.result(["Jobs"] if self.page == "home" else [])
+        if "File name" in selector:
+            return self.result(["File name:"] if self.dialog else [])
+        if "button[name='Open']" in selector:
+            return self.result(["Open"] if self.dialog else [])
+        return self.result([])
+
+    def act(self, selector):
+        if "Upload" in selector:
+            if not self.upload_ok:
+                return {"ok": False, "error": "no pattern"}
+            self.dialog = True
+        elif "button[name='Open']" in selector:
+            self.dialog = False
+            if self.open_adds and self.pending:
+                self.pdfs.append(pathlib.Path(self.pending).name)
+        elif "Jobs" in selector:
+            self.page = "jobs"
+        elif "Preferences" in selector:
+            self.page = "prefs"
+        elif "Resumes and application data" in selector:
+            self.page = "resumes"
+        return {"ok": True, "acted": True}
+
+    def acts(self):
+        return [text for mode, text, _ in self.calls if mode == "act"]
+
+
+class ResumeSwapTests(unittest.TestCase):
+    def make_files(self, directory, names=("first.pdf", "second.pdf")):
+        paths = []
+        for name in names:
+            path = pathlib.Path(directory) / name
+            path.write_bytes(b"%PDF-1.4 fake")
+            paths.append(str(path))
+        return paths
+
+    def run_swap(self, surface, files, events):
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        return cdp.resume_swap(
+            files, desktop_fn=surface, emit_event=events.append,
+            sleep=sleep, clock=lambda: clock[0],
+            wait_timeout=1.0, poll_interval=0.1)
+
+    def test_pdf_names_and_stop_marker_helpers(self):
+        names = ["Resume Final.pdf", "Uploaded: old.PDF - 2026",
+                 "resume final.pdf", "notes.txt", "a.pdf, b.pdf"]
+        self.assertEqual(
+            cdp._resume_pdf_names(names),
+            ["Resume Final.pdf", "old.PDF", "a.pdf", "b.pdf"])
+        self.assertEqual(
+            cdp._resume_stop_marker(["Security Checkpoint"]),
+            "checkpoint")
+        self.assertEqual(
+            cdp._resume_stop_marker(["Sign in to continue"]), "sign in")
+        self.assertIsNone(cdp._resume_stop_marker(["Catalog in stock"]))
+
+    def test_two_rings_emit_in_order_and_second_pushes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory)
+            surface = FakeResumeSurface(pdfs=["existing.pdf"])
+            events = []
+            result = self.run_swap(surface, files, events)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual([event["ring"] for event in events], [1, 2])
+            self.assertEqual(
+                [event["verified"] for event in events],
+                ["first.pdf", "second.pdf"])
+            self.assertTrue(all(
+                isinstance(event["elapsed_ms"], int) for event in events))
+            self.assertEqual(result["rings"], events)
+            self.assertEqual(result["attached"], "second.pdf")
+            self.assertEqual(
+                surface.pdfs,
+                ["existing.pdf", "first.pdf", "second.pdf"])
+            acts = surface.acts()
+            self.assertIn("Jobs", acts[0])
+            self.assertIn("Preferences", acts[1])
+            self.assertIn("Resumes and application data", acts[2])
+            self.assertEqual(
+                sum("Upload" in act for act in acts), 2)
+            self.assertEqual(
+                sum("button[name='Open']" in act for act in acts), 2)
+            sets = [value for mode, _, value in surface.calls
+                    if mode == "set"]
+            self.assertEqual(sets, files)
+
+    def test_already_on_resumes_page_skips_navigation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(page="resumes")
+            result = self.run_swap(surface, files, [])
+            self.assertTrue(result["ok"], result)
+            self.assertFalse(any("Jobs" in act
+                                 for act in surface.acts()))
+
+    def test_checkpoint_stop_declared_without_acting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(stop="checkpoint")
+            events = []
+            result = self.run_swap(surface, files, events)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["stop"], "checkpoint")
+            self.assertIn("stop declared", result["error"])
+            self.assertEqual(result["rings"], [])
+            self.assertEqual(events, [])
+            self.assertEqual(surface.acts(), [])
+
+    def test_validation_before_touching_surface(self):
+        with tempfile.TemporaryDirectory() as directory:
+            good = self.make_files(directory, ("good.pdf",))[0]
+            text_file = pathlib.Path(directory) / "notes.txt"
+            text_file.write_bytes(b"x")
+            big = pathlib.Path(directory) / "big.pdf"
+            with open(big, "wb") as handle:
+                handle.truncate(cdp.RESUME_MAX_BYTES)
+            for files in ([], [str(text_file)], [str(big)],
+                          [str(pathlib.Path(directory) / "gone.pdf")],
+                          [good, str(big)]):
+                surface = FakeResumeSurface()
+                result = self.run_swap(surface, files, [])
+                self.assertFalse(result["ok"], files)
+                self.assertEqual(result["ring"], 0)
+                self.assertEqual(surface.calls, [])
+
+    def test_cli_resume_swap_validation_final_json(self):
+        payload = base64.b64encode(json.dumps(
+            {"files": ["/nonexistent/resume.pdf"]}).encode()).decode()
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdout", out):
+            code = cdp.main(["resume_swap", payload])
+        self.assertEqual(code, 1)
+        lines = out.getvalue().strip().splitlines()
+        self.assertEqual(len(lines), 1)
+        result = json.loads(lines[0])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["ring"], 0)
+        self.assertEqual(result["rings"], [])
+
+    def test_upload_failure_is_not_retried(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory)
+            surface = FakeResumeSurface(page="resumes", upload_ok=False)
+            result = self.run_swap(surface, files, [])
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["ring"], 1)
+            self.assertEqual(
+                sum("Upload" in act for act in surface.acts()), 1)
+
+    def test_filename_timeout_fails_ring_without_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            files = self.make_files(directory, ("only.pdf",))
+            surface = FakeResumeSurface(page="resumes", open_adds=False)
+            events = []
+            result = self.run_swap(surface, files, events)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["ring"], 1)
+            self.assertIn("timed out", result["error"])
+            self.assertEqual(events, [])
+            self.assertEqual(
+                sum("Upload" in act for act in surface.acts()), 1)
 
 
 class SurfaceRenameTests(unittest.TestCase):

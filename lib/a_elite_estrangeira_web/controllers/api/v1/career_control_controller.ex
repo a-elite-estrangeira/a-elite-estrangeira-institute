@@ -4,7 +4,12 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   use AEliteEstrangeiraWeb, :controller
 
   alias AEliteEstrangeira.BrowserProfileImport
+  alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.CareerSession
+  alias AEliteEstrangeira.OperatorTool
+
+  @actions ["import", "check_session", "remove_import", "generate_resumes", "swap_resumes"]
+  @swap_timeout_ms 180_000
 
   def index(conn, params) do
     json(conn, overview(params["objective"]))
@@ -35,10 +40,102 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
     |> json(%{action: "remove_import", state: "confirmation_required"})
   end
 
+  def run_action(conn, %{"action" => "generate_resumes"}) do
+    case CareerResume.generate(dir: resume_dir()) do
+      {:ok, generated} ->
+        json(conn, %{
+          action: "generate_resumes",
+          ok: true,
+          state: "generated",
+          dir: generated.dir,
+          generated_at: generated.generated_at,
+          resumes: generated.resumes,
+          overview: overview(nil)
+        })
+
+      {:error, reason} ->
+        conn
+        |> put_status(500)
+        |> json(%{
+          action: "generate_resumes",
+          ok: false,
+          state: "error",
+          error: "resume generation failed: #{inspect(reason)}"
+        })
+    end
+  end
+
+  def run_action(conn, %{"action" => "swap_resumes"}) do
+    case CareerResume.generate(dir: resume_dir()) do
+      {:ok, generated} -> json(conn, swap(generated))
+      {:error, reason} -> json(conn, swap_error([], "resume generation failed: #{inspect(reason)}"))
+    end
+  end
+
   def run_action(conn, _params) do
     conn
     |> put_status(422)
-    |> json(%{error: "unknown action", actions: ["import", "check_session", "remove_import"]})
+    |> json(%{error: "unknown action", actions: @actions})
+  end
+
+  defp swap(generated) do
+    files = Enum.map(generated.resumes, & &1.path)
+
+    case OperatorTool.run("resume_swap", %{files: files}, @swap_timeout_ms,
+           timeout_error: "resume swap timed out"
+         ) do
+      {:ok, result} when is_map(result) -> swap_result(generated, result)
+      {:ok, _result} -> swap_error(generated.resumes, "operator returned invalid output")
+      {:error, message} -> swap_error(generated.resumes, message)
+    end
+  end
+
+  defp swap_result(generated, result) do
+    ok = result["ok"] != false
+
+    %{
+      action: "swap_resumes",
+      ok: ok,
+      state: if(ok, do: "swapped", else: "error"),
+      resumes: generated.resumes,
+      rings: result["rings"],
+      attached: attached(result["attached"]),
+      elapsed: result["elapsed"] || result["elapsed_ms"] || result["elapsed_seconds"],
+      operator: result,
+      overview: overview(nil)
+    }
+    |> put_operator_error(result, ok)
+  end
+
+  defp put_operator_error(response, _result, true), do: response
+
+  defp put_operator_error(response, result, false) do
+    Map.put(response, :error, error_text(result["error"]))
+  end
+
+  defp swap_error(resumes, message) do
+    %{
+      action: "swap_resumes",
+      ok: false,
+      state: "error",
+      error: message,
+      resumes: resumes,
+      rings: nil,
+      attached: [],
+      elapsed: nil,
+      overview: overview(nil)
+    }
+  end
+
+  defp attached(names) when is_list(names), do: CareerResume.parse_state(names)
+  defp attached(value), do: value
+
+  defp error_text(error) when is_binary(error), do: error
+  defp error_text(nil), do: "operator reported failure"
+  defp error_text(error), do: inspect(error)
+
+  defp resume_dir do
+    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || CareerResume.default_dir()
   end
 
   defp overview(objective) do
@@ -59,7 +156,8 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
       profiles: Enum.map(profiles, &Map.delete(&1, :path)),
       personal_detected: personal != nil,
       import_status: BrowserProfileImport.import_status(),
-      actions: ["import", "check_session", "remove_import"]
+      resumes: CareerResume.existing(dir: resume_dir()),
+      actions: @actions
     }
   end
 end

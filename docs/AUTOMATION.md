@@ -134,17 +134,27 @@ verifies; a click without a verified effect is not done.
 - record / replay: record clicks and keys as event steps; replay
   them with verification after each step.
 - watch: live surface diffs while a task runs, no polling by hand.
-- desktop / desktop_find / desktop_act: native windows through the
-  UIA tree, mirrored in a shadow tree with type index and query
-  cache. Find by name or by a nine-axis selector
-  (`//listitem[name='a.txt']/following-sibling::listitem`), invoke
-  through its pattern, verify, and retry once on a stale element.
+- desktop / desktop_find / desktop_act / desktop_set: native
+  windows through the UIA tree, mirrored in a shadow tree with
+  type index and query cache. Find by name or by a nine-axis
+  selector (`//listitem[name='a.txt']/following-sibling::listitem`),
+  invoke through its pattern, set a value through its value
+  pattern with readback, verify, and retry on a stale element.
   Collection is scoped and incremental: windows are listed shallow
   first, only the relevant branch is collected deep, unchanged
   branches are served from a short-lived branch cache keyed by
   window signature, and the node cap is declared per branch, so
   truncation in an irrelevant branch never hides the target.
+  A selector anchored on the institute window collects that branch
+  deeper, so embedded browser content stays reachable by element.
   Acting invalidates only the acted branch before verification.
+- resume_swap: swap the attached resume PDFs on the embedded
+  career surface ring by ring. Each file is validated before the
+  surface is touched, uploaded by element, and verified visible
+  on the page before the next ring pushes on it; each verified
+  ring is emitted as it lands with its elapsed time. A login or
+  checkpoint surface stops the run declared, never bypassed, and
+  an upload is never retried in a loop.
 - catalog: the full element catalog, no page required.
 
 The same commands are exposed as tools to the operator model, so a

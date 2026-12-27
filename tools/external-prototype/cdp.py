@@ -46,6 +46,8 @@ commands:
   desktop                      native windows via UIA tree (Windows)
   desktop_find <text|selector> native element by name or 9-axis selector
   desktop_act <text|selector>  invoke native element, verify, retry if stale
+  desktop_set <text|selector> <value>  set native element value, verify
+  resume_swap <base64-json>    swap resume files in rings, JSONL events
   surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png> [top_n]  ranked template matches (pure python)
   cursor_on | cursor_off       virtual cursor overlay
@@ -70,6 +72,7 @@ COMMANDS = {
     "act": (2, 2), "watch": (0, 1), "path": (2, 2), "heal": (2, 2),
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
+    "desktop_set": (2, 2), "resume_swap": (1, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
@@ -159,8 +162,28 @@ def _validate_args(command: str, args: list) -> dict:
         want = str(lo) if lo == hi else f"{lo}-{hi}"
         raise ValueError(f"{command} takes {want} argument(s), got {len(args)}")
     parsed = {}
-    if command in ("desktop_find", "desktop_act"):
+    if command in ("desktop_find", "desktop_act", "desktop_set"):
         parsed["text"] = _check_text_arg("text", args[0], 500)
+    if command == "desktop_set":
+        if len(args[1]) > 4096 or "\x00" in args[1]:
+            raise ValueError("value longer than 4096 chars or contains NUL")
+        parsed["value"] = args[1]
+    elif command == "resume_swap":
+        _check_text_arg("resume_swap argument", args[0],
+                        MAX_EXPRESSION_CHARS)
+        try:
+            payload = json.loads(base64.b64decode(
+                args[0], validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(f"resume_swap argument is not base64 JSON: {exc}")
+        files = payload.get("files") if isinstance(payload, dict) else None
+        if not isinstance(files, list) or not 1 <= len(files) <= 8 \
+                or not all(isinstance(item, str) and item.strip()
+                           and len(item) <= 1024 and "\x00" not in item
+                           for item in files):
+            raise ValueError(
+                "resume_swap files must be a list of 1-8 file paths")
+        parsed["files"] = files
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
         parsed["text"] = (_check_text_arg("text", args[1], 500)
@@ -320,6 +343,8 @@ PHASES = ("Planning", "Collection", "Processing", "Analysis",
 DESKTOP_ACT_MAX_ATTEMPTS = 3
 DESKTOP_MAX_NODES = 4000
 DESKTOP_BRANCH_MAX_NODES = 1500
+DESKTOP_MAX_DEPTH = 14
+DESKTOP_SCOPED_MAX_DEPTH = 24
 DESKTOP_MAX_FOUND = 50
 DESKTOP_CACHE_TTL_DEFAULT = 30.0
 DESKTOP_CACHE_MAX_BYTES = 8 * 1024 * 1024
@@ -652,6 +677,42 @@ function BuildNode($el, $path, $depth) {
   $info['children'] = @($childNodes)
   return $info
 }
+function ResolveRequest($request) {
+  $el = $root
+  $dead = $false
+  $stale = $false
+  if ($request.path -ne '') {
+    foreach ($segment in ($request.path -split '/')) {
+      $children = ChildrenOf $el
+      $index = [int]$segment
+      if ($index -ge $children.Count) { $dead = $true; break }
+      $el = $children[$index]
+    }
+  }
+  if (-not $dead -and $request.name) {
+    try {
+      if ($el.Current.Name -ne $request.name) { $stale = $true }
+    } catch { $dead = $true }
+  }
+  if (-not $dead -and -not $stale -and $request.runtimeId) {
+    $runtimeId = ''
+    try { $runtimeId = ($el.GetRuntimeId() -join '.') } catch { }
+    if ($runtimeId -and $runtimeId -ne $request.runtimeId) { $stale = $true }
+  }
+  return @{ el = $el; dead = $dead; stale = $stale }
+}
+function TryLegacyDefault($el) {
+  $pattern = $null
+  try {
+    if ($el.TryGetCurrentPattern(
+        [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,
+        [ref]$pattern) -and $pattern.Current.DefaultAction) {
+      $pattern.DoDefaultAction()
+      return $true
+    }
+  } catch { }
+  return $false
+}
 $mode = $args[0]
 $text = $env:ELITE_DESKTOP_ARG
 if ($null -eq $text) { $text = $args[1] }
@@ -695,10 +756,12 @@ if ($mode -eq 'list') {
         ConvertTo-Json -Depth 4 -Compress
     } else {
       if ($request.maxNodes) { $script:MaxNodes = [int]$request.maxNodes }
+      if ($request.maxDepth) { $script:MaxDepth = [int]$request.maxDepth }
       $tree = BuildNode $el "$index" 1
       @{ tree = $tree; nodes = $script:NodeCount; dead = $script:DeadCount;
-         truncated = $script:Truncated; index = $index } |
-        ConvertTo-Json -Depth 40 -Compress
+         truncated = $script:Truncated; index = $index;
+         maxDepth = $script:MaxDepth } |
+        ConvertTo-Json -Depth 80 -Compress
     }
   }
 } elseif ($mode -eq 'branches') {
@@ -730,41 +793,75 @@ if ($mode -eq 'list') {
     $script:NodeCount = 0
     $script:DeadCount = 0
     $script:Truncated = $false
-    $script:MaxNodes = [Math]::Min([int]$request.branchCap, $remaining)
+    $cap = [int]$request.branchCap
+    if ($item.maxNodes) { $cap = [int]$item.maxNodes }
+    $script:MaxNodes = [Math]::Min($cap, $remaining)
+    $script:MaxDepth = 14
+    if ($item.maxDepth) { $script:MaxDepth = [int]$item.maxDepth }
     $tree = BuildNode $el "$index" 1
     $spent += $script:NodeCount
     $results += @{ index = $index; tree = $tree; nodes = $script:NodeCount;
-                   dead = $script:DeadCount; truncated = $script:Truncated }
+                   dead = $script:DeadCount; truncated = $script:Truncated;
+                   maxDepth = $script:MaxDepth }
   }
-  @{ branches = $results } | ConvertTo-Json -Depth 40 -Compress
+  @{ branches = $results } | ConvertTo-Json -Depth 80 -Compress
 } elseif ($mode -eq 'tree') {
+  if ($text) {
+    try {
+      $request = ConvertFrom-Json $text
+      if ($request.maxNodes) { $script:MaxNodes = [int]$request.maxNodes }
+      if ($request.maxDepth) { $script:MaxDepth = [int]$request.maxDepth }
+    } catch { }
+  }
   $tree = BuildNode $root '' 0
   @{ tree = $tree; nodes = $script:NodeCount; dead = $script:DeadCount;
-     truncated = $script:Truncated } | ConvertTo-Json -Depth 40 -Compress
-} elseif ($mode -eq 'act_path') {
+     truncated = $script:Truncated; maxDepth = $script:MaxDepth } |
+    ConvertTo-Json -Depth 80 -Compress
+} elseif ($mode -eq 'act_path' -or $mode -eq 'set_path') {
   $request = ConvertFrom-Json $text
-  $el = $root
-  $dead = $false
-  $stale = $false
-  if ($request.path -ne '') {
-    foreach ($segment in ($request.path -split '/')) {
-      $children = ChildrenOf $el
-      $index = [int]$segment
-      if ($index -ge $children.Count) { $dead = $true; break }
-      $el = $children[$index]
-    }
-  }
-  if (-not $dead -and $request.name -and $el.Current.Name -ne $request.name) {
-    $stale = $true
-  }
-  if (-not $dead -and -not $stale -and $request.runtimeId) {
-    $runtimeId = ''
-    try { $runtimeId = ($el.GetRuntimeId() -join '.') } catch { }
-    if ($runtimeId -and $runtimeId -ne $request.runtimeId) { $stale = $true }
-  }
+  $resolved = ResolveRequest $request
+  $el = $resolved.el
+  $dead = $resolved.dead
+  $stale = $resolved.stale
   if ($dead -or $stale) {
-    @{ ok = $false; acted = $false; dead = $dead; stale = $stale;
+    @{ ok = $false; acted = $false; set = $false; dead = $dead;
+       stale = $stale;
        error = $(if ($dead) { 'element died before act' } else { 'element changed before act' }) } |
+      ConvertTo-Json -Depth 4 -Compress
+  } elseif ($mode -eq 'set_path') {
+    $before = $null
+    try { $before = Info $el } catch { $dead = $true }
+    $isSet = $false
+    $patternName = 'none'
+    $readBack = $null
+    $readName = $null
+    $pattern = $null
+    try {
+      if ($el.TryGetCurrentPattern(
+          [System.Windows.Automation.ValuePattern]::Pattern,
+          [ref]$pattern) -and -not $pattern.Current.IsReadOnly) {
+        $pattern.SetValue([string]$request.value)
+        $isSet = $true
+        $patternName = 'value'
+        try { $readBack = $pattern.Current.Value } catch { }
+      }
+    } catch { $dead = $true }
+    Start-Sleep -Milliseconds 200
+    try { $readName = $el.Current.Name } catch { }
+    if ($null -eq $readBack) {
+      try {
+        $pattern = $null
+        if ($el.TryGetCurrentPattern(
+            [System.Windows.Automation.ValuePattern]::Pattern,
+            [ref]$pattern)) { $readBack = $pattern.Current.Value }
+      } catch { }
+    }
+    $verified = ($null -ne $readBack -and $readBack -eq [string]$request.value) -or
+      ($null -ne $readName -and $readName -eq [string]$request.value)
+    @{ ok = ($isSet -and $verified); set = $isSet; acted = $isSet;
+       dead = $dead;
+       stale = $false; pattern = $patternName; value = $readBack;
+       name = $readName; verified = [bool]$verified; before = $before } |
       ConvertTo-Json -Depth 4 -Compress
   } else {
     $before = $null
@@ -781,6 +878,9 @@ if ($mode -eq 'list') {
         $pattern.Toggle(); $acted = $true; $patternName = 'toggle'
       }
     } catch { $dead = $true }
+    if (-not $acted -and -not $dead -and (TryLegacyDefault $el)) {
+      $acted = $true; $patternName = 'legacy'
+    }
     Start-Sleep -Milliseconds 600
     @{ ok = $acted; acted = $acted; dead = $dead; stale = $false;
        pattern = $patternName; before = $before } | ConvertTo-Json -Depth 4 -Compress
@@ -820,6 +920,8 @@ if ($mode -eq 'list') {
       $pattern.Select(); $acted = $true
     } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
       $pattern.Toggle(); $acted = $true
+    } elseif (TryLegacyDefault $el) {
+      $acted = $true
     }
     Start-Sleep -Milliseconds 600
     $still = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
@@ -984,8 +1086,12 @@ def _desktop_matches(shadow, root, plan, text):
     return exact if exact else candidates[:5]
 
 
-def _collect_desktop_shadow(runner, catalog, shadow, phases, label):
-    collected = runner("tree", "")
+def _collect_desktop_shadow(runner, catalog, shadow, phases, label,
+                            max_depth=DESKTOP_MAX_DEPTH):
+    request = json.dumps({"maxDepth": max_depth,
+                          "maxNodes": DESKTOP_MAX_NODES}) \
+        if max_depth > DESKTOP_MAX_DEPTH else ""
+    collected = runner("tree", request)
     if not isinstance(collected, dict) or not collected.get("tree"):
         error = (collected or {}).get("error", "no desktop tree collected")
         phases.record("Collection", False, f"{label}: {error}")
@@ -1048,9 +1154,10 @@ def _desktop_cache_path(cache_path=None):
 
 
 class _DesktopBranchCache:
-    def __init__(self, cache_path=None):
+    def __init__(self, cache_path=None, bypass=False):
         self.path = _desktop_cache_path(cache_path)
         self.ttl = _desktop_cache_ttl()
+        self.bypass = bypass
         self.entries = {}
         self.dirty = False
         if self.ttl > 0:
@@ -1074,23 +1181,26 @@ class _DesktopBranchCache:
             if path == self.path:
                 self.entries[key] = entry
 
-    def get(self, key, signature):
-        if self.ttl <= 0:
+    def get(self, key, signature, min_depth=0):
+        if self.ttl <= 0 or self.bypass:
             return None
         entry = self.entries.get(key)
         if not entry or entry.get("signature") != signature:
+            return None
+        if int(entry.get("maxDepth") or DESKTOP_MAX_DEPTH) < min_depth:
             return None
         if time.time() - float(entry.get("collectedAt") or 0) > self.ttl:
             return None
         return entry
 
-    def put(self, key, signature, collected):
+    def put(self, key, signature, collected, max_depth=DESKTOP_MAX_DEPTH):
         if self.ttl <= 0:
             return
         entry = {"signature": signature, "collectedAt": time.time(),
                  "nodes": int(collected.get("nodes") or 0),
                  "dead": int(collected.get("dead") or 0),
                  "truncated": bool(collected.get("truncated")),
+                 "maxDepth": int(max_depth),
                  "tree": collected["tree"]}
         self.entries[key] = entry
         _DESKTOP_BRANCH_CACHE[(self.path, key)] = entry
@@ -1192,6 +1302,15 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
 
     order = sorted(range(len(windows)), key=lambda i: (relevance(i), i))
     branch_cap = _desktop_branch_cap()
+    scoped_cap = max(branch_cap,
+                     DESKTOP_MAX_NODES // max(1, len(hinted))) \
+        if scoped else branch_cap
+    max_depth = DESKTOP_SCOPED_MAX_DEPTH if scoped else DESKTOP_MAX_DEPTH
+
+    def branch_limits(index):
+        if scoped and index in hinted:
+            return scoped_cap, DESKTOP_SCOPED_MAX_DEPTH
+        return branch_cap, DESKTOP_MAX_DEPTH
     branches = {}
     branch_keys = {}
     dead_total = int(listed.get("dead") or 0)
@@ -1216,25 +1335,28 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
             stubbed_count += 1
             continue
         signature = _window_signature(window)
-        entry = cache.get(key, signature)
+        cap, depth = branch_limits(index)
+        entry = cache.get(key, signature, min_depth=depth)
         if entry is not None:
             branches[index] = {
                 "tree": _rebase_branch(entry["tree"], index),
                 "nodes": int(entry.get("nodes") or 0),
                 "dead": int(entry.get("dead") or 0),
                 "truncated": bool(entry.get("truncated")),
+                "maxDepth": int(entry.get("maxDepth")
+                                or DESKTOP_MAX_DEPTH),
                 "cached": True, "collected": False}
             cached_count += 1
             continue
-        needed.append((index, key, signature, stub))
+        needed.append((index, key, signature, stub, cap, depth))
     results = {}
     if needed:
         request = json.dumps({
             "branchCap": branch_cap, "budget": DESKTOP_MAX_NODES,
             "requests": [
-                {"index": index,
+                {"index": index, "maxNodes": cap, "maxDepth": depth,
                  "runtimeId": str(windows[index].get("runtimeId") or "")}
-                for index, _, _, _ in needed]})
+                for index, _, _, _, cap, depth in needed]})
         batch = runner("branches", request)
         if isinstance(batch, dict) \
                 and isinstance(batch.get("branches"), list):
@@ -1244,7 +1366,7 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                     results[item["index"]] = item
         else:
             budget = DESKTOP_MAX_NODES
-            for index, _, _, _ in needed:
+            for index, _, _, _, cap, depth in needed:
                 if budget <= 0:
                     results[index] = {"index": index, "skipped": True,
                                       "truncated": True, "nodes": 0,
@@ -1253,10 +1375,10 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                 single = runner("branch", json.dumps({
                     "index": index,
                     "runtimeId": str(windows[index].get("runtimeId") or ""),
-                    "maxNodes": min(branch_cap, budget)}))
+                    "maxNodes": min(cap, budget), "maxDepth": depth}))
                 results[index] = single if isinstance(single, dict) else {}
                 budget -= max(int(results[index].get("nodes") or 0), 1)
-    for index, key, signature, stub in needed:
+    for index, key, signature, stub, cap, depth in needed:
         collected = results.get(index) or {}
         if collected.get("skipped"):
             branches[index] = {"tree": stub, "nodes": 1, "dead": 0,
@@ -1276,13 +1398,14 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
             stubbed_count += 1
             error_count += 1
             continue
-        cache.put(key, signature, collected)
+        cache.put(key, signature, collected, max_depth=depth)
         nodes = int(collected.get("nodes") or 0)
         dead_total += int(collected.get("dead") or 0)
         branches[index] = {
             "tree": _rebase_branch(collected["tree"], index),
             "nodes": nodes, "dead": int(collected.get("dead") or 0),
             "truncated": bool(collected.get("truncated")),
+            "maxDepth": depth,
             "cached": False, "collected": True}
         collected_count += 1
     cache.save()
@@ -1320,7 +1443,8 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
         truncated=truncated)
     info = {"nodes": stats["nodes"], "dead": dead_total,
             "truncated": truncated, "scoped": scoped,
-            "branchCap": branch_cap, "cacheTtl": cache.ttl,
+            "branchCap": scoped_cap, "maxDepth": max_depth,
+            "cacheTtl": cache.ttl,
             "collectedBranches": collected_count,
             "cachedBranches": cached_count,
             "stubbedBranches": stubbed_count,
@@ -1331,6 +1455,7 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                  "nodes": branches[index]["nodes"],
                  "dead": branches[index]["dead"],
                  "truncated": branches[index]["truncated"],
+                 "maxDepth": branches[index].get("maxDepth", 0),
                  "cached": branches[index]["cached"],
                  "collected": branches[index]["collected"],
                  **({"error": branches[index]["error"]}
@@ -1346,14 +1471,16 @@ def _shadow_stats(shadow, info):
              "truncated": info.get("truncated", False),
              "hits": shadow.hits, "misses": shadow.misses,
              "version": shadow.version}
-    for key in ("scoped", "branchCap", "cacheTtl", "collectedBranches",
+    for key in ("scoped", "branchCap", "maxDepth", "cacheTtl",
+                "collectedBranches",
                 "cachedBranches", "stubbedBranches", "branches"):
         if key in info:
             stats[key] = info[key]
     return stats
 
 
-def desktop(mode, text="", runner=None, cache_path=None):
+def desktop(mode, text="", runner=None, cache_path=None, value=None,
+            fresh=False):
     runner = runner or _run_desktop_ps
     phases = PhaseLog()
     if mode == "list":
@@ -1375,6 +1502,13 @@ def desktop(mode, text="", runner=None, cache_path=None):
     try:
         catalog = _catalog_module()
     except ImportError as exc:
+        if mode == "set":
+            phases.record("Planning", False,
+                          f"catalog unavailable ({exc}); cannot set value")
+            phases.skip_remaining("Planning", "planning check failed")
+            return {"ok": False, "set": None,
+                    "error": "element catalog unavailable",
+                    "phases": phases.as_list()}
         phases.record("Planning", True,
                       f"catalog unavailable ({exc}); legacy name search",
                       degraded=True)
@@ -1402,18 +1536,21 @@ def desktop(mode, text="", runner=None, cache_path=None):
         "Planning", True,
         f"{plan['mode']} plan via axes {','.join(plan['axes'])}",
         mode=plan["mode"], selector=plan["selector"])
-    attempts = DESKTOP_ACT_MAX_ATTEMPTS if mode == "act" else 1
+    attempts = DESKTOP_ACT_MAX_ATTEMPTS if mode in ("act", "set") else 1
     shadow = None
     info = {}
     last_error = ""
-    cache = _DesktopBranchCache(cache_path)
+    cache = _DesktopBranchCache(cache_path, bypass=fresh)
+    deep = bool(plan.get("windowHint")) and not plan.get("escapesBranch")
 
     def collect(current_shadow, label):
         status, next_shadow, root, next_info = _collect_desktop_scoped(
             runner, catalog, current_shadow, phases, label, plan, cache)
         if status == "fallback":
             return _collect_desktop_shadow(
-                runner, catalog, current_shadow, phases, label)
+                runner, catalog, current_shadow, phases, label,
+                max_depth=DESKTOP_SCOPED_MAX_DEPTH if deep
+                else DESKTOP_MAX_DEPTH)
         return next_shadow, root, next_info
 
     def invalidate_branch(target, current_info):
@@ -1445,7 +1582,7 @@ def desktop(mode, text="", runner=None, cache_path=None):
             return {"ok": False, "error": _cap_str(exc, 500),
                     "found": [] if mode == "find" else None,
                     "phases": phases.as_list()}
-        if mode == "act":
+        if mode in ("act", "set"):
             matches = sorted(
                 matches,
                 key=lambda node: (not node.get("enabled"),
@@ -1468,19 +1605,24 @@ def desktop(mode, text="", runner=None, cache_path=None):
                     "phases": phases.as_list()}
         if not matches:
             phases.record("Dissemination", True, "no match to act on")
-            return {"ok": False, "acted": None, "remaining": 0,
+            return {"ok": False, "acted": None, "set": None,
+                    "remaining": 0,
                     "attempts": attempt, "ambiguous": False,
                     "mode": plan["mode"], "selector": plan["selector"],
                     "shadow": _shadow_stats(shadow, info),
                     "phases": phases.as_list()}
         target = matches[0]
-        request = json.dumps({"path": target.get("path", ""),
-                              "name": target.get("name", ""),
-                              "runtimeId": target.get("runtimeId", "")})
-        acted_result = runner("act_path", request)
+        payload = {"path": target.get("path", ""),
+                   "name": target.get("name", ""),
+                   "runtimeId": target.get("runtimeId", "")}
+        if mode == "set":
+            payload["value"] = "" if value is None else str(value)
+        request = json.dumps(payload)
+        acted_result = runner(
+            "set_path" if mode == "set" else "act_path", request)
         if not isinstance(acted_result, dict):
             acted_result = {"ok": False, "error": "act returned no result"}
-        if acted_result.get("acted"):
+        if acted_result.get("acted") or acted_result.get("set"):
             remaining = None
             invalidate_branch(target, info)
             shadow, root, info = collect(shadow, "post-act verification")
@@ -1496,19 +1638,29 @@ def desktop(mode, text="", runner=None, cache_path=None):
                 remaining=remaining)
             phases.record("Dissemination", True,
                           "acted element and remaining count reported")
-            return {"ok": True, "acted": _public_desktop_node(target),
-                    "remaining": remaining, "attempts": attempt,
-                    "recovered": attempt > 1, "ambiguous": ambiguous,
-                    "pattern": acted_result.get("pattern"),
-                    "mode": plan["mode"], "selector": plan["selector"],
-                    "shadow": _shadow_stats(shadow, info),
-                    "phases": phases.as_list()}
+            result = {"ok": True, "acted": _public_desktop_node(target),
+                      "remaining": remaining, "attempts": attempt,
+                      "recovered": attempt > 1, "ambiguous": ambiguous,
+                      "pattern": acted_result.get("pattern"),
+                      "mode": plan["mode"], "selector": plan["selector"],
+                      "shadow": _shadow_stats(shadow, info),
+                      "phases": phases.as_list()}
+            if mode == "set":
+                result["set"] = _public_desktop_node(target)
+                result["value"] = acted_result.get("value")
+                result["name"] = acted_result.get("name")
+                result["verified"] = acted_result.get("verified")
+                if acted_result.get("verified") is False:
+                    result["ok"] = False
+                    result["error"] = "value was not verified"
+            return result
         last_error = _cap_str(
             acted_result.get("error")
             or ("element died before act" if acted_result.get("dead")
                 else "element changed before act"
                 if acted_result.get("stale")
-                else "no invoke/select/toggle pattern"),
+                else "no value pattern" if mode == "set"
+                else "no invoke/select/toggle/legacy pattern"),
             500)
         recoverable = bool(acted_result.get("dead")
                            or acted_result.get("stale"))
@@ -1524,6 +1676,10 @@ def desktop(mode, text="", runner=None, cache_path=None):
             phases.record("Dissemination", True,
                           "act failure reported with attempt count")
             return {"ok": False, "acted": _public_desktop_node(target),
+                    "set": _public_desktop_node(target)
+                    if mode == "set" else None,
+                    "verified": acted_result.get("verified")
+                    if mode == "set" else None,
                     "remaining": None, "attempts": attempt,
                     "recovered": False, "ambiguous": ambiguous,
                     "error": last_error, "mode": plan["mode"],
@@ -1533,6 +1689,309 @@ def desktop(mode, text="", runner=None, cache_path=None):
     phases.record("Dissemination", True, "attempt limit reached")
     return {"ok": False, "error": last_error, "attempts": attempts,
             "phases": phases.as_list()}
+
+
+RESUME_SCOPE = "//form[name='A Elite Estrangeira']"
+RESUME_MAX_BYTES = 2 * 1024 * 1024
+RESUME_STOP_MARKERS = ("checkpoint", "sign in", "log in", "login")
+RESUME_JOBS_SELECTORS = (
+    RESUME_SCOPE + "//link[name='Jobs']",
+    RESUME_SCOPE + "//link[name*='Jobs']",
+    RESUME_SCOPE + "//listitem[name='Jobs']//link",
+)
+RESUME_PREFERENCES_SELECTORS = (
+    RESUME_SCOPE + "//link[name='Preferences']",
+    RESUME_SCOPE + "//button[name='Preferences']",
+    RESUME_SCOPE + "//listitem[name='Preferences']//link",
+    RESUME_SCOPE + "//*[name='Preferences']",
+)
+RESUME_DATA_SELECTORS = (
+    RESUME_SCOPE + "//link[name='Resumes and application data']",
+    RESUME_SCOPE + "//button[name='Resumes and application data']",
+    RESUME_SCOPE + "//link[name*='Resumes and application data']",
+    RESUME_SCOPE + "//*[name='Resumes and application data']",
+)
+RESUME_UPLOAD_SELECTORS = (
+    RESUME_SCOPE + "//button[name='Upload resume']",
+    RESUME_SCOPE + "//button[name='Upload']",
+    RESUME_SCOPE + "//link[name='Upload resume']",
+    RESUME_SCOPE + "//link[name='Upload']",
+    RESUME_SCOPE + "//*[name='Upload resume']",
+    RESUME_SCOPE + "//*[name='Upload']",
+)
+RESUME_DIALOG_EDIT_SELECTORS = (
+    "//form[name='Open']//text[name*='File name']",
+    "//form[name='Open']//combobox[name*='File name']",
+    "//form[name='Abrir']//text[name*='Nome do arquivo']",
+    "//form[name='Abrir']//combobox[name*='Nome do arquivo']",
+    "//text[name*='File name']",
+    "//combobox[name*='File name']",
+    "//text[name*='Nome do arquivo']",
+    "//combobox[name*='Nome do arquivo']",
+)
+RESUME_DIALOG_OPEN_SELECTORS = (
+    "//form[name='Open']//button[name='Open']",
+    "//form[name='Abrir']//button[name='Abrir']",
+    "//button[name='Open']",
+    "//button[name='Abrir']",
+)
+
+
+def _resume_pdf_names(names):
+    found = []
+    seen = set()
+    pattern = re.compile(
+        r"([A-Za-z0-9][A-Za-z0-9 ._\-()\[\]]*?\.pdf)\b", re.IGNORECASE)
+    for name in names or []:
+        for match in pattern.finditer(str(name or "")):
+            filename = match.group(1).strip()
+            key = filename.lower()
+            if filename and key not in seen:
+                seen.add(key)
+                found.append(filename)
+    return found
+
+
+def _resume_stop_marker(names):
+    for marker in RESUME_STOP_MARKERS:
+        pattern = re.compile(r"\b" + re.escape(marker) + r"\b",
+                             re.IGNORECASE)
+        if any(pattern.search(str(name or "")) for name in names or []):
+            return marker
+    return None
+
+
+def _validate_resume_files(files):
+    if not isinstance(files, list) or not 1 <= len(files) <= 8:
+        raise ValueError("files must be a list of 1-8 file paths")
+    validated = []
+    for item in files:
+        if not isinstance(item, str) or not item.strip() \
+                or len(item) > 1024 or "\x00" in item:
+            raise ValueError(f"invalid resume file path: {item!r}")
+        path = os.path.abspath(item)
+        if not path.lower().endswith(".pdf"):
+            raise ValueError(f"resume file is not a .pdf: {path}")
+        if not os.path.isfile(path):
+            raise ValueError(f"resume file does not exist: {path}")
+        size = os.path.getsize(path)
+        if size <= 0:
+            raise ValueError(f"resume file is empty: {path}")
+        if size >= RESUME_MAX_BYTES:
+            raise ValueError(
+                f"resume file is not under 2MB: {path} ({size} bytes)")
+        validated.append({"path": path,
+                          "filename": os.path.basename(path),
+                          "bytes": size})
+    return validated
+
+
+class _ResumeFailure(Exception):
+    def __init__(self, error, ring, stop=None):
+        super().__init__(error)
+        self.error = _cap_str(error, 500)
+        self.ring = ring
+        self.stop = stop
+
+
+def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
+                cache_path=None, sleep=time.sleep, clock=time.monotonic,
+                wait_timeout=45.0, poll_interval=0.5):
+    if desktop_fn is None:
+        def desktop_fn(mode, text, value=None, fresh=False):
+            return desktop(mode, text, runner=runner,
+                           cache_path=cache_path, value=value, fresh=fresh)
+    if emit_event is None:
+        def emit_event(event):
+            print(json.dumps(event, ensure_ascii=False), flush=True)
+    started = clock()
+    rings = []
+    initial = {"pdfs": [], "on_page": False}
+
+    def elapsed_ms(since=None):
+        return int(round((clock() - (started if since is None else since))
+                         * 1000))
+
+    def find(selector, fresh=False):
+        result = desktop_fn("find", selector, fresh=fresh)
+        return result if isinstance(result, dict) else {
+            "ok": False, "found": [], "total": 0}
+
+    def names_of(result):
+        return [str(item.get("name") or "")
+                for item in result.get("found") or []
+                if isinstance(item, dict)]
+
+    def total_of(result):
+        try:
+            return int(result.get("total"))
+        except (TypeError, ValueError):
+            return len(result.get("found") or [])
+
+    def first_selector(selectors, fresh_first=False):
+        for position, selector in enumerate(selectors):
+            result = find(selector, fresh=fresh_first and position == 0)
+            if total_of(result) > 0:
+                return selector, result
+        return None, None
+
+    def read_state():
+        stop = None
+        for position, marker in enumerate(RESUME_STOP_MARKERS):
+            result = find(f"{RESUME_SCOPE}//*[name*='{marker}']",
+                          fresh=position == 0)
+            stop = _resume_stop_marker(names_of(result))
+            if stop:
+                break
+        pdfs = _resume_pdf_names(names_of(
+            find(RESUME_SCOPE + "//*[name*='.pdf']")))
+        upload, _ = first_selector(RESUME_UPLOAD_SELECTORS)
+        heading = total_of(find(
+            RESUME_SCOPE
+            + "//text[name='Resumes and application data']")) > 0
+        on_page = heading or bool(
+            upload and ("Upload resume" in upload or pdfs))
+        return {"stop": stop, "pdfs": pdfs, "upload": upload,
+                "heading": heading, "on_page": on_page}
+
+    def check_stop(state, ring):
+        if state.get("stop"):
+            raise _ResumeFailure(
+                f"stop declared: {state['stop']} surface detected",
+                ring, stop=state["stop"])
+
+    def wait_for(label, predicate, ring):
+        deadline = clock() + wait_timeout
+        while True:
+            value = predicate()
+            if value:
+                return value
+            if clock() >= deadline:
+                raise _ResumeFailure(
+                    f"timed out waiting for {label}", ring)
+            sleep(poll_interval)
+
+    def act_selector(selector, label, ring):
+        result = desktop_fn("act", selector)
+        if not isinstance(result, dict) or not result.get("ok"):
+            error = (result or {}).get("error") or "act failed"
+            raise _ResumeFailure(f"{label}: {error}", ring)
+        return result
+
+    def act_first(selectors, label, ring):
+        selector, _ = first_selector(selectors, fresh_first=True)
+        if not selector:
+            raise _ResumeFailure(f"{label} element not found", ring)
+        return act_selector(selector, label, ring)
+
+    try:
+        validated = _validate_resume_files(files)
+    except ValueError as exc:
+        return {"ok": False, "error": _cap_str(exc, 500), "ring": 0,
+                "rings": rings, "elapsed_ms": elapsed_ms()}
+    try:
+        state = read_state()
+        initial = {"pdfs": state["pdfs"], "on_page": state["on_page"]}
+        check_stop(state, 1)
+        if not state["on_page"]:
+            act_first(RESUME_JOBS_SELECTORS, "Jobs link", 1)
+
+            def after_jobs():
+                current = read_state()
+                check_stop(current, 1)
+                if current["on_page"]:
+                    return current
+                selector, _ = first_selector(
+                    RESUME_PREFERENCES_SELECTORS)
+                if selector:
+                    current["preferences"] = selector
+                    return current
+                return None
+
+            state = wait_for("Preferences", after_jobs, 1)
+            if not state["on_page"]:
+                act_selector(state["preferences"], "Preferences", 1)
+
+                def after_preferences():
+                    current = read_state()
+                    check_stop(current, 1)
+                    if current["on_page"]:
+                        return current
+                    selector, _ = first_selector(RESUME_DATA_SELECTORS)
+                    if selector:
+                        current["data"] = selector
+                        return current
+                    return None
+
+                state = wait_for("Resumes and application data",
+                                 after_preferences, 1)
+                if not state["on_page"]:
+                    act_selector(state["data"],
+                                 "Resumes and application data", 1)
+
+                    def on_resumes_page():
+                        current = read_state()
+                        check_stop(current, 1)
+                        return current if current["on_page"] else None
+
+                    state = wait_for("resumes page", on_resumes_page, 1)
+        for ring, item in enumerate(validated, 1):
+            ring_started = clock()
+            state = read_state()
+            check_stop(state, ring)
+            if not state["on_page"] or not state["upload"]:
+                raise _ResumeFailure(
+                    "upload control not found on resumes page", ring)
+            act_selector(state["upload"], "Upload resume", ring)
+            edit_selector = wait_for(
+                "file dialog",
+                lambda: first_selector(RESUME_DIALOG_EDIT_SELECTORS,
+                                       fresh_first=True)[0],
+                ring)
+            result = desktop_fn("set", edit_selector, value=item["path"])
+            if not isinstance(result, dict) or not result.get("ok"):
+                error = (result or {}).get("error") or "set failed"
+                raise _ResumeFailure(f"File name set: {error}", ring)
+            if result.get("verified") is False:
+                raise _ResumeFailure(
+                    "File name value was not verified", ring)
+            act_first(RESUME_DIALOG_OPEN_SELECTORS, "Open button", ring)
+
+            def filename_visible():
+                current = read_state()
+                check_stop(current, ring)
+                visible = item["filename"].lower() in [
+                    name.lower() for name in current["pdfs"]]
+                if not visible:
+                    return None
+                dialog, _ = first_selector(RESUME_DIALOG_EDIT_SELECTORS)
+                return None if dialog else current
+
+            wait_for(f"filename {item['filename']} on page",
+                     filename_visible, ring)
+            event = {"event": "ring", "ring": ring,
+                     "file": item["path"],
+                     "filename": item["filename"],
+                     "verified": item["filename"],
+                     "elapsed_ms": elapsed_ms(ring_started)}
+            rings.append(event)
+            emit_event(event)
+        return {"ok": True, "rings": rings,
+                "attached": validated[-1]["filename"],
+                "initial": initial,
+                "elapsed_ms": elapsed_ms()}
+    except _ResumeFailure as exc:
+        result = {"ok": False, "error": exc.error, "ring": exc.ring,
+                  "rings": rings, "initial": initial,
+                  "elapsed_ms": elapsed_ms()}
+        if exc.stop:
+            result["stop"] = exc.stop
+        return result
+    except Exception as exc:
+        return {"ok": False,
+                "error": _cap_str(f"{type(exc).__name__}: {exc}", 500),
+                "ring": len(rings) + 1, "rings": rings,
+                "elapsed_ms": elapsed_ms()}
 
 
 SURFACE_PS = r"""
@@ -2391,7 +2850,8 @@ def main(argv: list | None = None) -> int:
             emit(targets(port, timeout))
             return 0
         if command in ("catalog", "desktop", "desktop_find",
-                       "desktop_act", "heal_image", "surface_run"):
+                       "desktop_act", "desktop_set", "resume_swap",
+                       "heal_image", "surface_run"):
             return _dispatch(None, command, parsed, timeout)
         cdp = Cdp(port, timeout, url_match)
         return _dispatch(cdp, command, parsed, timeout)
@@ -2666,6 +3126,12 @@ def _dispatch(cdp, command, parsed, timeout):
         emit(desktop("find", parsed["text"]))
     elif command == "desktop_act":
         emit(desktop("act", parsed["text"]))
+    elif command == "desktop_set":
+        emit(desktop("set", parsed["text"], value=parsed["value"]))
+    elif command == "resume_swap":
+        result = resume_swap(parsed["files"])
+        emit(result)
+        return 0 if result.get("ok") else 1
     elif command == "surface_run":
         emit(surface_run(parsed["steps"]))
     elif command == "heal_image":

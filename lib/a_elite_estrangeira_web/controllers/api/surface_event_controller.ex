@@ -63,74 +63,11 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   defp validate_name(_name), do: {:error, "surface name not allowed"}
 
   defp execute(steps) do
-    with {:ok, python} <- find_python(),
-         {:ok, tool} <- find_tool() do
-      encoded = steps |> Jason.encode!() |> Base.encode64()
-      run_operator(python, tool, encoded)
-    else
+    case AEliteEstrangeira.OperatorTool.run("surface_run", steps, @timeout_ms,
+           timeout_error: "surface event timed out"
+         ) do
+      {:ok, result} -> result
       {:error, message} -> %{ok: false, error: message}
     end
-  end
-
-  defp run_operator(python, tool, encoded) do
-    task =
-      Task.async(fn ->
-        System.cmd(python, ["-I", tool, "surface_run", encoded],
-          stderr_to_stdout: true
-        )
-      end)
-
-    case Task.yield(task, @timeout_ms) || Task.shutdown(task) do
-      {:ok, {output, _status}} -> decode_output(output)
-      _ -> %{ok: false, error: "surface event timed out"}
-    end
-  rescue
-    error -> %{ok: false, error: Exception.message(error)}
-  end
-
-  defp decode_output(output) do
-    output
-    |> String.split("\n", trim: true)
-    |> List.last()
-    |> case do
-      nil -> %{ok: false, error: "operator returned no output"}
-      line -> Jason.decode!(line)
-    end
-  rescue
-    _ -> %{ok: false, error: "operator returned invalid output"}
-  end
-
-  defp find_python do
-    cond do
-      path = System.find_executable("python") -> {:ok, path}
-      path = System.find_executable("py") -> {:ok, path}
-      true -> {:error, "python not found on this machine"}
-    end
-  end
-
-  defp find_tool do
-    candidates =
-      [System.get_env("ELITE_OPERATOR_TOOL")] ++
-        ancestor_candidates(File.cwd!()) ++
-        ancestor_candidates(priv_dir())
-
-    case Enum.find(candidates, &(&1 && File.exists?(&1))) do
-      nil -> {:error, "operator tool not found"}
-      path -> {:ok, path}
-    end
-  end
-
-  defp priv_dir do
-    :a_elite_estrangeira |> :code.priv_dir() |> to_string()
-  rescue
-    _ -> File.cwd!()
-  end
-
-  defp ancestor_candidates(dir) do
-    dir
-    |> Stream.iterate(&Path.dirname/1)
-    |> Enum.take(9)
-    |> Enum.uniq()
-    |> Enum.map(&Path.join([&1, "tools", "external-prototype", "cdp.py"]))
   end
 end
