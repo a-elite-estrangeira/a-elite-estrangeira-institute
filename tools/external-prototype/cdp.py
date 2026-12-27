@@ -48,6 +48,7 @@ commands:
   desktop_act <text|selector>  invoke native element, verify, retry if stale
   desktop_set <text|selector> <value>  set native element value, verify
   resume_swap <base64-json>    swap resume files in rings, JSONL events
+  job_search <base64-json>     search jobs and apply in rings, JSONL events
   surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png> [top_n]  ranked template matches (pure python)
   cursor_on | cursor_off       virtual cursor overlay
@@ -72,7 +73,7 @@ COMMANDS = {
     "act": (2, 2), "watch": (0, 1), "path": (2, 2), "heal": (2, 2),
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
-    "desktop_set": (2, 2), "resume_swap": (1, 1),
+    "desktop_set": (2, 2), "resume_swap": (1, 1), "job_search": (1, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
@@ -188,6 +189,15 @@ def _validate_args(command: str, args: list) -> dict:
         if method not in ("dialog", "drop"):
             raise ValueError("resume_swap method must be dialog or drop")
         parsed["method"] = method
+    elif command == "job_search":
+        _check_text_arg("job_search argument", args[0],
+                        MAX_EXPRESSION_CHARS)
+        try:
+            payload = json.loads(base64.b64decode(
+                args[0], validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(f"job_search argument is not base64 JSON: {exc}")
+        parsed["job_search"] = validate_job_search(payload)
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
         parsed["text"] = (_check_text_arg("text", args[1], 500)
@@ -627,10 +637,13 @@ def heal_candidates(cdp, role, text):
 
 
 DESKTOP_PS = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-Add-Type -AssemblyName System.Windows.Forms
+function EnsureMouse {
 if (-not ('EliteMouse' -as [type])) {
+  Add-Type -AssemblyName System.Windows.Forms
   Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -662,7 +675,9 @@ public static class EliteMouse {
 }
 '@
 }
+}
 function FocusTopWindow($el) {
+  EnsureMouse
   try {
     $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
@@ -681,6 +696,7 @@ function FocusTopWindow($el) {
   } catch { }
 }
 function ClickElement($el) {
+  EnsureMouse
   try {
     if ($el.Current.IsOffscreen) { return $false }
     $hwnd = $el.Current.NativeWindowHandle
@@ -706,6 +722,7 @@ function EscapeSendKeys($text) {
   return ($text -replace '([+^%~(){}[\]])', '{$1}')
 }
 function TypeIntoElement($el, $value) {
+  EnsureMouse
   try {
     $hwnd = $el.Current.NativeWindowHandle
     if ($hwnd -ne 0) {
@@ -820,6 +837,68 @@ function TryLegacyDefault($el) {
   } catch { }
   return $false
 }
+
+function SelectJobWindow($windowName, $rescore) {
+  $script:JobWindowNodes = $null
+  $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+    [System.Windows.Automation.Condition]::TrueCondition)
+  $matching = @()
+  foreach ($w in $wins) {
+    try {
+      if ($w.Current.Name -like "*$windowName*" -and
+          -not $w.Current.IsOffscreen) { $matching += $w }
+    } catch { }
+  }
+  if ($matching.Count -eq 0) { return $null }
+  $cachePath = Join-Path $env:TEMP 'elite-job-window.txt'
+  if (-not $rescore -and (Test-Path $cachePath)) {
+    try {
+      $cached = [int64](Get-Content $cachePath -Raw).Trim()
+      foreach ($w in $matching) {
+        if ($w.Current.NativeWindowHandle -eq $cached) {
+          $script:JobWindowNodes = $w.FindAll(
+            [System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+          return $w
+        }
+      }
+    } catch { }
+  }
+  $best = $null; $bestScore = -1; $bestNodes = $null
+  foreach ($w in $matching) {
+    try {
+      $all = $w.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+      $score = 0
+      foreach ($el in $all) {
+        try {
+          $name = [string]$el.Current.Name
+          if ($name -eq 'All filters') { $score += 50 }
+          elseif ($name -eq 'Jobs filters') { $score += 60 }
+          elseif ($name -eq 'Show results') { $score += 40 }
+          elseif ($name -eq 'Submit application') { $score += 80 }
+          elseif ($name -like '*Application sent*') { $score += 80 }
+          elseif ($name -match '^\d+ results$') { $score += 40 }
+          elseif ($name -like 'Filter by *') { $score += 10 }
+          elseif ($name -eq 'Easy Apply') { $score += 15 }
+          elseif ($name -eq 'Describe the job you want') { $score += 10 }
+          elseif ($name -like 'Dismiss * job') { $score += 5 }
+        } catch { }
+      }
+      if ($score -gt $bestScore) {
+        $best = $w; $bestScore = $score; $bestNodes = $all
+      }
+    } catch { }
+  }
+  if ($best) {
+    $script:JobWindowNodes = $bestNodes
+    try {
+      Set-Content -Path $cachePath -Value $best.Current.NativeWindowHandle `
+        -Encoding ascii -NoNewline
+    } catch { }
+  }
+  return $best
+}
 $mode = $args[0]
 $text = $env:ELITE_DESKTOP_ARG
 if ($null -eq $text) { $text = $args[1] }
@@ -842,7 +921,7 @@ if ($mode -eq 'list') {
       $info['path'] = "$i"
       $info['index'] = $i
       try { $info['runtimeId'] = ($children[$i].GetRuntimeId() -join '.') } catch { $info['runtimeId'] = '' }
-      $info['childCount'] = (ChildrenOf $children[$i]).Count
+      $info['childCount'] = 0
       $windows += $info
     } catch { $script:DeadCount++ }
   }
@@ -1008,6 +1087,135 @@ if ($mode -eq 'list') {
     @{ ok = $acted; acted = $acted; dead = $dead; stale = $false;
        pattern = $patternName; before = $before } | ConvertTo-Json -Depth 4 -Compress
   }
+} elseif ($mode -eq 'snapshot' -or $mode -eq 'act_name' -or $mode -eq 'set_name' -or $mode -eq 'click_name') {
+  $request = $null
+  try { $request = ConvertFrom-Json $text } catch { }
+  $windowName = if ($request -and $request.window) { [string]$request.window } else { [string]$text }
+  $win = SelectJobWindow $windowName ($mode -eq 'snapshot')
+  if (-not $win) {
+    @{ ok = $false; error = 'window not found'; nodes = @() } |
+      ConvertTo-Json -Depth 4 -Compress
+  } elseif ($mode -eq 'snapshot') {
+    $nodes = @()
+    $all = $script:JobWindowNodes
+    foreach ($el in $all) {
+      try {
+        $r = $el.Current.BoundingRectangle
+        $checked = $null; $pattern = $null
+        try {
+          if ($el.TryGetCurrentPattern(
+              [System.Windows.Automation.TogglePattern]::Pattern,
+              [ref]$pattern)) {
+            $checked = ($pattern.Current.ToggleState -eq
+              [System.Windows.Automation.ToggleState]::On)
+          } elseif ($el.TryGetCurrentPattern(
+              [System.Windows.Automation.SelectionItemPattern]::Pattern,
+              [ref]$pattern)) {
+            $checked = $pattern.Current.IsSelected
+          }
+        } catch { }
+        $nodes += @{ role = (RoleOf $el); name = $el.Current.Name;
+          rect = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height);
+          enabled = $el.Current.IsEnabled;
+          offscreen = $el.Current.IsOffscreen; checked = $checked }
+      } catch { $script:DeadCount++ }
+    }
+    @{ ok = $true; window = $win.Current.Name;
+       hwnd = $win.Current.NativeWindowHandle; nodes = $nodes;
+       dead = $script:DeadCount } | ConvertTo-Json -Depth 6 -Compress
+  } else {
+    $target = $null
+    $all = $script:JobWindowNodes
+    foreach ($el in $all) {
+      try {
+        if ($el.Current.Name -eq [string]$request.name -and
+            (-not $request.role -or
+             (RoleOf $el) -eq [string]$request.role)) {
+          $target = $el; break
+        }
+      } catch { }
+    }
+    if (-not $target) {
+      @{ ok = $false; acted = $false; set = $false; dead = $true;
+         error = 'element not found by name' } |
+        ConvertTo-Json -Depth 4 -Compress
+    } elseif ($mode -eq 'set_name') {
+      FocusTopWindow $target
+      try { $target.SetFocus() } catch { }
+      Start-Sleep -Milliseconds 250
+      $isSet = $false; $patternName = 'none'; $readBack = $null; $pattern = $null
+      try {
+        if ($target.TryGetCurrentPattern(
+            [System.Windows.Automation.ValuePattern]::Pattern,
+            [ref]$pattern) -and -not $pattern.Current.IsReadOnly) {
+          $pattern.SetValue([string]$request.value)
+          $isSet = $true; $patternName = 'value'
+          try { $readBack = $pattern.Current.Value } catch { }
+        }
+      } catch { }
+      if (-not $isSet -and (TypeIntoElement $target $request.value)) {
+        $isSet = $true; $patternName = 'type'
+      }
+      Start-Sleep -Milliseconds 200
+      $verified = ($readBack -eq [string]$request.value)
+      @{ ok = $isSet; set = $isSet; acted = $isSet; pattern = $patternName;
+         value = $readBack; verified = [bool]$verified } |
+        ConvertTo-Json -Depth 4 -Compress
+    } elseif ($mode -eq 'click_name') {
+      FocusTopWindow $target
+      Start-Sleep -Milliseconds 300
+      $acted = ClickElement $target
+      Start-Sleep -Milliseconds 600
+      @{ ok = $acted; acted = $acted; pattern = 'mouse' } |
+        ConvertTo-Json -Depth 4 -Compress
+    } else {
+      $acted = $false; $patternName = 'none'; $pattern = $null
+      try {
+        if ($target.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+          $pattern.Invoke(); $acted = $true; $patternName = 'invoke'
+        } elseif ($target.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+          $pattern.Select(); $acted = $true; $patternName = 'select'
+        } elseif ($target.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+          $pattern.Toggle(); $acted = $true; $patternName = 'toggle'
+        }
+      } catch { }
+      if (-not $acted -and (TryLegacyDefault $target)) {
+        $acted = $true; $patternName = 'legacy'
+      }
+      if (-not $acted -and (ClickElement $target)) {
+        $acted = $true; $patternName = 'mouse'
+      }
+      Start-Sleep -Milliseconds 400
+      @{ ok = $acted; acted = $acted; pattern = $patternName } |
+        ConvertTo-Json -Depth 4 -Compress
+    }
+  }
+} elseif ($mode -eq 'click_xy') {
+  EnsureMouse
+  $request = ConvertFrom-Json $text
+  if ($request.hwnd) {
+    [EliteMouse]::ForceForeground([IntPtr][int64]$request.hwnd) | Out-Null
+    Start-Sleep -Milliseconds 250
+  }
+  [EliteMouse]::SetCursorPos([int]$request.x, [int]$request.y) | Out-Null
+  Start-Sleep -Milliseconds 100
+  [EliteMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+  Start-Sleep -Milliseconds 60
+  [EliteMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+  Start-Sleep -Milliseconds 400
+  @{ ok = $true; acted = $true; pattern = 'mouse_xy' } |
+    ConvertTo-Json -Depth 4 -Compress
+} elseif ($mode -eq 'press_enter') {
+  EnsureMouse
+  $win = SelectJobWindow 'LinkedIn - Brave' $false
+  if ($win) {
+    [EliteMouse]::ForceForeground(
+      [IntPtr]$win.Current.NativeWindowHandle) | Out-Null
+    Start-Sleep -Milliseconds 350
+  }
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  Start-Sleep -Milliseconds 600
+  @{ ok = $true; pressed = 'enter' } | ConvertTo-Json -Depth 4 -Compress
 } else {
   $cond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::NameProperty, $text,
@@ -1072,13 +1280,61 @@ DESKTOP_ROLE_MAP = {
 }
 
 
+CLICK_XY_PS = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class EliteClick {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, IntPtr pid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+  public static bool ForceForeground(IntPtr hwnd) {
+    IntPtr fg = GetForegroundWindow();
+    uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero);
+    uint curThread = GetCurrentThreadId();
+    bool attached = false;
+    if (fgThread != curThread) attached = AttachThreadInput(curThread, fgThread, true);
+    ShowWindow(hwnd, 9);
+    BringWindowToTop(hwnd);
+    bool ok = SetForegroundWindow(hwnd);
+    if (attached) AttachThreadInput(curThread, fgThread, false);
+    return ok;
+  }
+}
+'@
+$request = ConvertFrom-Json $env:ELITE_DESKTOP_ARG
+if ($request.hwnd) {
+  [EliteClick]::ForceForeground([IntPtr][int64]$request.hwnd) | Out-Null
+  Start-Sleep -Milliseconds 200
+}
+[EliteClick]::SetCursorPos([int]$request.x, [int]$request.y) | Out-Null
+Start-Sleep -Milliseconds 80
+[EliteClick]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 50
+[EliteClick]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 350
+@{ ok = $true; acted = $true; pattern = 'mouse_xy' } |
+  ConvertTo-Json -Depth 4 -Compress
+"""
+
+
 def _run_desktop_ps(mode, arg=""):
     import subprocess
     try:
         env = dict(os.environ, ELITE_DESKTOP_ARG=arg)
+        script = CLICK_XY_PS if mode == "click_xy" else (
+            "& {\n" + DESKTOP_PS + "\n} " + mode)
         result = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-Command", "& {\n" + DESKTOP_PS + "\n} " + mode],
+             "-Command", script],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
             env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -1088,8 +1344,11 @@ def _run_desktop_ps(mode, arg=""):
         return {"ok": False, "error": _cap_str(result.stderr or "", 500)}
     try:
         return json.loads(out[out.index("{"):], strict=False)
-    except ValueError:
-        return {"ok": False, "error": _cap_str(out, 500)}
+    except ValueError as exc:
+        return {"ok": False,
+                "error": _cap_str(
+                    f"json parse {exc} len={len(out)} "
+                    f"head={out[:200]} tail={out[-300:]}", 900)}
 
 
 def _as_list(value):
@@ -1123,6 +1382,7 @@ def _normalize_desktop_node(raw, stats):
         else [0, 0, 0, 0],
         "enabled": enabled,
         "offscreen": offscreen,
+        "checked": raw.get("checked"),
         "path": str(raw.get("path") or ""),
         "runtimeId": str(raw.get("runtimeId") or ""),
         "attributes": {
@@ -1139,7 +1399,7 @@ def _normalize_desktop_node(raw, stats):
 def _public_desktop_node(node):
     return {key: node.get(key) for key in
             ("role", "type", "rawType", "name", "class", "rect",
-             "enabled", "offscreen", "path")}
+             "enabled", "offscreen", "checked", "path")}
 
 
 def _walk_desktop_nodes(node):
@@ -1362,8 +1622,7 @@ def _window_signature(window):
     material = [window.get("runtimeId") or "", window.get("name") or "",
                 window.get("class") or "", window.get("role") or "",
                 window.get("rect") or [], bool(window.get("enabled")),
-                bool(window.get("offscreen")),
-                int(window.get("childCount") or 0)]
+                bool(window.get("offscreen"))]
     return hashlib.sha256(
         json.dumps(material, ensure_ascii=False).encode("utf-8")).hexdigest()
 
@@ -1398,6 +1657,13 @@ def _window_matches_hint(window, hint):
     return expected.lower() in name.lower()
 
 
+def _window_raw_index(window, fallback):
+    index = window.get("index") if isinstance(window, dict) else None
+    if isinstance(index, int) and not isinstance(index, bool) and index >= 0:
+        return index
+    return fallback
+
+
 def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                             cache):
     listed = runner("windows", "")
@@ -1406,24 +1672,28 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
         return "fallback", shadow, None, {}
     windows = [window for window in listed["windows"]
                if isinstance(window, dict)]
+    raw_indexes = [_window_raw_index(window, position)
+                   for position, window in enumerate(windows)]
     hint = plan.get("windowHint")
-    hinted = [index for index, window in enumerate(windows)
-              if hint and _window_matches_hint(window, hint)]
+    hinted = {raw_indexes[position]
+              for position, window in enumerate(windows)
+              if hint and _window_matches_hint(window, hint)}
     scoped = bool(hinted) and not plan.get("escapesBranch")
     element_hints = [str(item).lower()
                      for item in plan.get("elementHints") or [] if item]
 
-    def relevance(index):
-        window = windows[index]
+    def relevance(position):
+        window = windows[position]
         name = str(window.get("name") or "").lower()
-        if index in hinted:
+        if raw_indexes[position] in hinted:
             return 0
         if any(item in name or name and name in item
                for item in element_hints):
             return 1
         return 2
 
-    order = sorted(range(len(windows)), key=lambda i: (relevance(i), i))
+    order = sorted(range(len(windows)),
+                   key=lambda i: (relevance(i), raw_indexes[i]))
     branch_cap = _desktop_branch_cap()
     scoped_cap = max(branch_cap,
                      DESKTOP_MAX_NODES // max(1, len(hinted))) \
@@ -1442,8 +1712,9 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
     stubbed_count = 0
     error_count = 0
     needed = []
-    for index in order:
-        window = windows[index]
+    for position in order:
+        window = windows[position]
+        index = raw_indexes[position]
         key = _window_key(window, index)
         branch_keys[str(index)] = key
         stub = {field: window.get(field) for field in
@@ -1471,15 +1742,15 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                 "cached": True, "collected": False}
             cached_count += 1
             continue
-        needed.append((index, key, signature, stub, cap, depth))
+        needed.append((index, window, key, signature, stub, cap, depth))
     results = {}
     if needed:
         request = json.dumps({
             "branchCap": branch_cap, "budget": DESKTOP_MAX_NODES,
             "requests": [
                 {"index": index, "maxNodes": cap, "maxDepth": depth,
-                 "runtimeId": str(windows[index].get("runtimeId") or "")}
-                for index, _, _, _, cap, depth in needed]})
+                 "runtimeId": str(window.get("runtimeId") or "")}
+                for index, window, _, _, _, cap, depth in needed]})
         batch = runner("branches", request)
         if isinstance(batch, dict) \
                 and isinstance(batch.get("branches"), list):
@@ -1489,7 +1760,7 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                     results[item["index"]] = item
         else:
             budget = DESKTOP_MAX_NODES
-            for index, _, _, _, cap, depth in needed:
+            for index, window, _, _, _, cap, depth in needed:
                 if budget <= 0:
                     results[index] = {"index": index, "skipped": True,
                                       "truncated": True, "nodes": 0,
@@ -1497,11 +1768,11 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
                     continue
                 single = runner("branch", json.dumps({
                     "index": index,
-                    "runtimeId": str(windows[index].get("runtimeId") or ""),
+                    "runtimeId": str(window.get("runtimeId") or ""),
                     "maxNodes": min(cap, budget), "maxDepth": depth}))
                 results[index] = single if isinstance(single, dict) else {}
                 budget -= max(int(results[index].get("nodes") or 0), 1)
-    for index, key, signature, stub, cap, depth in needed:
+    for index, _window, key, signature, stub, _cap, depth in needed:
         collected = results.get(index) or {}
         if collected.get("skipped"):
             branches[index] = {"tree": stub, "nodes": 1, "dead": 0,
@@ -1533,16 +1804,17 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
         collected_count += 1
     cache.save()
     if windows and error_count and not collected_count and not cached_count:
-        error = next((branches[index]["error"] for index in order
-                      if branches[index].get("error")),
+        error = next((branches[raw_indexes[position]]["error"]
+                      for position in order
+                      if branches[raw_indexes[position]].get("error")),
                      "branch collection failed")
         phases.record("Collection", False, f"{label}: {error}")
         return "error", None, None, {"error": error}
     raw_root = {"role": "element", "name": "Desktop", "class": "",
                 "rect": [0, 0, 0, 0], "enabled": True, "offscreen": False,
                 "path": "", "runtimeId": "",
-                "children": [branches[index]["tree"]
-                             for index in range(len(windows))]}
+                "children": [branches[raw_indexes[position]]["tree"]
+                             for position in range(len(windows))]}
     stats = {"nodes": 0}
     root = _normalize_desktop_node(raw_root, stats)
     truncated = any(branch["truncated"] for branch in branches.values())
@@ -1573,17 +1845,19 @@ def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
             "stubbedBranches": stubbed_count,
             "branchKeys": branch_keys,
             "branches": [
-                {"path": str(index),
-                 "name": _cap_str(windows[index].get("name") or "", 200),
-                 "nodes": branches[index]["nodes"],
-                 "dead": branches[index]["dead"],
-                 "truncated": branches[index]["truncated"],
-                 "maxDepth": branches[index].get("maxDepth", 0),
-                 "cached": branches[index]["cached"],
-                 "collected": branches[index]["collected"],
-                 **({"error": branches[index]["error"]}
-                    if branches[index].get("error") else {})}
-                for index in range(len(windows))]}
+                {"path": str(raw_indexes[position]),
+                 "name": _cap_str(windows[position].get("name") or "", 200),
+                 "nodes": branches[raw_indexes[position]]["nodes"],
+                 "dead": branches[raw_indexes[position]]["dead"],
+                 "truncated": branches[raw_indexes[position]]["truncated"],
+                 "maxDepth": branches[raw_indexes[position]].get(
+                     "maxDepth", 0),
+                 "cached": branches[raw_indexes[position]]["cached"],
+                 "collected": branches[raw_indexes[position]]["collected"],
+                 **({"error": branches[raw_indexes[position]]["error"]}
+                    if branches[raw_indexes[position]].get("error")
+                    else {})}
+                for position in range(len(windows))]}
     return "ok", shadow, root, info
 
 
@@ -2182,10 +2456,19 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
         return int(round((clock() - (started if since is None else since))
                          * 1000))
 
+    find_cache = {}
+
     def find(selector, fresh=False):
+        if not fresh and selector in find_cache:
+            return find_cache[selector]
         result = desktop_fn("find", selector, fresh=fresh)
-        return result if isinstance(result, dict) else {
+        result = result if isinstance(result, dict) else {
             "ok": False, "found": [], "total": 0}
+        find_cache[selector] = result
+        return result
+
+    def invalidate_finds():
+        find_cache.clear()
 
     def names_of(result):
         return [str(item.get("name") or "")
@@ -2206,6 +2489,7 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
         return None, None
 
     def read_state():
+        invalidate_finds()
         selectors = route["selectors"]
         scope = route["scope"]
         upload, upload_result = first_selector(
@@ -2237,6 +2521,7 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
 
     def act_selector(selector, label, ring):
         result = desktop_fn("act", selector)
+        invalidate_finds()
         if not isinstance(result, dict) or not result.get("ok"):
             error = (result or {}).get("error") or "act failed"
             raise _ResumeFailure(f"{label}: {error}", ring)
@@ -2416,6 +2701,7 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
                     continue
                 result = desktop_fn("set", edit_selector,
                                     value=item["path"])
+                invalidate_finds()
                 if not isinstance(result, dict) or not (
                         result.get("ok") or result.get("set")):
                     error = (result or {}).get("error") or "set failed"
@@ -2469,6 +2755,1466 @@ def resume_swap(files, desktop_fn=None, emit_event=None, runner=None,
                 "error": _cap_str(f"{type(exc).__name__}: {exc}", 500),
                 "ring": len(rings) + 1, "rings": rings,
                 "route": route["name"], "recoveries": recoveries,
+                "elapsed_ms": elapsed_ms()}
+
+
+JOB_SCOPE = RESUME_EXTERNAL_SCOPE
+JOB_PROFILE_TERMS = (
+    "elixir", "phoenix", "rust", "surface automation", "automation",
+    "security", "detection", "siem", "technical leadership", "remote",
+)
+JOB_FILTER_VALUES = {
+    "date_posted": ("any_time", "past_24_hours", "past_week", "past_month"),
+    "experience_level": ("entry_level", "senior", "manager",
+                         "director", "executive"),
+    "job_type": ("full_time", "part_time", "contract",
+                 "internship", "volunteer"),
+    "remote": ("on_site", "remote", "hybrid"),
+    "sort_by": ("most_relevant", "most_recent"),
+}
+JOB_FILTER_LABELS = {
+    "date_posted": {
+        "any_time": ("Any time", "Qualquer momento"),
+        "past_24_hours": ("Past 24 hours", "Últimas 24 horas"),
+        "past_week": ("Past week", "Última semana"),
+        "past_month": ("Past month", "Último mês"),
+    },
+    "experience_level": {
+        "entry_level": ("Entry-level", "Entry level", "Júnior"),
+        "senior": ("Senior", "Sênior"),
+        "manager": ("Manager", "Gerente"),
+        "director": ("Director", "Diretor"),
+        "executive": ("Executive", "Executivo"),
+    },
+    "job_type": {
+        "full_time": ("Full-time", "Tempo integral"),
+        "part_time": ("Part-time", "Meio período"),
+        "contract": ("Contract", "Contrato"),
+        "internship": ("Internship", "Estágio"),
+        "volunteer": ("Volunteer", "Voluntário"),
+    },
+    "remote": {
+        "on_site": ("On-site", "Presencial"),
+        "remote": ("Remote", "Remoto"),
+        "hybrid": ("Hybrid", "Híbrido"),
+    },
+    "sort_by": {
+        "most_relevant": ("Most relevant", "Mais relevantes"),
+        "most_recent": ("Most recent", "Mais recentes"),
+    },
+    "easy_apply": {True: ("Easy Apply", "Candidatura simplificada")},
+    "under_10_applicants": {
+        True: ("Under 10 applicants", "Menos de 10 candidatos")},
+}
+JOB_PHASES = ("all", "configure_filters", "search", "collect", "apply")
+JOB_FILTER_CHIPS = {
+    "date_posted": ("Filter by Date posted",),
+    "remote": ("Filter by Workplace type",),
+    "experience_level": ("Filter by Experience level",),
+    "job_type": ("Filter by Employment type",),
+}
+JOB_MAX_ATTEMPTS = 3
+JOB_APPLY_MAX_ATTEMPTS = 2
+JOB_APPLY_MAX_STEPS = 8
+JOB_CHROME = {
+    "jobs", "search", "all filters", "todos os filtros", "easy apply",
+    "candidatura simplificada", "apply", "candidatar-se", "save", "salvar",
+    "share", "compartilhar", "next", "avançar", "back", "voltar",
+    "review", "revisar", "submit application", "enviar candidatura",
+    "date posted", "data de publicação", "experience level",
+    "nível de experiência", "job type", "tipo de vaga", "remote",
+    "sort by", "ordenar por", "most relevant", "mais relevantes",
+    "most recent", "mais recentes", "preferences", "preferências",
+    "home", "início", "my network", "minha rede", "messaging",
+    "mensagens", "notifications", "notificações", "me", "eu",
+    "for business", "job search", "search jobs", "location",
+    "city, state, or zip code", "show results", "exibir resultados",
+    "clear all", "limpar tudo", "done", "concluir", "dismiss",
+    "close", "fechar", "application sent", "candidatura enviada",
+    "applied", "candidatura realizada", "promoted", "promovido",
+    "actively recruiting", "recrutando ativamente",
+    "describe the job you want", "jobs filters", "sign in", "log in",
+    "checkpoint", "security checkpoint", "filter by jobs",
+    "filter by date posted", "filter by company",
+    "filter by easy apply", "filter by workplace type",
+    "filter by experience level", "filter by employment type",
+    "filter by under 10 applicants", "filter by verified",
+    "how ai search works", "are these results helpful?",
+    "is this information helpful?",
+    "your feedback helps us improve search results.", "0 notifications",
+    "we had trouble finding exact matches, but here are results that "
+    "share similar criteria with your search.",
+}
+JOB_POSTED = re.compile(
+    r"^(\d+\s*(minute|hour|day|week|month)s?\s+ago|just now|"
+    r"reposted\b.*|há\s+.+|agora mesmo)$", re.IGNORECASE)
+JOB_RESULTS_COUNT = re.compile(
+    r"([\d][\d.,]*)\s*(results|resultados)\b", re.IGNORECASE)
+JOB_QUESTION = re.compile(
+    r"(\?|how many years|years of experience|salary|expected pay|"
+    r"compensation|authorized to work|work authorization|visa|"
+    r"sponsorship|notice period|anos de experiência|salário|"
+    r"autorização de trabalho|pretensão)", re.IGNORECASE)
+JOB_CONFIRMATIONS = (
+    "application sent", "your application was sent",
+    "candidatura enviada", "sua candidatura foi enviada",
+)
+
+
+def _job_text(value, name, limit, required=False):
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise ValueError(f"job_search {name} must be a string")
+    text = value.strip()
+    if required and not text:
+        raise ValueError(f"job_search {name} must not be empty")
+    if len(text) > limit or "\x00" in text or "\n" in text or "\r" in text:
+        raise ValueError(f"job_search {name} is too long or invalid")
+    return text
+
+
+def _job_int(value, name, low, high, default):
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not low <= value <= high:
+        raise ValueError(
+            f"job_search {name} must be an integer {low}-{high}")
+    return value
+
+
+def validate_job_search(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("job_search payload must be an object")
+    allowed = {"query", "location", "filters", "limit", "terms", "phase",
+               "apply", "max_applications"}
+    unknown = sorted(set(payload) - allowed)
+    if unknown:
+        raise ValueError(
+            f"job_search keys not allowed: {', '.join(unknown)}")
+    query = _job_text(payload.get("query"), "query", 120, required=True)
+    location = _job_text(payload.get("location"), "location", 80)
+    limit = _job_int(payload.get("limit"), "limit", 1, 50, 25)
+    max_applications = _job_int(payload.get("max_applications"),
+                                 "max_applications", 1, 10, 10)
+    phase = payload.get("phase", "all")
+    if phase not in JOB_PHASES:
+        raise ValueError(
+            f"job_search phase must be one of {', '.join(JOB_PHASES)}")
+    apply_jobs = payload.get("apply", False)
+    if not isinstance(apply_jobs, bool):
+        raise ValueError("job_search apply must be a boolean")
+    terms = payload.get("terms", list(JOB_PROFILE_TERMS))
+    if not isinstance(terms, list) or not 1 <= len(terms) <= 24:
+        raise ValueError("job_search terms must be a list of 1-24 terms")
+    clean_terms = []
+    for term in terms:
+        text = _job_text(term, "term", 40, required=True).lower()
+        if text not in clean_terms:
+            clean_terms.append(text)
+    raw_filters = payload.get("filters", {})
+    if not isinstance(raw_filters, dict):
+        raise ValueError("job_search filters must be an object")
+    filter_keys = set(JOB_FILTER_VALUES) | {"easy_apply",
+                                            "under_10_applicants"}
+    unknown_filters = sorted(set(raw_filters) - filter_keys)
+    if unknown_filters:
+        raise ValueError(
+            "job_search filters not allowed: "
+            + ", ".join(unknown_filters))
+    filters = {}
+    for key, values in JOB_FILTER_VALUES.items():
+        if key not in raw_filters:
+            continue
+        value = raw_filters[key]
+        if key in ("date_posted", "sort_by"):
+            if value not in values:
+                raise ValueError(
+                    f"job_search filter {key} must be one of "
+                    + ", ".join(values))
+            filters[key] = value
+        else:
+            if not isinstance(value, list) or len(value) > len(values) \
+                    or any(item not in values for item in value) \
+                    or len(set(value)) != len(value):
+                raise ValueError(
+                    f"job_search filter {key} must be a list drawn from "
+                    + ", ".join(values))
+            if value:
+                filters[key] = list(value)
+    for key in ("easy_apply", "under_10_applicants"):
+        if key in raw_filters:
+            if not isinstance(raw_filters[key], bool):
+                raise ValueError(f"job_search filter {key} must be boolean")
+            filters[key] = raw_filters[key]
+    if apply_jobs and "easy_apply" not in filters:
+        filters["easy_apply"] = True
+    return {"query": query, "location": location, "filters": filters,
+            "limit": limit, "terms": clean_terms, "phase": phase,
+            "apply": apply_jobs, "max_applications": max_applications}
+
+
+def _job_segments(names):
+    segments = []
+    for name in names or []:
+        for part in re.split(r"[\n\r]+|\s+·\s+|\s+\|\s+", str(name or "")):
+            text = part.strip(" \t-–—")
+            if text and (not segments or segments[-1] != text):
+                segments.append(text)
+    return segments
+
+
+def _job_is_location(text):
+    lowered = text.lower()
+    if lowered in ("remote", "hybrid", "on-site", "remoto", "híbrido",
+                   "presencial"):
+        return True
+    markers = ("(remote)", "(hybrid)", "(on-site)", "(remoto)",
+               "(híbrido)", "(presencial)")
+    if any(marker in lowered for marker in markers):
+        return True
+    return "," in text and len(text) <= 60 \
+        and bool(re.search(r",\s*[A-Z]{2}\b", text))
+
+
+JOB_TITLE_KEYWORDS = {
+    "engineer", "developer", "manager", "architect", "lead",
+    "specialist", "analyst", "designer", "scientist", "consultant",
+    "administrator", "programmer", "devops", "sre", "full-stack",
+    "fullstack", "backend", "back-end", "frontend", "front-end",
+    "software", "engenheiro", "desenvolvedor", "especialista",
+    "gerente", "líder", "arquiteto", "analista",
+}
+JOB_TITLE_PREFIX = {
+    "senior", "sênior", "junior", "júnior", "pleno", "staff",
+    "principal", "lead", "head", "software", "backend", "back-end",
+    "frontend", "front-end", "full-stack", "fullstack", "platform",
+    "data", "security", "cloud", "elixir", "phoenix", "rust",
+    "python", "java", "react", "node", "devops", "site",
+    "reliability", "systems", "network", "application", "product",
+    "technical", "engineering", "de", "da", "do",
+}
+JOB_TITLE_CONTINUATION = JOB_TITLE_PREFIX | {
+    "engineer", "developer", "manager", "architect", "i", "ii",
+    "iii", "iv", "aws",
+}
+JOB_CARD_BUTTON = re.compile(
+    r"^(?:Selected,\s*)?(?P<head>.+?)\s+Dismiss\s+.+?\s+job\s+"
+    r"(?:Posted\s+)?(?P<tail>.+)$",
+    re.IGNORECASE)
+JOB_KNOWN_PLACES = {
+    "são paulo", "rio de janeiro", "belo horizonte", "porto alegre",
+    "new york", "san francisco", "los angeles", "buenos aires",
+    "mexico city", "santa catarina", "rio grande do sul",
+    "minas gerais", "distrito federal",
+}
+JOB_WORKPLACE = re.compile(
+    r"\((Remote|Hybrid|On-site|Remoto|Híbrido|Presencial)\)\s*$",
+    re.IGNORECASE)
+
+
+def _split_title_company(head):
+    tokens = head.split()
+    keyword = None
+    for position, token in enumerate(tokens):
+        if re.sub(r"\([ao]\)$", "", token.strip(",").lower()) in JOB_TITLE_KEYWORDS:
+            keyword = position
+            break
+    if tokens and re.sub(r"\([ao]\)$", "", tokens[0].strip(",").lower()) in JOB_TITLE_KEYWORDS:
+        keyword = 0
+    if keyword is None:
+        return head.strip(), ""
+    start = keyword
+    while start > 0:
+        previous = tokens[start - 1].strip("(),").lower()
+        if previous in JOB_TITLE_PREFIX or "+" in tokens[start - 1]:
+            start -= 1
+        else:
+            break
+    if start > 0:
+        return " ".join(tokens[start:]), " ".join(tokens[:start])
+    end = keyword + 1
+    while end < len(tokens):
+        token = tokens[end]
+        clean = re.sub(r"\([ao]\)$", "", token.strip(",").lower())
+        if token.startswith("(") or clean in JOB_TITLE_CONTINUATION \
+                or "+" in token or token.endswith(","):
+            end += 1
+        else:
+            break
+    return " ".join(tokens[:end]), " ".join(tokens[end:])
+
+
+def _strip_location(text, min_keep=1):
+    match = JOB_WORKPLACE.search(text)
+    if not match:
+        return text.strip(), ""
+    workplace = match.group(0).strip()
+    words = text[:match.start()].strip().split()
+    if len(words) <= min_keep:
+        return text.strip(), ""
+    comma = next((position for position, word in enumerate(words)
+                  if word.endswith(",")), None)
+    if comma is not None:
+        start = max(min_keep, comma - 1)
+    elif len(words) - min_keep >= 3 and \
+            " ".join(words[-3:]).lower() in JOB_KNOWN_PLACES:
+        start = len(words) - 3
+    elif len(words) - min_keep >= 2 and \
+            " ".join(words[-2:]).lower() in JOB_KNOWN_PLACES:
+        start = len(words) - 2
+    else:
+        start = len(words) - 1
+    location = " ".join(words[start:]) + " " + workplace
+    return " ".join(words[:start]), location
+
+
+def _parse_card_button(name):
+    match = JOB_CARD_BUTTON.match(str(name or "").strip())
+    if not match:
+        return None
+    head = match.group("head").strip()
+    tail = match.group("tail").strip()
+    verified = "(verified job)" in head.lower()
+    head = re.sub(r"\(Verified job\)", "", head,
+                  flags=re.IGNORECASE).strip()
+    head = re.sub(r"\s+", " ", head)
+    title, company = _split_title_company(head)
+    location = ""
+    if company:
+        company, location = _strip_location(company, min_keep=1)
+        if not location:
+            title, location = _strip_location(title, min_keep=1)
+    else:
+        title, location = _strip_location(title, min_keep=1)
+    posted_match = re.match(
+        r"(\d+\s*(?:minute|hour|day|week|month)s?\s+ago|just now|"
+        r"viewed|reposted\b[^·]*)", tail, re.IGNORECASE)
+    return {"title": title, "company": company, "location": location,
+            "posted": posted_match.group(1).strip() if posted_match else "",
+            "easy_apply": "easy apply" in tail.lower()
+            or "candidatura simplificada" in tail.lower(),
+            "applied": bool(re.search(r"\bapplied\b", tail,
+                                      re.IGNORECASE)),
+            "verified": verified}
+
+
+def parse_job_cards(names):
+    cards = []
+    rest = []
+    for name in names or []:
+        card = _parse_card_button(name)
+        if card and card["title"]:
+            cards.append(card)
+        else:
+            rest.append(name)
+    current = None
+
+    def flush():
+        nonlocal current
+        if current and current["title"] and current["company"] \
+                and current["location"] and (
+                current["posted"] or current["easy_apply"]):
+            cards.append(current)
+        current = None
+
+    def start(title):
+        match = re.match(r"^(.{3,80}?)\s+at\s+(.{2,60})$", title)
+        card = {"title": title, "company": "", "location": "",
+                "posted": "", "easy_apply": False, "applied": False,
+                "verified": False}
+        if match and not _job_is_location(title):
+            card["title"] = match.group(1).strip()
+            card["company"] = match.group(2).strip()
+        return card
+
+    for segment in _job_segments(rest):
+        lowered = segment.lower()
+        if lowered in ("remote", "remoto", "hybrid", "híbrido",
+                       "on-site", "presencial"):
+            if current and not current["location"]:
+                current["location"] = segment
+            continue
+        if (lowered in JOB_CHROME or lowered.startswith("filter by ")
+                or lowered.startswith("location ")) and lowered not in (
+                "easy apply", "candidatura simplificada", "applied",
+                "candidatura realizada"):
+            if current and current["company"]:
+                flush()
+            continue
+        if len(segment) > 160 or JOB_RESULTS_COUNT.search(segment) \
+                or lowered.startswith("dismiss "):
+            continue
+        if lowered in ("easy apply", "candidatura simplificada"):
+            if current:
+                current["easy_apply"] = True
+            continue
+        if lowered in ("applied", "candidatura realizada"):
+            if current:
+                current["applied"] = True
+            continue
+        if JOB_POSTED.match(segment):
+            if current and not current["posted"]:
+                current["posted"] = segment
+            continue
+        if current is None:
+            current = start(segment)
+            continue
+        if not current["company"] and not _job_is_location(segment):
+            current["company"] = segment
+            continue
+        if not current["location"] and _job_is_location(segment):
+            current["location"] = segment
+            continue
+        if current["company"]:
+            flush()
+            current = start(segment)
+            continue
+        current["company"] = segment
+    flush()
+    deduped = []
+    seen = set()
+    for card in cards:
+        key = (card["title"].lower(), card["company"].lower())
+        if key not in seen:
+            seen.add(key)
+            deduped.append(card)
+    return deduped
+
+
+def match_job(title, terms):
+    if isinstance(title, dict):
+        text = " ".join(str(title.get(field) or "") for field in
+                        ("title", "company", "location")).lower()
+    else:
+        text = str(title or "").lower()
+    matched = []
+    for term in terms or []:
+        clean = str(term or "").strip().lower()
+        if not clean:
+            continue
+        if " " in clean:
+            found = clean in text
+        else:
+            found = bool(re.search(
+                r"(?<![a-z0-9])" + re.escape(clean) + r"(?![a-z0-9])",
+                text))
+        if found and clean not in matched:
+            matched.append(clean)
+    total = len([term for term in terms or [] if str(term).strip()])
+    return {"score": len(matched), "matched_terms": matched,
+            "ratio": round(len(matched) / total, 3) if total else 0.0}
+
+
+class _JobFailure(Exception):
+    def __init__(self, error, ring, stop=None):
+        super().__init__(error)
+        self.error = _cap_str(error, 500)
+        self.ring = ring
+        self.stop = stop
+
+
+def _job_selector_text(text):
+    return str(text or "").replace("'", "").strip()[:80]
+
+
+JOB_SELECTOR = re.compile(
+    r"//(?P<role>[a-z*]+)(?:\[name(?P<op>\*?=)'(?P<name>[^']*)'\])?$")
+JOB_RAW_ROLE = {value: key for key, value in DESKTOP_ROLE_MAP.items()}
+
+
+def _job_desktop_fn(runner=None):
+    run = runner or _run_desktop_ps
+    state = {"nodes": None, "error": "", "hwnd": None}
+
+    def snapshot(fresh=False):
+        if state["nodes"] is None or fresh:
+            nodes = []
+            for attempt in range(3):
+                result = run("snapshot", json.dumps(
+                    {"window": "LinkedIn - Brave"}))
+                nodes = []
+                if isinstance(result, dict):
+                    for raw in _as_list(result.get("nodes")):
+                        if isinstance(raw, dict):
+                            stats = {"nodes": 0}
+                            node = _normalize_desktop_node(
+                                dict(raw, children=[]), stats)
+                            if node:
+                                nodes.append(node)
+                if nodes:
+                    state["error"] = ""
+                    if isinstance(result, dict):
+                        state["hwnd"] = result.get("hwnd")
+                    break
+                state["error"] = _cap_str(
+                    (result or {}).get("error")
+                    or f"snapshot empty window={(result or {}).get('window')}",
+                    300) if isinstance(result, dict) else "no result"
+                time.sleep(1.0)
+            state["nodes"] = nodes
+        return state["nodes"]
+
+    def parse(selector):
+        tail = str(selector or "").rsplit("//", 1)[-1]
+        match = JOB_SELECTOR.match("//" + tail)
+        if not match:
+            return "*", None, "="
+        return (match.group("role"), match.group("name"),
+                match.group("op") or "=")
+
+    def matches(selector, fresh=False):
+        role, name, op = parse(selector)
+        found = []
+        for node in snapshot(fresh=fresh):
+            if role != "*" and node.get("role") != role:
+                continue
+            node_name = str(node.get("name") or "")
+            if name is not None:
+                if op == "*=" and name.lower() not in node_name.lower():
+                    continue
+                if op == "=" and node_name != name:
+                    continue
+            found.append(node)
+        found.sort(key=lambda node: (not node.get("enabled"),
+                                     bool(node.get("offscreen"))))
+        return found
+
+    def desktop_fn(mode, text, value=None, fresh=False):
+        if mode == "enter":
+            state["nodes"] = None
+            return run("press_enter", "")
+        if mode == "find":
+            found = matches(text, fresh=fresh)
+            return {"ok": bool(found) or not state["error"],
+                    "error": state["error"] if not found else "",
+                    "found": [_public_desktop_node(node)
+                              for node in found[:1000]],
+                    "total": len(found), "ambiguous": len(found) > 1}
+        found = matches(text)
+        if not found:
+            return {"ok": False, "acted": None, "set": None,
+                    "error": "no match to act on"}
+        target = found[0]
+        request = {"window": "LinkedIn - Brave",
+                   "name": target.get("name") or "",
+                   "role": target.get("rawType") or ""}
+        click_names = ("All filters", "Todos os filtros")
+        keep_snapshot = False
+        if mode == "set":
+            request["value"] = "" if value is None else str(value)
+            result = run("set_name", json.dumps(request))
+        elif mode == "click" or (target.get("name") or "") in click_names:
+            result = run("click_name", json.dumps(request))
+            keep_snapshot = (target.get("name") or "") not in (
+                "All filters", "Todos os filtros", "Show results",
+                "Exibir resultados")
+        else:
+            result = run("act_name", json.dumps(request))
+            keep_snapshot = (target.get("name") or "") in (
+                "Remote", "Hybrid", "On-site", "Senior", "Entry-level",
+                "Manager", "Director", "Executive", "Full-time",
+                "Part-time", "Contract", "Internship", "Volunteer",
+                "Past month", "Past week", "Past 24 hours", "Easy Apply",
+                "Under 10 applicants", "In my network", "Verified",
+                "Reset", "Show results", "Exibir resultados")
+        if not keep_snapshot:
+            state["nodes"] = None
+        if not isinstance(result, dict):
+            return {"ok": False, "error": "operator returned no result"}
+        result = dict(result)
+        result["acted"] = _public_desktop_node(target) \
+            if result.get("acted") else None
+        if mode == "set":
+            result["set"] = _public_desktop_node(target) \
+                if result.get("set") else None
+            result["name"] = target.get("name")
+        result["ambiguous"] = len(found) > 1
+        return result
+
+    return desktop_fn
+
+
+def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
+               cache_path=None, sleep=time.sleep, clock=time.monotonic,
+               wait_timeout=45.0, poll_interval=0.5, launcher=None,
+               max_attempts=JOB_MAX_ATTEMPTS, wall_clock=None):
+    if desktop_fn is None:
+        desktop_fn = _job_desktop_fn(runner)
+    if emit_event is None:
+        def emit_event(event):
+            print(json.dumps(event, ensure_ascii=False), flush=True)
+    if launcher is None:
+        launcher = _launch_external_brave
+    if wall_clock is None:
+        def wall_clock():
+            return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    started = clock()
+    rings = []
+    jobs = []
+    applications = []
+    recoveries = []
+    config = None
+
+    def elapsed_ms(since=None):
+        return int(round((clock() - (started if since is None else since))
+                         * 1000))
+
+    find_cache = {}
+
+    def find(selector, fresh=False):
+        if not fresh and selector in find_cache:
+            return find_cache[selector]
+        result = desktop_fn("find", selector, fresh=fresh)
+        result = result if isinstance(result, dict) else {
+            "ok": False, "found": [], "total": 0}
+        find_cache[selector] = result
+        return result
+
+    def invalidate_finds():
+        find_cache.clear()
+
+    def names_of(result):
+        return [str(item.get("name") or "")
+                for item in result.get("found") or []
+                if isinstance(item, dict)]
+
+    def total_of(result):
+        try:
+            return int(result.get("total"))
+        except (TypeError, ValueError):
+            return len(result.get("found") or [])
+
+    def first_selector(selectors, fresh_first=False):
+        for position, selector in enumerate(selectors):
+            result = find(selector, fresh=fresh_first and position == 0)
+            if total_of(result) > 0:
+                return selector, result
+        return None, None
+
+    last_read_error = {"error": ""}
+
+    def read_names(roles=("button", "text", "checkbox"),
+                   fresh_first=False):
+        names = []
+        last_read_error["error"] = ""
+        for position, role in enumerate(roles):
+            result = find(f"{JOB_SCOPE}//{role}",
+                          fresh=fresh_first and position == 0)
+            if result.get("error"):
+                last_read_error["error"] = str(result["error"])
+            for name in names_of(result):
+                if name and name not in names:
+                    names.append(name)
+        return names
+
+    def act_selector(selector, label, ring, mode="act"):
+        result = desktop_fn(mode, selector)
+        invalidate_finds()
+        if not isinstance(result, dict) or not result.get("ok"):
+            error = (result or {}).get("error") or "act failed"
+            raise _JobFailure(f"{label}: {error}", ring)
+        return result
+
+    def checked_of(result):
+        for item in (result or {}).get("found") or []:
+            if isinstance(item, dict) and item.get("checked") is not None:
+                return bool(item["checked"])
+        return None
+
+    def try_act_first(selectors, label, ring, mode="act"):
+        selector, result = first_selector(selectors)
+        if not selector:
+            return None
+        act_selector(selector, label, ring, mode=mode)
+        return result
+
+    def button_selectors(labels):
+        selectors = []
+        for label in labels:
+            selectors.append(f"{JOB_SCOPE}//button[name='{label}']")
+        for label in labels:
+            selectors.append(f"{JOB_SCOPE}//*[name='{label}']")
+        return tuple(selectors)
+
+    def on_jobs_page(names):
+        lowered = [name.lower() for name in names]
+        markers = ("all filters", "todos os filtros",
+                   "describe the job you want", "filter by",
+                   "jobs filters", "search by title",
+                   "title, skill or company",
+                   "cargo, competência ou empresa", "date posted",
+                   "data de publicação")
+        if any(marker in name for name in lowered for marker in markers):
+            return True
+        if any(JOB_RESULTS_COUNT.search(name) for name in names):
+            return True
+        return bool(parse_job_cards(names))
+
+    def read_state(fresh=False):
+        invalidate_finds()
+        names = read_names(fresh_first=fresh)
+        on_page = on_jobs_page(names)
+        stop = None
+        if not on_page:
+            for marker in RESUME_STOP_MARKERS:
+                result = find(f"{JOB_SCOPE}//*[name*='{marker}']")
+                stop = _resume_stop_marker(names_of(result))
+                if stop:
+                    break
+        return {"names": names, "on_page": on_page, "stop": stop,
+                "error": last_read_error["error"]}
+
+    def check_stop(state, ring):
+        if state.get("stop"):
+            raise _JobFailure(
+                f"stop declared: {state['stop']} surface detected",
+                ring, stop=state["stop"])
+
+    def jobs_link_selectors():
+        return (f"{JOB_SCOPE}//link[name='Jobs']",
+                f"{JOB_SCOPE}//link[name='Vagas']",
+                f"{JOB_SCOPE}//listitem[name='Jobs']//link")
+
+    def ensure_jobs(ring):
+        deadline = clock() + wait_timeout
+        clicks = 0
+        launched = False
+        reloaded = False
+        while True:
+            state = read_state(fresh=clicks == 0 and not launched)
+            check_stop(state, ring)
+            if state["on_page"]:
+                return state
+            if not reloaded and len(state["names"]) < 40 and try_act_first(
+                    (f"{JOB_SCOPE}//button[name='Reload']",),
+                    "Reload", ring):
+                reloaded = True
+                recoveries.append(
+                    {"ring": ring, "attempt": clicks + 1,
+                     "reason": "sparse surface reloaded"})
+                sleep(max(poll_interval, 2.0))
+                continue
+            if clicks < max_attempts and try_act_first(
+                    jobs_link_selectors(), "Jobs link", ring):
+                clicks += 1
+                if clicks > 1:
+                    recoveries.append(
+                        {"ring": ring, "attempt": clicks,
+                         "reason": "jobs page reopened"})
+                sleep(min(poll_interval, 1.0))
+                continue
+            if not launched and not state["names"]:
+                launched = True
+                result = launcher()
+                if isinstance(result, dict) and result.get("ok"):
+                    recoveries.append(
+                        {"ring": ring, "attempt": clicks + 1,
+                         "reason": "external browser launched"})
+                    sleep(min(poll_interval, 1.0))
+                    continue
+            if clock() >= deadline:
+                raise _JobFailure(
+                    "timed out reaching the jobs page "
+                    f"(names={len(state['names'])} "
+                    f"sample={state['names'][:5]} "
+                    f"error={state.get('error') or 'none'})", ring)
+            sleep(poll_interval)
+
+    def query_box_selectors():
+        return (
+            f"{JOB_SCOPE}//text[name='Describe the job you want']",
+            f"{JOB_SCOPE}//*[name='Describe the job you want']",
+            f"{JOB_SCOPE}//combobox[name*='Search by title']",
+            f"{JOB_SCOPE}//text[name*='Title, skill']",
+            f"{JOB_SCOPE}//text[name='Search jobs']",
+        )
+
+    def location_box_selectors():
+        return (
+            f"{JOB_SCOPE}//combobox[name*='City, state, or zip']",
+            f"{JOB_SCOPE}//combobox[name='Location']",
+            f"{JOB_SCOPE}//combobox[name*='Cidade, estado']",
+        )
+
+    def set_first(selectors, value, label, ring):
+        selector, _ = first_selector(selectors, fresh_first=True)
+        if not selector:
+            return False
+        result = desktop_fn("set", selector, value=value)
+        invalidate_finds()
+        if not isinstance(result, dict) or not (
+                result.get("ok") or result.get("set")):
+            recoveries.append(
+                {"ring": ring, "attempt": 1,
+                 "reason": f"{label} set failed; recovering"})
+            return False
+        return True
+
+    def fill_search(ring):
+        filled = set_first(query_box_selectors(), config["query"],
+                           "job search query", ring)
+        if not filled:
+            return False
+        if config["location"] and not first_selector(
+                (f"{JOB_SCOPE}//button[name='Location "
+                f"{config['location']}']",))[0]:
+            if not set_first(location_box_selectors(),
+                             config["location"],
+                             "job search location", ring):
+                opened = try_act_first(
+                    (f"{JOB_SCOPE}//button[name*='Location ']",
+                     f"{JOB_SCOPE}//button[name='Location']",
+                     f"{JOB_SCOPE}//button[name*='Localidade']"),
+                    "Location", ring)
+                if opened:
+                    sleep(min(poll_interval, 0.5))
+                    set_first(location_box_selectors(),
+                              config["location"],
+                              "job search location", ring)
+        desktop_fn("enter", "")
+        invalidate_finds()
+        sleep(max(poll_interval, 2.0))
+        return True
+
+    def results_count(names):
+        for name in names:
+            match = JOB_RESULTS_COUNT.search(name)
+            if match:
+                return int(match.group(1).replace(",", "").replace(".", ""))
+        return None
+
+    def wait_results(ring):
+        deadline = clock() + wait_timeout
+        while True:
+            state = read_state()
+            check_stop(state, ring)
+            if state["on_page"] and (
+                    results_count(state["names"]) is not None
+                    or parse_job_cards(state["names"])
+                    or any("all filters" in name.lower()
+                           or "todos os filtros" in name.lower()
+                           for name in state["names"])):
+                return state
+            if clock() >= deadline:
+                return state
+            sleep(poll_interval)
+
+    def emit_ring(ring, ring_started, **fields):
+        event = {"event": "ring", "ring": ring,
+                 "elapsed_ms": elapsed_ms(ring_started)}
+        event.update(fields)
+        rings.append(event)
+        emit_event(event)
+        try:
+            log_path = os.path.join(
+                os.path.expanduser("~"), "Downloads",
+                "elite-job-rings.jsonl")
+            record = dict(event)
+            record["phase"] = config["phase"]
+            record["at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            with open(log_path, "a", encoding="utf-8") as log:
+                log.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        return event
+
+    def configure_filters_ring():
+        ring = "configure_filters"
+        ring_started = clock()
+        attempts = 0
+        results_kept = False
+        while True:
+            attempts += 1
+            if attempts > max_attempts:
+                raise _JobFailure(
+                    f"ring {ring} exceeded {max_attempts} attempts", ring)
+            state = ensure_jobs(ring)
+            if results_count(state["names"]) is not None or any(
+                    "all filters" in name.lower()
+                    for name in state["names"]):
+                results_kept = True
+                recoveries.append(
+                    {"ring": ring, "attempt": attempts,
+                     "reason": "results already open; search kept"})
+                break
+            if try_act_first(
+                    button_selectors(("Show results",
+                                      "Exibir resultados")),
+                    "Show results", ring):
+                recoveries.append(
+                    {"ring": ring, "attempt": attempts,
+                     "reason": "filters panel closed before search"})
+                sleep(min(poll_interval, 1.0))
+            if not first_selector(query_box_selectors())[0]:
+                if try_act_first(jobs_link_selectors(), "Jobs link",
+                                 ring):
+                    recoveries.append(
+                        {"ring": ring, "attempt": attempts,
+                         "reason": "jobs page reopened for search box"})
+                    sleep(max(poll_interval, 2.0))
+            if fill_search(ring):
+                break
+            recoveries.append(
+                {"ring": ring, "attempt": attempts,
+                 "reason": "search box missing; closing panel"})
+            if not try_act_first(
+                    button_selectors(("Show results",
+                                      "Exibir resultados")),
+                    "Close panel", ring):
+                try_act_first(jobs_link_selectors(), "Jobs link", ring)
+            sleep(max(poll_interval, 2.0))
+        if not results_kept:
+            state = wait_results(ring)
+        check_stop(state, ring)
+        modal_open = any(
+            "jobs filters" in name.lower()
+            or "show results" in name.lower()
+            for name in state["names"])
+        for _attempt in range(0 if modal_open else 2):
+            if not try_act_first(
+                    button_selectors(("All filters", "Todos os filtros")),
+                    "All filters", ring):
+                break
+            for _ in range(2):
+                sleep(max(poll_interval, 2.0))
+                panel = read_state()
+                if any("jobs filters" in name.lower()
+                       or "show results" in name.lower()
+                       for name in panel["names"]):
+                    modal_open = True
+                    break
+            if modal_open:
+                break
+            recoveries.append(
+                {"ring": ring, "attempt": attempts,
+                 "reason": "filters panel did not open; retrying"})
+        if modal_open and try_act_first(
+                button_selectors(("Reset",)), "Reset filters", ring):
+            recoveries.append(
+                {"ring": ring, "attempt": attempts,
+                 "reason": "filters reset before configuring"})
+            sleep(max(poll_interval, 1.0))
+        applied = []
+        missing = []
+        filter_order = ("easy_apply", "date_posted", "remote",
+                        "experience_level", "job_type",
+                        "under_10_applicants", "sort_by")
+        ordered_filters = [
+            (key, config["filters"][key]) for key in filter_order
+            if key in config["filters"]]
+        ordered_filters += [
+            (key, value) for key, value in config["filters"].items()
+            if key not in filter_order]
+        for key, value in ordered_filters:
+            values = value if isinstance(value, list) else [value]
+            for item in values:
+                if item is False:
+                    continue
+                labels = JOB_FILTER_LABELS[key][item]
+                if not modal_open and key in JOB_FILTER_CHIPS:
+                    if try_act_first(
+                            button_selectors(JOB_FILTER_CHIPS[key]),
+                            f"filter chip {key}", ring):
+                        sleep(min(poll_interval, 0.5))
+                selectors = []
+                if key in ("easy_apply", "under_10_applicants") \
+                        and not modal_open:
+                    chip = ("Filter by Easy Apply"
+                            if key == "easy_apply"
+                            else "Filter by Under 10 applicants")
+                    selectors.append(
+                        f"{JOB_SCOPE}//checkbox[name='{chip}']")
+                for label in labels:
+                    selectors.append(
+                        f"{JOB_SCOPE}//checkbox[name='{label}']")
+                for label in labels:
+                    selectors.append(
+                        f"{JOB_SCOPE}//button[name='{label}']")
+                for label in labels:
+                    selectors.append(
+                        f"{JOB_SCOPE}//*[name='{label}']")
+                if key == "easy_apply" and not modal_open:
+                    selector, result = first_selector(tuple(selectors))
+                    if not selector:
+                        missing.append({
+                            "filter": key, "value": item,
+                            "reason": "easy apply chip and all filters "
+                                      "modal not found; card-level "
+                                      "Easy Apply not clicked"})
+                        continue
+                    try:
+                        act_selector(selector, "filter easy_apply", ring)
+                    except _JobFailure as exc:
+                        missing.append({"filter": key, "value": item,
+                                        "reason": exc.error})
+                        continue
+                    applied.append({
+                        "filter": key, "value": item,
+                        "label": "Filter by Easy Apply",
+                        "ambiguous": bool(result.get("ambiguous"))})
+                    sleep(min(poll_interval, 0.5))
+                    continue
+                selector, result = first_selector(tuple(selectors))
+                if not selector:
+                    missing.append({"filter": key, "value": item,
+                                    "reason": "element not found"})
+                    continue
+                try:
+                    act_selector(selector, f"filter {key}", ring)
+                except _JobFailure:
+                    sleep(max(poll_interval, 1.0))
+                    selector, result = first_selector(tuple(selectors))
+                    if not selector:
+                        missing.append({"filter": key, "value": item,
+                                        "reason": "element lost on retry"})
+                        continue
+                    try:
+                        act_selector(selector, f"filter {key}", ring)
+                    except _JobFailure as exc:
+                        missing.append({"filter": key, "value": item,
+                                        "reason": exc.error})
+                        continue
+                verified = checked_of(result)
+                if verified is not None:
+                    _sel, after = first_selector(
+                        tuple(selectors), fresh_first=True)
+                    state_after = checked_of(after)
+                    if state_after is False:
+                        sleep(max(poll_interval, 1.0))
+                        _sel, after = first_selector(
+                            tuple(selectors), fresh_first=True)
+                        state_after = checked_of(after)
+                    if state_after is False:
+                        missing.append({
+                            "filter": key, "value": item,
+                            "reason": "filter did not stay selected"})
+                        continue
+                    verified = state_after
+                applied.append({
+                    "filter": key, "value": item,
+                    "label": labels[0],
+                    "verified": verified,
+                    "ambiguous": bool(result.get("ambiguous"))})
+                sleep(min(poll_interval, 0.5))
+        if modal_open:
+            selector, _result = first_selector(
+                button_selectors(("Show results", "Exibir resultados",
+                                  "Done", "Concluir", "Apply filters",
+                                  "Aplicar filtros")),
+                fresh_first=True)
+            shown = None
+            if selector:
+                try:
+                    shown = act_selector(selector, "Show results", ring,
+                                         mode="click")
+                except _JobFailure:
+                    try:
+                        shown = act_selector(selector, "Show results", ring)
+                    except _JobFailure:
+                        shown = None
+            if not shown:
+                recoveries.append(
+                    {"ring": ring, "attempt": attempts,
+                     "reason": "filters modal closed before show results"})
+            sleep(max(poll_interval, 2.0))
+        state = read_state(fresh=True)
+        chips = [name for name in state["names"]
+                 if name.lower().startswith("filter by")]
+        emit_ring(ring, ring_started, applied=applied, missing=missing,
+                  modal_open=modal_open, attempts=attempts,
+                  chips=chips,
+                  results_count=results_count(state["names"]),
+                  query=config["query"], location=config["location"])
+
+    def filters_present(names):
+        lowered = [name.lower() for name in names]
+        markers = []
+        filters = config["filters"]
+        if filters.get("easy_apply"):
+            markers.append("filter by easy apply")
+        if filters.get("date_posted") == "past_month":
+            markers.append("filter by past month")
+        if filters.get("date_posted") == "past_week":
+            markers.append("filter by past week")
+        if filters.get("date_posted") == "past_24_hours":
+            markers.append("filter by past 24 hours")
+        if "senior" in (filters.get("experience_level") or []):
+            markers.append("filter by senior")
+        return bool(markers) and all(
+            any(marker in name for name in lowered)
+            for marker in markers)
+
+    def ensure_filtered(ring):
+        state = ensure_jobs(ring)
+        if filters_present(state["names"]):
+            return state
+        recoveries.append(
+            {"ring": ring, "attempt": 1,
+             "reason": "filters lost before ring; reconfiguring"})
+        configure_filters_ring()
+        sleep(max(poll_interval, 2.0))
+        return ensure_jobs(ring)
+
+    def search_ring():
+        ring = "search"
+        ring_started = clock()
+        state = ensure_filtered(ring)
+        already = results_count(state["names"]) is not None or bool(
+            parse_job_cards(state["names"]))
+        if not already:
+            attempts = 0
+            while not fill_search(ring):
+                attempts += 1
+                if attempts > max_attempts:
+                    raise _JobFailure(
+                        f"ring {ring} exceeded {max_attempts} attempts",
+                        ring)
+                recoveries.append(
+                    {"ring": ring, "attempt": attempts,
+                     "reason": "search box missing; reopening jobs page"})
+                ensure_jobs(ring)
+            state = wait_results(ring)
+        check_stop(state, ring)
+        emit_ring(ring, ring_started, query=config["query"],
+                  location=config["location"],
+                  results_count=results_count(state["names"]),
+                  cards_visible=len(parse_job_cards(state["names"])),
+                  already_searched=already)
+
+    def collect_ring():
+        ring = "collect"
+        ring_started = clock()
+        attempts = 0
+        cards = []
+        while True:
+            attempts += 1
+            state = ensure_filtered(ring) if attempts == 1 \
+                else ensure_jobs(ring)
+            check_stop(state, ring)
+            cards = parse_job_cards(state["names"])
+            if cards or attempts > max_attempts:
+                break
+            recoveries.append(
+                {"ring": ring, "attempt": attempts,
+                 "reason": "no job cards visible; waiting and rereading"})
+            sleep(poll_interval)
+        ranked = []
+        for position, card in enumerate(cards):
+            match = match_job(card, config["terms"])
+            ranked.append((position, dict(
+                card, match_score=match["score"],
+                matched_terms=match["matched_terms"],
+                match_ratio=match["ratio"])))
+        ranked.sort(key=lambda item: (-item[1]["match_score"], item[0]))
+        collected = [card for _, card in ranked[:config["limit"]]]
+        jobs.clear()
+        jobs.extend(collected)
+        emit_ring(ring, ring_started, count=len(collected),
+                  total_parsed=len(cards), attempts=attempts,
+                  jobs=[card["title"] for card in collected])
+        return collected
+
+    def modal_names():
+        return read_names(
+            roles=("text", "button", "radiobutton", "checkbox",
+                   "combobox", "link", "listitem"), fresh_first=True)
+
+    def modal_open(names):
+        lowered = [name.strip().lower() for name in names]
+        markers = ("next", "review", "submit application", "resume",
+                   "contact info", "application", "additional questions",
+                   "work authorization", "avançar", "revisar",
+                   "enviar candidatura", "currículo")
+        return ("dismiss" in lowered
+                and any(marker == name or marker in name
+                        for name in lowered for marker in markers))
+
+    def confirmation_in(names):
+        lowered = [name.lower() for name in names]
+        return any(marker in name for name in lowered
+                   for marker in JOB_CONFIRMATIONS)
+
+    def question_in(names):
+        lowered = [name.strip().lower() for name in names]
+        if ("please enter a valid phone number" in lowered
+                or "mobile phone number*" in lowered):
+            return "Mobile phone number*"
+        for name in names:
+            for segment in _job_segments([name]):
+                if JOB_QUESTION.search(segment) \
+                        and segment.lower() not in JOB_CHROME \
+                        and "helpful" not in segment.lower() \
+                        and "working with us in the future" not in segment.lower() \
+                        and "feedback" not in segment.lower():
+                    return segment
+        return None
+
+    def close_modal(ring):
+        closed = try_act_first(
+            button_selectors(("Dismiss", "Done", "Concluir")),
+            "Close modal", ring)
+        if closed:
+            sleep(min(poll_interval, 0.5))
+            try_act_first(button_selectors(("Discard", "Descartar")),
+                          "Discard", ring)
+            sleep(min(poll_interval, 0.5))
+        return bool(closed)
+
+    def most_recent_resume(names):
+        pdfs = _resume_pdf_names(names)
+        if not pdfs:
+            return None
+
+        def date_key(filename):
+            match = re.search(r"(\d{4}-\d{2}-\d{2})", filename)
+            return match.group(1) if match else ""
+
+        return sorted(pdfs, key=date_key)[-1]
+
+    def apply_one(job):
+        ring = "apply"
+        started_one = clock()
+        record = {"title": job["title"], "company": job["company"],
+                  "location": job["location"], "status": "skipped",
+                  "question": None, "resume_used": None,
+                  "submitted_at": None, "verified": False,
+                  "attempts": 0}
+        if job.get("applied"):
+            record["status"] = "already_applied"
+            record["elapsed_ms"] = elapsed_ms(started_one)
+            return record
+        title = _job_selector_text(job["title"])
+        company = _job_selector_text(job["company"])
+        fragment = title
+        if job.get("verified") and company:
+            fragment = f"{title} (Verified job) {company}"
+        elif company:
+            fragment = f"{title} {company}"
+        card_selectors = (
+            f"{JOB_SCOPE}//button[name*='{fragment}']",
+            f"{JOB_SCOPE}//link[name='{title}']",
+            f"{JOB_SCOPE}//listitem[name*='{fragment}']",
+        )
+        for attempt in range(1, JOB_APPLY_MAX_ATTEMPTS + 1):
+            record["attempts"] = attempt
+            ensure_filtered(ring)
+            if not try_act_first(card_selectors, "job card", ring,
+                                 mode="click"):
+                record["status"] = "card_not_found"
+                break
+            sleep(min(poll_interval, 1.0))
+            state = read_state()
+            check_stop(state, ring)
+            easy_selectors = tuple(
+                f"{JOB_SCOPE}//button[name='{label}']"
+                for label in ("Easy Apply to this job", "Easy Apply",
+                              "Candidatura simplificada"))
+            easy = try_act_first(easy_selectors, "Easy Apply", ring,
+                                 mode="click")
+            if not easy:
+                names = modal_names()
+                record["status"] = (
+                    "already_applied"
+                    if any(name.lower() in ("applied",
+                                            "candidatura realizada")
+                           for name in names)
+                    else "skipped_not_easy_apply")
+                break
+            sleep(min(poll_interval, 1.0))
+            if not modal_open(modal_names()):
+                try:
+                    try_act_first(easy_selectors, "Easy Apply", ring)
+                except _JobFailure:
+                    pass
+                sleep(min(poll_interval, 1.0))
+            resume_used = None
+            submitted = False
+            modal_lost = False
+            for _step in range(JOB_APPLY_MAX_STEPS):
+                names = modal_names()
+                try:
+                    log_path = os.path.join(
+                        os.path.expanduser("~"), "Downloads",
+                        "elite-job-modal.jsonl")
+                    with open(log_path, "a", encoding="utf-8") as log:
+                        log.write(json.dumps({
+                            "title": job["title"], "step": _step,
+                            "names": [name for name in names
+                                      if name and len(name) <= 120][:120],
+                            "at": time.strftime("%Y-%m-%dT%H:%M:%S")},
+                            ensure_ascii=False) + "\n")
+                except Exception:
+                    pass
+                if confirmation_in(names):
+                    record.update(status="sent", verified=True,
+                                  resume_used=resume_used or "saved",
+                                  submitted_at=wall_clock())
+                    close_modal(ring)
+                    break
+                if not modal_open(names):
+                    record.update(status="blocked_no_advance",
+                                  resume_used=resume_used)
+                    break
+                question = question_in(names)
+                if question:
+                    record.update(status="blocked_question",
+                                  question=question,
+                                  resume_used=resume_used)
+                    close_modal(ring)
+                    break
+                if resume_used is None:
+                    candidate = most_recent_resume(names)
+                    if candidate:
+                        selector, _ = first_selector((
+                            f"{JOB_SCOPE}//radiobutton"
+                            f"[name='PDF {candidate}']",
+                            f"{JOB_SCOPE}//container"
+                            f"[name='PDF {candidate}']",
+                            f"{JOB_SCOPE}//button"
+                            f"[name='PDF {candidate}']",
+                            f"{JOB_SCOPE}//radiobutton"
+                            f"[name='{candidate}']",
+                            f"{JOB_SCOPE}//container"
+                            f"[name='{candidate}']",
+                            f"{JOB_SCOPE}//*[name='{candidate}']",
+                        ))
+                        if selector:
+                            act_selector(selector, "saved resume", ring)
+                            resume_used = candidate
+                            sleep(min(poll_interval, 0.5))
+                advance = None
+                advance_label = None
+                for labels in (("Submit application",
+                                "Enviar candidatura"),
+                               ("Review", "Revisar"),
+                               ("Next", "Avançar"),
+                               ("Continue", "Continuar")):
+                    selector, _ = first_selector(button_selectors(labels))
+                    if selector:
+                        advance = selector
+                        advance_label = labels[0]
+                        break
+                if not advance:
+                    if any(name.lower() in ("dismiss", "close", "fechar")
+                           for name in names):
+                        record.update(status="blocked_no_advance",
+                                      resume_used=resume_used)
+                        close_modal(ring)
+                    else:
+                        modal_lost = True
+                        recoveries.append(
+                            {"ring": ring, "attempt": attempt,
+                             "reason": "apply modal lost; reopening job"})
+                    break
+                try:
+                    act_selector(advance, advance_label, ring)
+                except _JobFailure:
+                    act_selector(advance, advance_label, ring,
+                                 mode="click")
+                sleep(min(poll_interval, 1.0))
+                if advance_label == "Submit application":
+                    submitted = True
+                    deadline = clock() + min(wait_timeout, 20.0)
+                    while True:
+                        names = modal_names()
+                        if confirmation_in(names):
+                            record.update(
+                                status="sent", verified=True,
+                                resume_used=resume_used or "saved",
+                                submitted_at=wall_clock())
+                            close_modal(ring)
+                            break
+                        if clock() >= deadline:
+                            record.update(status="sent_unverified",
+                                          resume_used=resume_used)
+                            break
+                        sleep(poll_interval)
+                    break
+            else:
+                record.update(status="blocked_step_limit",
+                              resume_used=resume_used)
+                close_modal(ring)
+            if record["status"] != "skipped" or submitted:
+                break
+            if not modal_lost:
+                break
+        record["elapsed_ms"] = elapsed_ms(started_one)
+        return record
+
+    def apply_rings():
+        sent = 0
+        for job in list(jobs):
+            if sent >= config["max_applications"]:
+                break
+            ring_started = clock()
+            record = apply_one(job)
+            applications.append(record)
+            if record["status"] == "sent" and record["verified"]:
+                sent += 1
+            emit_ring("apply", ring_started, title=record["title"],
+                      company=record["company"], status=record["status"],
+                      verified=record["verified"],
+                      question=record["question"],
+                      resume_used=record["resume_used"],
+                      submitted_at=record["submitted_at"],
+                      sent_count=sent,
+                      max_applications=config["max_applications"])
+        return sent
+
+    try:
+        config = validate_job_search(payload)
+    except ValueError as exc:
+        return {"ok": False, "error": _cap_str(exc, 500), "ring": 0,
+                "rings": rings, "jobs": jobs,
+                "applications": applications, "sent_count": 0,
+                "elapsed_ms": elapsed_ms()}
+    try:
+        phase = config["phase"]
+        if phase in ("all", "configure_filters"):
+            configure_filters_ring()
+        if phase in ("all", "search"):
+            search_ring()
+        if phase in ("all", "collect", "apply"):
+            collect_ring()
+        sent = 0
+        if phase == "apply" or (phase == "all" and config["apply"]):
+            sent = apply_rings()
+        return {"ok": True, "phase": phase, "query": config["query"],
+                "location": config["location"],
+                "filters": config["filters"], "limit": config["limit"],
+                "apply": config["apply"],
+                "max_applications": config["max_applications"],
+                "rings": rings, "jobs": jobs, "count": len(jobs),
+                "applications": applications, "sent_count": sent,
+                "route": "external", "recoveries": recoveries,
+                "elapsed_ms": elapsed_ms()}
+    except _JobFailure as exc:
+        result = {"ok": False, "error": exc.error, "ring": exc.ring,
+                  "phase": config["phase"] if config else None,
+                  "query": config["query"] if config else None,
+                  "filters": config["filters"] if config else {},
+                  "rings": rings, "jobs": jobs, "count": len(jobs),
+                  "applications": applications,
+                  "sent_count": sum(
+                      1 for item in applications
+                      if item["status"] == "sent" and item["verified"]),
+                  "route": "external", "recoveries": recoveries,
+                  "elapsed_ms": elapsed_ms()}
+        if exc.stop:
+            result["stop"] = exc.stop
+        return result
+    except Exception as exc:
+        return {"ok": False,
+                "error": _cap_str(f"{type(exc).__name__}: {exc}", 500),
+                "ring": rings[-1]["ring"] if rings else 0,
+                "rings": rings, "jobs": jobs, "count": len(jobs),
+                "applications": applications,
+                "sent_count": sum(
+                    1 for item in applications
+                    if item["status"] == "sent" and item["verified"]),
+                "route": "external", "recoveries": recoveries,
                 "elapsed_ms": elapsed_ms()}
 
 
@@ -3329,7 +5075,7 @@ def main(argv: list | None = None) -> int:
             return 0
         if command in ("catalog", "desktop", "desktop_find",
                        "desktop_act", "desktop_set", "resume_swap",
-                       "heal_image", "surface_run"):
+                       "job_search", "heal_image", "surface_run"):
             return _dispatch(None, command, parsed, timeout)
         cdp = Cdp(port, timeout, url_match)
         return _dispatch(cdp, command, parsed, timeout)
@@ -3608,6 +5354,10 @@ def _dispatch(cdp, command, parsed, timeout):
         emit(desktop("set", parsed["text"], value=parsed["value"]))
     elif command == "resume_swap":
         result = resume_swap(parsed["files"], method=parsed.get("method", "dialog"))
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "job_search":
+        result = job_search(parsed["job_search"])
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "surface_run":

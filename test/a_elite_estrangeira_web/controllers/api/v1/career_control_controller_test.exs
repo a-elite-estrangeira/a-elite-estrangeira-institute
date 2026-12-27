@@ -48,6 +48,8 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
                "remove_import",
                "generate_resumes",
                "swap_resumes",
+               "search_jobs",
+               "apply_jobs",
                "list_files",
                "select_file",
                "clear_selection"
@@ -163,5 +165,69 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
     assert body["ok"] == true
     assert body["attached"] == "chosen-second.pdf"
     assert Enum.map(body["resumes"], & &1["name"]) == ["chosen-first.pdf", "chosen-second.pdf"]
+  end
+
+  test "search_jobs runs the operator with the profile config and reports rings",
+       %{conn: conn, dir: dir} do
+    tool = Path.join(dir, "fake-job-cdp.py")
+    File.mkdir_p!(dir)
+
+    File.write!(tool, """
+    import base64, json, sys
+    assert sys.argv[1] == "job_search"
+    payload = json.loads(base64.b64decode(sys.argv[2]))
+    assert payload["query"] == "Elixir Phoenix developer remote"
+    assert payload["location"] == "Brazil"
+    assert payload["filters"]["easy_apply"] is True
+    assert payload["apply"] is True
+    assert payload["max_applications"] == 10
+    print(json.dumps({"event": "ring", "ring": "collect", "count": 1}))
+    print(json.dumps({"ok": True, "count": 1, "sent_count": 1,
+      "jobs": [{"title": "Senior Elixir Engineer", "company": "BairesDev",
+                "location": "Brazil (Remote)", "match_score": 3}],
+      "applications": [{"title": "Senior Elixir Engineer",
+                        "company": "BairesDev", "status": "sent",
+                        "verified": True,
+                        "submitted_at": "2026-12-27T15:40:00-0300",
+                        "resume_used": "resume-full.pdf"}],
+      "rings": [{"ring": "configure_filters"}, {"ring": "search"},
+                {"ring": "collect"}, {"ring": "apply"}],
+      "elapsed_ms": 42}))
+    """)
+
+    previous = System.get_env("ELITE_OPERATOR_TOOL")
+    System.put_env("ELITE_OPERATOR_TOOL", tool)
+
+    on_exit(fn ->
+      if previous,
+        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
+        else: System.delete_env("ELITE_OPERATOR_TOOL")
+    end)
+
+    conn = post(conn, "/api/v1/career-control/actions", %{"action" => "search_jobs"})
+    body = json_response(conn, 200)
+    assert body["ok"] == true
+    assert body["state"] == "searched"
+    assert body["count"] == 1
+    assert body["sent_count"] == 1
+    assert hd(body["jobs"])["company"] == "BairesDev"
+    assert hd(body["applications"])["status"] == "sent"
+    assert length(body["rings"]) == 4
+    assert body["filters"]["easy_apply"] == true
+    assert body["elapsed_ms"] == 42
+  end
+
+  test "search_jobs rejects config outside the allowlist without the operator",
+       %{conn: conn} do
+    conn =
+      post(conn, "/api/v1/career-control/actions", %{
+        "action" => "search_jobs",
+        "max_applications" => 99
+      })
+
+    body = json_response(conn, 200)
+    assert body["ok"] == false
+    assert body["error"] =~ "max_applications"
+    assert body["jobs"] == []
   end
 end

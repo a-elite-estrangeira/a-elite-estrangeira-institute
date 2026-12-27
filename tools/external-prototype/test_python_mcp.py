@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -33,7 +34,7 @@ class ServerTests(unittest.TestCase):
         tools = server.handle(
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         )["result"]["tools"]
-        self.assertEqual(len(tools), 49)
+        self.assertEqual(len(tools), 50)
         self.assertTrue(all("properties" in t["inputSchema"] for t in tools))
 
     def test_notification_no_execute(self):
@@ -396,6 +397,50 @@ class DesktopScopedTests(unittest.TestCase):
             "nodes": {0: 1500},
         }
 
+    def test_dead_window_raw_index_shifts_branch_collection(self):
+        state = {
+            "windows": [scoped_window(1, "Huge"),
+                        scoped_window(2, "Downloads")],
+            "branches": {1: scoped_branch(1, "Huge", "Noise"),
+                         2: scoped_branch(2, "Downloads", "Rename")},
+            "truncated": {1: True},
+            "nodes": {1: 1500},
+        }
+        base = self.runner(state)
+        requests = []
+
+        def run(mode, arg=""):
+            if mode == "windows":
+                result = base(mode, arg)
+                result["dead"] = 1
+                return result
+            if mode == "branches":
+                for item in json.loads(arg)["requests"]:
+                    requests.append(item)
+                    if item["runtimeId"] != f"w{item['index']}":
+                        return {"branches": [{
+                            "index": item["index"], "stale": True,
+                            "truncated": True,
+                            "error": "window changed before branch "
+                                     "collection"}]}
+            return base(mode, arg)
+
+        run.calls = base.calls
+        run.branch_indices = base.branch_indices
+        result = cdp.desktop(
+            "find", "//form[name='Downloads']//button[name='Rename']",
+            runner=run, cache_path=self.cache_path)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["found"][0]["name"], "Rename")
+        self.assertEqual(result["found"][0]["path"], "2/0")
+        self.assertEqual([item["index"] for item in requests], [2])
+        branches = {item["path"]: item
+                    for item in result["shadow"]["branches"]}
+        self.assertEqual(sorted(branches), ["1", "2"])
+        self.assertTrue(branches["1"]["truncated"])
+        self.assertTrue(branches["2"]["collected"])
+
     def test_scoped_selector_skips_irrelevant_truncated_branch(self):
         run = self.runner(self.state())
         result = cdp.desktop(
@@ -726,7 +771,7 @@ class FakeResumeSurface:
             self.pending = value
             return {"ok": True, "set": True, "value": value,
                     "verified": True}
-        if mode == "act":
+        if mode in ("act", "click"):
             return self.act(text)
         raise AssertionError(mode)
 
@@ -1184,6 +1229,450 @@ class HealImageRankingTests(unittest.TestCase):
             "params": {"name": "cdp_heal_image",
                        "arguments": {"path": "t.png", "top_n": 99}}})
         self.assertEqual(response["error"]["code"], -32602)
+
+
+
+class FakeJobSurface:
+    def __init__(self, jobs=(), page="home", stop=None):
+        self.jobs = list(jobs)
+        self.page = page
+        self.stop = stop
+        self.filters_modal = False
+        self.current = None
+        self.stage = 0
+        self.calls = []
+        self.applied_filters = []
+        self.selected_resume = None
+        self.query = None
+        self.enters = 0
+        self.submitted = []
+
+    def card_name(self, job):
+        tail = job.get("posted", "1 week ago")
+        if job.get("applied"):
+            tail += " · Applied"
+        elif job.get("easy"):
+            tail += " · Easy Apply"
+        verified = " (Verified job)" if job.get("verified") else ""
+        return (f"{job['title']}{verified} {job['company']} "
+                f"{job.get('location', 'Brazil (Remote)')} "
+                f"Dismiss {job['title']} job Posted {tail}")
+
+    def stages(self, job):
+        stages = [[("text", "Email address"), ("text", "Phone number"),
+                   ("button", "Next")]]
+        if job.get("resume_choice"):
+            stages.append([
+                ("text", "Resume"),
+                ("radiobutton",
+                 "kaua-silbershlach-parodes-resume-lean-2026-12-20.pdf"),
+                ("radiobutton",
+                 "kaua-silbershlach-parodes-resume-full-2026-12-27.pdf"),
+                ("button", "Next")])
+        if job.get("question"):
+            stages.append([("text", job["question"]),
+                           ("button", "Next")])
+        stages.append([("button", "Review")])
+        stages.append([("text", "Review your application"),
+                       ("button", "Submit application")])
+        return stages
+
+    def elements(self):
+        if self.stop:
+            return [("text", "Security Checkpoint"),
+                    ("button", "Sign in")]
+        if self.page == "home":
+            return [("link", "Jobs"), ("link", "Home")]
+        if self.page == "jobs":
+            return [("link", "Jobs"),
+                    ("text", "Describe the job you want")]
+        if self.page == "confirm":
+            return [("text", "Application sent"), ("button", "Done")]
+        elements = [
+            ("text", "Describe the job you want"),
+            ("text", "22 results"),
+            ("button", "All filters"),
+            ("button", "Filter by Date posted"),
+            ("checkbox", "Filter by Easy Apply"),
+            ("button", "Filter by Workplace type"),
+            ("button", "Filter by Experience level"),
+            ("button", "Filter by Employment type"),
+            ("button", "Location Brazil"),
+        ]
+        if "Past week" in self.applied_filters:
+            elements.append(("button", "Filter by Past week"))
+        if "Past month" in self.applied_filters:
+            elements.append(("button", "Filter by Past month"))
+        if "Senior" in self.applied_filters:
+            elements.append(("button", "Filter by Senior"))
+        elements += [("button", self.card_name(job)) for job in self.jobs]
+        if self.filters_modal:
+            elements += [
+                ("text", "Jobs filters"),
+                ("radiobutton", "Past month"),
+                ("radiobutton", "Past week"),
+                ("radiobutton", "Past 24 hours"),
+                ("button", "Easy Apply"),
+                ("button", "Under 10 applicants"),
+                ("checkbox", "Remote"), ("checkbox", "Hybrid"),
+                ("checkbox", "On-site"),
+                ("checkbox", "Entry-level"), ("checkbox", "Senior"),
+                ("checkbox", "Manager"), ("checkbox", "Director"),
+                ("checkbox", "Executive"),
+                ("checkbox", "Part-time"), ("checkbox", "Contract"),
+                ("checkbox", "Internship"), ("checkbox", "Full-time"),
+                ("checkbox", "Volunteer"),
+                ("button", "Reset"), ("link", "Show results"),
+            ]
+        if self.page == "detail" and self.current is not None:
+            job = self.jobs[self.current]
+            elements.append(("text", job["title"]))
+            if job.get("applied"):
+                elements.append(("button", "Applied"))
+            elif job.get("easy"):
+                elements.append(("button", "Easy Apply"))
+            else:
+                elements.append(("link", "Apply on company website"))
+        if self.page == "apply" and self.current is not None:
+            job = self.jobs[self.current]
+            elements.append(("button", "Dismiss"))
+            elements += self.stages(job)[self.stage]
+        return elements
+
+    def match(self, selector):
+        role_only = re.search(r"//(\w+)$", selector)
+        if role_only:
+            return [item for item in self.elements()
+                    if item[0] == role_only.group(1)]
+        found = re.findall(
+            r"//(\w+|\*)\[name(\*?)='([^']*)'\]", selector)
+        if not found:
+            return []
+        role, contains, name = found[-1]
+        return [item for item in self.elements()
+                if (role == "*" or item[0] == role)
+                and (name.lower() in item[1].lower() if contains
+                     else item[1] == name)]
+
+    def __call__(self, mode, text, value=None, fresh=False):
+        self.calls.append((mode, text, value))
+        if mode == "enter":
+            self.enters += 1
+            if self.page in ("jobs", "results", "detail"):
+                self.page = "results"
+            return {"ok": True, "pressed": "enter"}
+        if mode == "find":
+            found = self.match(text)
+            return {"ok": True, "total": len(found),
+                    "ambiguous": len(found) > 1,
+                    "found": [{"name": name, "rect": [0, 0, 10, 10]}
+                              for _, name in found]}
+        if mode == "set":
+            if not self.match(text):
+                return {"ok": False, "error": "not found"}
+            self.query = value
+            return {"ok": True, "set": True, "value": value,
+                    "verified": True}
+        if mode in ("act", "click"):
+            found = self.match(text)
+            if not found:
+                return {"ok": False, "error": "not found"}
+            self.act(found[0][1])
+            return {"ok": True, "acted": {"name": found[0][1]}}
+        raise AssertionError(mode)
+
+    def act(self, name):
+        if name == "Jobs":
+            self.page = "jobs"
+        elif name == "All filters":
+            self.filters_modal = True
+        elif name == "Show results":
+            self.filters_modal = False
+            self.page = "results"
+        elif name in ("Past week", "Past 24 hours", "Past month",
+                      "Remote", "Hybrid", "On-site", "Senior",
+                      "Manager", "Entry-level", "Director",
+                      "Executive", "Full-time", "Contract",
+                      "Part-time", "Internship", "Volunteer",
+                      "Filter by Easy Apply", "Under 10 applicants"):
+            self.applied_filters.append(name)
+        elif name == "Easy Apply" and self.filters_modal:
+            self.applied_filters.append(name)
+        elif " Dismiss " in name:
+            for position, job in enumerate(self.jobs):
+                if name.startswith(job["title"]):
+                    self.current = position
+                    self.page = "detail"
+                    break
+        elif name == "Easy Apply" and self.page == "detail":
+            self.page = "apply"
+            self.stage = 0
+        elif name in ("Next", "Review"):
+            self.stage += 1
+        elif name == "Submit application":
+            job = self.jobs[self.current]
+            self.submitted.append(job["title"])
+            if job.get("confirm", True):
+                job["applied"] = True
+                self.page = "confirm"
+            else:
+                self.page = "detail"
+        elif name in ("Dismiss", "Close", "Discard"):
+            self.page = "results"
+            self.current = None
+        elif name == "Done":
+            self.page = "results"
+            self.current = None
+        elif name.endswith(".pdf"):
+            self.selected_resume = name
+
+    def acts(self):
+        return [text for mode, text, _ in self.calls if mode == "act"]
+
+
+class JobSearchTests(unittest.TestCase):
+    def run_search(self, surface, payload, events=None, **kwargs):
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        return cdp.job_search(
+            payload, desktop_fn=surface,
+            emit_event=(events.append if events is not None
+                        else lambda event: None),
+            launcher=lambda: {"ok": False, "error": "no launch in test"},
+            sleep=sleep, clock=lambda: clock[0],
+            wall_clock=lambda: "2026-12-27T15:40:00-0300",
+            wait_timeout=0.3, poll_interval=0.05, **kwargs)
+
+    def payload(self, **overrides):
+        payload = {
+            "query": "Elixir Phoenix developer remote",
+            "location": "Brazil",
+            "filters": {"date_posted": "past_week",
+                        "experience_level": ["senior"],
+                        "job_type": ["full_time"],
+                        "remote": ["remote"], "easy_apply": True,
+                        "sort_by": "most_recent"},
+            "limit": 10, "apply": True, "max_applications": 10,
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_snapshot_desktop_fn_find_act_set(self):
+        calls = []
+
+        def runner(mode, arg):
+            calls.append((mode, arg))
+            if mode == "snapshot":
+                return {"ok": True, "nodes": [
+                    {"role": "checkbox", "name": "Senior", "class": "",
+                     "rect": [0, 0, 10, 10], "enabled": True,
+                     "offscreen": False},
+                    {"role": "edit", "name": "Describe the job you want",
+                     "class": "", "rect": [0, 0, 10, 10],
+                     "enabled": True, "offscreen": False},
+                    {"role": "button", "name": "All filters", "class": "",
+                     "rect": [0, 0, 10, 10], "enabled": True,
+                     "offscreen": False}]}
+            if mode in ("act_name", "click_xy"):
+                return {"ok": True, "acted": True, "pattern": "toggle"}
+            if mode == "set_name":
+                return {"ok": True, "set": True, "acted": True,
+                        "value": "Elixir", "verified": True}
+            return {"ok": True}
+
+        fn = cdp._job_desktop_fn(runner)
+        found = fn("find", "//form[name*='LinkedIn - Brave']"
+                           "//checkbox[name='Senior']")
+        self.assertEqual(found["total"], 1)
+        acted = fn("act", "//form[name*='LinkedIn - Brave']"
+                          "//checkbox[name='Senior']")
+        self.assertTrue(acted["ok"])
+        self.assertEqual(acted["acted"]["name"], "Senior")
+        set_result = fn(
+            "set", "//form[name*='LinkedIn - Brave']"
+                   "//text[name='Describe the job you want']",
+            value="Elixir")
+        self.assertTrue(set_result["verified"])
+        modes = [mode for mode, _ in calls]
+        self.assertEqual(modes.count("snapshot"), 1)
+
+    def test_validate_job_search_allowlist_and_caps(self):
+        config = cdp.validate_job_search(
+            {"query": "Elixir", "apply": True})
+        self.assertTrue(config["filters"]["easy_apply"])
+        self.assertEqual(config["max_applications"], 10)
+        self.assertEqual(config["limit"], 25)
+        for payload in (
+                {"query": ""}, {"query": "x", "shell": "id"},
+                {"query": "x", "limit": 0}, {"query": "x", "limit": 51},
+                {"query": "x", "max_applications": 11},
+                {"query": "x", "max_applications": 0},
+                {"query": "x", "phase": "submit_all"},
+                {"query": "x", "apply": "yes"},
+                {"query": "x", "filters": {"salary": "high"}},
+                {"query": "x", "filters": {"remote": ["moon"]}},
+                {"query": "x", "filters": {"experience_level": ["guru"]}},
+                {"query": "x", "filters": {"easy_apply": "yes"}},
+                {"query": "x" * 121}):
+            with self.assertRaises(ValueError, msg=str(payload)):
+                cdp.validate_job_search(payload)
+        surface = FakeJobSurface()
+        result = self.run_search(surface, {"query": "x", "limit": 99})
+        self.assertFalse(result["ok"])
+        self.assertEqual(surface.calls, [])
+
+    def test_parse_real_card_buttons_and_match(self):
+        names = [
+            "Backend Engineer (Elixir) (Verified job) BairesDev "
+            "Brazil (Remote) Dismiss Backend Engineer (Elixir) job "
+            "Posted 3 weeks ago",
+            "Senior Elixir Engineer (Verified job) BairesDev "
+            "Brazil (Remote) Dismiss Senior Elixir Engineer job "
+            "Posted 4 days ago · Be an early applicant",
+            "Full-Stack Elixir+React BairesDev Brazil (Remote) "
+            "Dismiss Full-Stack Elixir+React job Posted 2 weeks ago",
+            "Software Engineer Sênior Creditas São Paulo (Remote) "
+            "Dismiss Software Engineer Sênior job Posted 1 week ago "
+            "· Easy Apply",
+            "Acme Rust Security Engineer Brazil (Remote) "
+            "Dismiss Rust Security Engineer job Posted 2 days ago "
+            "· Easy Apply",
+            "22 results", "All filters",
+            "Senior Elixir Phoenix Engineer\nAcme\nBrazil (Remote)\n"
+            "2 days ago\nEasy Apply",
+        ]
+        cards = cdp.parse_job_cards(names)
+        self.assertEqual(
+            [(card["title"], card["company"], card["location"])
+             for card in cards[:5]],
+            [("Backend Engineer (Elixir)", "BairesDev", "Brazil (Remote)"),
+             ("Senior Elixir Engineer", "BairesDev", "Brazil (Remote)"),
+             ("Full-Stack Elixir+React", "BairesDev", "Brazil (Remote)"),
+             ("Software Engineer Sênior", "Creditas",
+              "São Paulo (Remote)"),
+             ("Rust Security Engineer", "Acme", "Brazil (Remote)")])
+        self.assertTrue(cards[0]["verified"])
+        self.assertTrue(cards[3]["easy_apply"])
+        self.assertEqual(cards[3]["posted"], "1 week ago")
+        match = cdp.match_job(cards[5], cdp.JOB_PROFILE_TERMS)
+        self.assertEqual(match["matched_terms"],
+                         ["elixir", "phoenix", "remote"])
+        self.assertEqual(match["score"], 3)
+
+    def test_full_run_rings_apply_question_and_unverified(self):
+        jobs = [
+            {"title": "Elixir Phoenix Rust Security Engineer",
+             "company": "Creditas", "easy": True,
+             "resume_choice": True, "confirm": True},
+            {"title": "Elixir Phoenix Engineer", "company": "BairesDev",
+             "easy": False, "verified": True},
+            {"title": "Elixir Engineer", "company": "Gamma",
+             "easy": True,
+             "question": "How many years of experience do you have "
+                         "with Elixir?"},
+            {"title": "Rust Engineer", "company": "Delta",
+             "easy": True, "confirm": False},
+        ]
+        surface = FakeJobSurface(jobs)
+        events = []
+        result = self.run_search(surface, self.payload(), events)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            [event["ring"] for event in events],
+            ["configure_filters", "search", "collect",
+             "apply", "apply", "apply", "apply"])
+        self.assertEqual(surface.query,
+                         "Elixir Phoenix developer remote")
+        self.assertGreaterEqual(surface.enters, 1)
+        for name in ("Past week", "Remote", "Senior", "Full-time",
+                     "Easy Apply"):
+            self.assertIn(name, surface.applied_filters)
+        configure = events[0]
+        self.assertTrue(configure["modal_open"])
+        self.assertIn("sort_by",
+                      [item["filter"] for item in configure["missing"]])
+        self.assertEqual(events[1]["results_count"], 22)
+        self.assertEqual(result["count"], 4)
+        self.assertEqual(
+            [item["status"] for item in result["applications"]],
+            ["sent", "skipped_not_easy_apply", "blocked_question",
+             "sent_unverified"])
+        self.assertEqual(result["sent_count"], 1)
+        sent = result["applications"][0]
+        self.assertTrue(sent["verified"])
+        self.assertEqual(sent["submitted_at"], "2026-12-27T15:40:00-0300")
+        self.assertEqual(
+            sent["resume_used"],
+            "kaua-silbershlach-parodes-resume-full-2026-12-27.pdf")
+        blocked = result["applications"][2]
+        self.assertIn("How many years", blocked["question"])
+        self.assertNotIn("Elixir Engineer", surface.submitted)
+
+    def test_application_cap_respected(self):
+        jobs = [{"title": f"Elixir Engineer {position}",
+                 "company": f"Company{position}", "easy": True,
+                 "confirm": True}
+                for position in range(1, 5)]
+        surface = FakeJobSurface(jobs, page="results")
+        result = self.run_search(
+            surface, self.payload(max_applications=2))
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["sent_count"], 2)
+        self.assertEqual(len(result["applications"]), 2)
+        self.assertEqual(len(surface.submitted), 2)
+
+    def test_collect_phase_and_checkpoint_stop(self):
+        jobs = [{"title": "Elixir Engineer", "company": "Acme",
+                 "easy": True}]
+        surface = FakeJobSurface(jobs, page="results")
+        surface.applied_filters = ["Past week", "Senior", "Easy Apply"]
+        events = []
+        result = self.run_search(
+            surface, self.payload(phase="collect", apply=False), events)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([event["ring"] for event in events],
+                         ["collect"])
+        self.assertEqual(result["applications"], [])
+        stopped = FakeJobSurface(jobs, stop="checkpoint")
+        result = self.run_search(stopped, self.payload())
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["stop"], "checkpoint")
+        self.assertEqual(stopped.acts(), [])
+
+    def test_cli_and_server_job_search(self):
+        payload = base64.b64encode(json.dumps(
+            self.payload()).encode()).decode()
+        parsed = cdp._validate_args("job_search", [payload])
+        self.assertEqual(parsed["job_search"]["query"],
+                         "Elixir Phoenix developer remote")
+        with self.assertRaises(ValueError):
+            cdp._validate_args("job_search", [base64.b64encode(
+                json.dumps({"query": "x",
+                            "max_applications": 99}).encode()).decode()])
+        captured = []
+
+        def fake_call(tool, arguments):
+            captured.append(arguments["command"])
+            return "{}", False
+
+        with mock.patch.object(server, "call_agent", fake_call):
+            response = server.handle({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "cdp_job_search",
+                           "arguments": self.payload()}})
+            self.assertFalse(response["result"]["isError"])
+            response = server.handle({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "cdp_job_search", "arguments": {
+                    "query": "x", "max_applications": 99}}})
+            self.assertEqual(response["error"]["code"], -32602)
+        self.assertIn("job_search", captured[0])
+        encoded = captured[0].rsplit("'", 2)[-2]
+        self.assertEqual(json.loads(base64.b64decode(encoded)),
+                         self.payload())
 
 
 if __name__ == "__main__":

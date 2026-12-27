@@ -172,6 +172,39 @@ verifies; a click without a verified effect is not done.
   already attached is never repeated. When a native drag does
   not deliver, the file-dialog route seats the same ring and
   the method used is declared per ring.
+- job_search: search jobs on the external signed-in surface and
+  apply, ring by ring. The payload is allowlisted before the
+  surface is touched: query, location, filters (date posted,
+  experience level, employment type, workplace type, Easy Apply,
+  under 10 applicants, sort), limit, profile terms, phase, apply
+  and a hard cap of 10 applications per run. The rings are
+  configure_filters (fill the conversational search box, submit
+  with Enter, open All filters when present and apply each
+  configured filter by exact element name, English first with a
+  Portuguese fallback; the Easy Apply chip is used outside the
+  modal, never a card-level button), search (submit only when
+  results are not already showing, so configured filters are not
+  reset, and declare the result count), collect (parse job cards
+  from element names, deduplicate, rank by profile-term match and
+  declare the count) and one apply ring per job. Applying opens
+  the card, uses only the Easy Apply route, selects the most
+  recently saved resume when a choice is offered, and advances
+  Next, Review and Submit application. A question whose answer is
+  not proven profile data stops that ring declared, closes the
+  modal without sending and moves to the next job; answers are
+  never invented. An application counts only when the
+  confirmation surface is read back, and each sent ring records
+  title, company, time and resume used. A login or checkpoint
+  surface stops the run declared, attempts are capped, and a
+  click outside that loses the page or modal is a recoverable
+  deviation: the ring reopens the surface and resumes.
+- Mission Mode operates the job search as a saved event:
+  configure_job_filters, search_jobs, collect_jobs and apply_jobs
+  as visible steps, each advancing only on its verified report
+  and persisting live so a reload resumes the same step. The
+  backend exposes the same rings as search_jobs and apply_jobs
+  actions with the structured result: filters, jobs, applications,
+  rings and times.
 - The internal file explorer lists the allowed roots inside the
   application, selects resume PDFs by element in order, and
   persists the selection; the swap uploads that selection when

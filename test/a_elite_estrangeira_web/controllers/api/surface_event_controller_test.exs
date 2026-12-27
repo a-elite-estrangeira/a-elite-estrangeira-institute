@@ -90,4 +90,88 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventControllerTest do
 
     assert %{"ok" => false} = json_response(conn, 422)
   end
+
+  test "job mission steps configure, search, collect and apply in rings",
+       %{conn: conn} do
+    dir =
+      Path.join(
+        System.tmp_dir!(),
+        "surface-jobs-#{System.unique_integer([:positive])}"
+      )
+
+    File.mkdir_p!(dir)
+    tool = Path.join(dir, "fake-job-cdp.py")
+
+    File.write!(tool, """
+    import base64, json, sys
+    assert sys.argv[1] == "job_search"
+    payload = json.loads(base64.b64decode(sys.argv[2]))
+    phase = payload["phase"]
+    assert payload["filters"]["easy_apply"] is True
+    if phase == "configure_filters":
+        result = {"ok": True, "rings": [{"ring": "configure_filters",
+          "applied": [{"filter": "remote"}], "missing": [],
+          "modal_open": True}]}
+    elif phase == "search":
+        result = {"ok": True, "rings": [{"ring": "search",
+          "results_count": 22, "cards_visible": 4}]}
+    elif phase == "collect":
+        result = {"ok": True, "count": 2, "jobs": [
+          {"title": "Senior Elixir Engineer"},
+          {"title": "Backend Engineer (Elixir)"}],
+          "rings": [{"ring": "collect", "count": 2}]}
+    else:
+        assert phase == "apply"
+        assert payload["apply"] is True
+        assert payload["max_applications"] == 10
+        result = {"ok": True, "sent_count": 1, "applications": [
+          {"title": "Senior Elixir Engineer", "company": "BairesDev",
+           "status": "sent", "verified": True},
+          {"title": "Elixir Engineer", "company": "Gamma",
+           "status": "blocked_question", "verified": False}],
+          "rings": [{"ring": "apply", "status": "sent"}]}
+    print(json.dumps(result))
+    """)
+
+    previous = System.get_env("ELITE_OPERATOR_TOOL")
+    System.put_env("ELITE_OPERATOR_TOOL", tool)
+
+    on_exit(fn ->
+      File.rm_rf(dir)
+
+      if previous,
+        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
+        else: System.delete_env("ELITE_OPERATOR_TOOL")
+    end)
+
+    conn =
+      post(conn, "/api/surface-events/run", %{
+        "steps" => [
+          %{"action" => "configure_job_filters"},
+          %{"action" => "search_jobs"},
+          %{"action" => "collect_jobs"},
+          %{"action" => "apply_jobs"}
+        ]
+      })
+
+    body = json_response(conn, 200)
+    assert body["ok"] == true
+    assert length(body["steps"]) == 4
+    assert Enum.all?(body["steps"], & &1["ok"])
+    assert Enum.at(body["steps"], 0)["detail"] =~ "1 applied"
+    assert Enum.at(body["steps"], 1)["detail"] =~ "22 results"
+    assert Enum.at(body["steps"], 2)["detail"] =~ "collected 2 jobs"
+    assert Enum.at(body["steps"], 3)["detail"] =~ "1/10 verified"
+    assert Enum.at(body["steps"], 3)["detail"] =~ "Senior Elixir Engineer at BairesDev"
+  end
+
+  test "rejects job step parameters outside the allowlist", %{conn: conn} do
+    conn =
+      post(conn, "/api/surface-events/run", %{
+        "steps" => [%{"action" => "apply_jobs", "max_applications" => 99}]
+      })
+
+    assert %{"ok" => false, "error" => error} = json_response(conn, 422)
+    assert error =~ "max_applications"
+  end
 end

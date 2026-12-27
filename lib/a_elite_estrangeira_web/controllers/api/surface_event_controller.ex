@@ -2,13 +2,22 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   use AEliteEstrangeiraWeb, :controller
 
   alias AEliteEstrangeira.CareerFileExplorer
+  alias AEliteEstrangeira.CareerJobSearch
   alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.OperatorTool
 
   @max_steps 50
   @timeout_ms 120_000
   @drop_timeout_ms 300_000
-  @actions ~w(open_folder create_text_document rename close_window select_resume drop_resume)
+  @job_timeout_ms 600_000
+  @actions ~w(open_folder create_text_document rename close_window select_resume drop_resume configure_job_filters search_jobs collect_jobs apply_jobs)
+  @job_actions ~w(configure_job_filters search_jobs collect_jobs apply_jobs)
+  @job_phases %{
+    "configure_job_filters" => "configure_filters",
+    "search_jobs" => "search",
+    "collect_jobs" => "collect",
+    "apply_jobs" => "apply"
+  }
   @variants ~w(full lean)
   @folders ~w(Downloads Documents Desktop)
   @name_pattern ~r/^[A-Za-z0-9][A-Za-z0-9 ._-]*\.txt$/
@@ -54,6 +63,19 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
        when action in ["select_resume", "drop_resume"] and variant in @variants,
        do: :ok
 
+  defp validate_step(%{"action" => action} = step) when action in @job_actions do
+    params =
+      step
+      |> Map.take(["query", "location", "filters", "limit", "max_applications"])
+      |> Map.put("phase", @job_phases[action])
+      |> Map.put("apply", action == "apply_jobs")
+
+    case CareerJobSearch.config(params) do
+      {:ok, _config} -> :ok
+      {:error, message} -> {:error, message}
+    end
+  end
+
   defp validate_step(%{"action" => action}) when action in @actions,
     do: {:error, "invalid parameters for #{action}"}
 
@@ -77,7 +99,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
 
     {reports, ok} =
       steps
-      |> Enum.chunk_by(&resume_step?/1)
+      |> Enum.chunk_by(&step_kind/1)
       |> Enum.reduce({[], true}, fn chunk, {reports, ok} ->
         if ok do
           {chunk_reports, chunk_ok} = execute_chunk(chunk)
@@ -96,13 +118,25 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     }
   end
 
-  defp resume_step?(%{"action" => action}),
-    do: action in ["select_resume", "drop_resume"]
+  defp step_kind(%{"action" => action}) when action in ["select_resume", "drop_resume"],
+    do: :resume
+
+  defp step_kind(%{"action" => action}) when action in @job_actions, do: :job
+  defp step_kind(_step), do: :surface
 
   defp execute_chunk([%{"action" => action} | _] = chunk)
        when action in ["select_resume", "drop_resume"] do
     Enum.reduce_while(chunk, {[], true}, fn step, {reports, _ok} ->
       report = execute_resume_step(step)
+      reports = reports ++ [report]
+      if report.ok, do: {:cont, {reports, true}}, else: {:halt, {reports, false}}
+    end)
+  end
+
+  defp execute_chunk([%{"action" => action} | _] = chunk)
+       when action in @job_actions do
+    Enum.reduce_while(chunk, {[], true}, fn step, {reports, _ok} ->
+      report = execute_job_step(step)
       reports = reports ++ [report]
       if report.ok, do: {:cont, {reports, true}}, else: {:halt, {reports, false}}
     end)
@@ -185,6 +219,78 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
       end
 
     step_report("drop_resume", detail, started)
+  end
+
+  defp execute_job_step(%{"action" => action} = step) do
+    started = System.monotonic_time(:millisecond)
+
+    params =
+      step
+      |> Map.take(["query", "location", "filters", "limit", "max_applications"])
+      |> Map.put("phase", @job_phases[action])
+      |> Map.put("apply", action == "apply_jobs")
+
+    detail =
+      with {:ok, config} <- CareerJobSearch.config(params),
+           {:ok, result} when is_map(result) <-
+             OperatorTool.run("job_search", config, @job_timeout_ms,
+               timeout_error: "job search timed out"
+             ) do
+        if result["ok"] == true do
+          {:ok, job_step_detail(action, config, result)}
+        else
+          {:error, "job step blocked: #{result["error"]}"}
+        end
+      else
+        {:error, reason} -> {:error, "job step failed: #{reason}"}
+        {:ok, _result} -> {:error, "operator returned invalid output"}
+      end
+
+    step_report(action, detail, started)
+  end
+
+  defp job_step_detail("configure_job_filters", config, result) do
+    ring = ring_named(result, "configure_filters")
+    applied = length(ring["applied"] || [])
+    missing = length(ring["missing"] || [])
+
+    "configured job filters for \"#{config["query"]}\" in #{config["location"]}: " <>
+      "#{applied} applied, #{missing} missing, modal #{ring["modal_open"]}"
+  end
+
+  defp job_step_detail("search_jobs", config, result) do
+    ring = ring_named(result, "search")
+
+    "searched \"#{config["query"]}\" in #{config["location"]}: " <>
+      "#{ring["results_count"] || "unknown"} results, #{ring["cards_visible"] || 0} cards visible"
+  end
+
+  defp job_step_detail("collect_jobs", _config, result) do
+    titles =
+      (result["jobs"] || [])
+      |> Enum.take(5)
+      |> Enum.map_join(", ", & &1["title"])
+
+    "collected #{result["count"] || 0} jobs ranked by profile match: #{titles}"
+  end
+
+  defp job_step_detail("apply_jobs", config, result) do
+    applications = result["applications"] || []
+
+    sent =
+      applications
+      |> Enum.filter(&(&1["status"] == "sent" and &1["verified"] == true))
+      |> Enum.map_join(", ", &"#{&1["title"]} at #{&1["company"]}")
+
+    blocked =
+      Enum.count(applications, &(&1["status"] == "blocked_question"))
+
+    "applied to #{result["sent_count"] || 0}/#{config["max_applications"]} verified " <>
+      "Easy Apply jobs: #{sent}; #{blocked} stopped on an unproven question"
+  end
+
+  defp ring_named(result, name) do
+    Enum.find(result["rings"] || [], %{}, &(&1["ring"] == name))
   end
 
   defp step_report(action, {:ok, detail}, started) do

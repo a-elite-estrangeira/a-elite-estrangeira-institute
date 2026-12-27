@@ -99,6 +99,11 @@ TOOL_SCHEMAS = {
         {"text": _STR, "value": _STR}, ["text", "value"]),
     "cdp_resume_swap": _cdp_schema(
         {"files": {"type": "array"}}, ["files"]),
+    "cdp_job_search": _cdp_schema(
+        {"query": _STR, "location": _STR,
+         "filters": {"type": "object"}, "limit": _INT,
+         "terms": {"type": "array"}, "phase": _STR,
+         "apply": _BOOL, "max_applications": _INT}, ["query"]),
     "cdp_heal_image": _cdp_schema(
         {"path": _STR, "top_n": _INT}, ["path"]),
     "cdp_surface_run": _cdp_schema({"steps": {"type": "array"}}, ["steps"]),
@@ -163,6 +168,23 @@ def validate_arguments(name: str, arguments: dict) -> str | None:
                 or not all(isinstance(item, str) and item.strip()
                            for item in files):
             return "argument files must be a list of 1-8 file paths"
+    if name == "cdp_job_search":
+        if "limit" in arguments and not 1 <= arguments["limit"] <= 50:
+            return "argument limit must be in range 1-50"
+        if "max_applications" in arguments \
+                and not 1 <= arguments["max_applications"] <= 10:
+            return "argument max_applications must be in range 1-10"
+        if "phase" in arguments and arguments["phase"] not in (
+                "all", "configure_filters", "search", "collect", "apply"):
+            return "argument phase not allowed"
+        if "filters" in arguments \
+                and not isinstance(arguments["filters"], dict):
+            return "argument filters must be object"
+        if "terms" in arguments and (
+                not isinstance(arguments["terms"], list)
+                or not all(isinstance(item, str)
+                           for item in arguments["terms"])):
+            return "argument terms must be a list of strings"
     if name == "cdp_heal_image" and "top_n" in arguments:
         if not 1 <= arguments["top_n"] <= 20:
             return "argument top_n must be in range 1-20"
@@ -279,6 +301,9 @@ def handle(message: dict) -> dict | None:
                 arg = base64.b64encode(json.dumps(
                     {"files": arguments.get("files", [])}).encode("utf-8")
                 ).decode("ascii")
+            elif sub == "job_search":
+                arg = base64.b64encode(json.dumps(
+                    arguments).encode("utf-8")).decode("ascii")
             elif sub == "desktop_set":
                 extra = arguments.get("value", "")
             elif sub in ("find", "act", "path", "heal"):

@@ -5,6 +5,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
 
   alias AEliteEstrangeira.BrowserProfileImport
   alias AEliteEstrangeira.CareerFileExplorer
+  alias AEliteEstrangeira.CareerJobSearch
   alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.CareerSession
   alias AEliteEstrangeira.OperatorTool
@@ -15,11 +16,14 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
     "remove_import",
     "generate_resumes",
     "swap_resumes",
+    "search_jobs",
+    "apply_jobs",
     "list_files",
     "select_file",
     "clear_selection"
   ]
   @swap_timeout_ms 420_000
+  @job_search_timeout_ms 600_000
 
   def index(conn, params) do
     json(conn, overview(params["objective"]))
@@ -130,10 +134,96 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
     end
   end
 
+  def run_action(conn, %{"action" => "search_jobs"} = params) do
+    json(conn, job_search(params, "search_jobs"))
+  end
+
+  def run_action(conn, %{"action" => "apply_jobs"} = params) do
+    json(conn, job_search(Map.put(params, "phase", "apply"), "apply_jobs"))
+  end
+
   def run_action(conn, _params) do
     conn
     |> put_status(422)
     |> json(%{error: "unknown action", actions: @actions})
+  end
+
+  defp job_search(params, action) do
+    started = System.monotonic_time(:millisecond)
+
+    case CareerJobSearch.config(params) do
+      {:ok, config} ->
+        case OperatorTool.run("job_search", config, @job_search_timeout_ms,
+               timeout_error: "job search timed out"
+             ) do
+          {:ok, result} when is_map(result) ->
+            ok = result["ok"] == true
+
+            %{
+              action: action,
+              ok: ok,
+              state: if(ok, do: "searched", else: "error"),
+              query: config["query"],
+              location: config["location"],
+              filters: config["filters"],
+              limit: config["limit"],
+              apply: config["apply"],
+              max_applications: config["max_applications"],
+              phase: config["phase"],
+              jobs: result["jobs"] || [],
+              count: result["count"] || length(result["jobs"] || []),
+              applications: result["applications"] || [],
+              sent_count: result["sent_count"] || 0,
+              rings: result["rings"] || [],
+              recoveries: result["recoveries"] || [],
+              elapsed_ms:
+                result["elapsed_ms"] ||
+                  System.monotonic_time(:millisecond) - started,
+              operator: result,
+              overview: overview(nil)
+            }
+            |> put_operator_error(result, ok)
+
+          {:ok, _result} ->
+            job_search_error(action, config, "operator returned invalid output", started)
+
+          {:error, message} ->
+            job_search_error(action, config, message, started)
+        end
+
+      {:error, message} ->
+        %{
+          action: action,
+          ok: false,
+          state: "error",
+          error: message,
+          jobs: [],
+          count: 0,
+          applications: [],
+          sent_count: 0,
+          rings: [],
+          elapsed_ms: System.monotonic_time(:millisecond) - started
+        }
+    end
+  end
+
+  defp job_search_error(action, config, message, started) do
+    %{
+      action: action,
+      ok: false,
+      state: "error",
+      error: message,
+      query: config["query"],
+      location: config["location"],
+      filters: config["filters"],
+      jobs: [],
+      count: 0,
+      applications: [],
+      sent_count: 0,
+      rings: [],
+      elapsed_ms: System.monotonic_time(:millisecond) - started,
+      overview: overview(nil)
+    }
   end
 
   defp swap(generated) do
