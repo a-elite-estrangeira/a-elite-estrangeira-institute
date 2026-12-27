@@ -767,12 +767,12 @@ def _run_desktop_ps(mode, arg=""):
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
              "-Command", "& {\n" + DESKTOP_PS + "\n} " + mode + " "
              + json.dumps(arg)],
-            capture_output=True, text=True, timeout=60)
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "error": _cap_str(exc, 500)}
-    out = result.stdout.strip()
+    out = (result.stdout or "").strip()
     if not out:
-        return {"ok": False, "error": _cap_str(result.stderr, 500)}
+        return {"ok": False, "error": _cap_str(result.stderr or "", 500)}
     try:
         return json.loads(out.splitlines()[-1])
     except ValueError:
@@ -1472,7 +1472,7 @@ def surface_run(steps, runner=None):
             proc = subprocess.run(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                  "-Command", "& {\n" + SURFACE_PS + "\n} " + encoded],
-                capture_output=True, text=True, timeout=140)
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=140)
         except (OSError, subprocess.TimeoutExpired) as exc:
             phases.record("Collection", False, str(exc))
             phases.skip_remaining("Collection", "collection failed")
@@ -1679,7 +1679,7 @@ def heal_image(template_path, top_n=5, screen_path=None):
             "$b.Width.ToString()+'x'+$b.Height.ToString()")
         result = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-Command", ps], capture_output=True, text=True, timeout=60)
+             "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
         if result.returncode != 0 or not os.path.exists(shot):
             phases.record("Collection", False,
                           _cap_str(result.stderr, 500) or "no screenshot")
