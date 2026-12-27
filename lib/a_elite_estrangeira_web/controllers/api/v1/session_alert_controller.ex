@@ -45,7 +45,18 @@ defmodule AEliteEstrangeiraWeb.Api.V1.SessionAlertController do
       detected_at: params["detected_at"]
     }
 
-    dispatch_alert = Map.put(alert, :type, alert.category)
+    collection_complete =
+      is_binary(alert.token_hash) and alert.token_hash != "" and
+        is_binary(alert.category) and alert.category != ""
+
+    dispatch_alert =
+      alert
+      |> Map.put(:type, alert.category)
+      |> Map.put(:collection_complete, collection_complete)
+      |> Map.put(
+        :analysis_verified,
+        AEliteEstrangeira.Detection.DetectionLifecycle.known_type?(alert.category)
+      )
 
     Task.start(fn ->
       AEliteEstrangeira.Detection.SiemDispatcher.dispatch(dispatch_alert)

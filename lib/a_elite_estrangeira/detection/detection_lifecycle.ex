@@ -38,6 +38,8 @@ defmodule AEliteEstrangeira.Detection.DetectionLifecycle do
     Map.get(@severities, normalize_type(type), @default)
   end
 
+  def known_type?(type), do: Map.has_key?(@severities, normalize_type(type))
+
   def sla_for(severity), do: Map.get(@sla_by_severity, to_string(severity), "24 h")
 
   def normalize_type(type) do
@@ -46,7 +48,12 @@ defmodule AEliteEstrangeira.Detection.DetectionLifecycle do
     |> String.downcase()
     |> String.replace(~r/[^a-z0-9]+/, "_")
     |> String.trim("_")
+    |> alias_type()
   end
+
+  defp alias_type("cookie"), do: "cookies"
+  defp alias_type("password"), do: "passwords"
+  defp alias_type(type), do: type
 
   def next_state(state) do
     case Enum.find_index(@states, &(&1 == state)) do
