@@ -114,7 +114,32 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
       |> html_response(200)
 
     assert html =~ ~s(data-direction-to-discover="who needs a reply?")
+    assert html =~ "<span class=\"strong font-semibold\">To discover:</span> who needs a reply?"
     assert html =~ ~s(data-direction-check="ready to collect")
     refute html =~ "default direction"
+  end
+
+  test "direction bar is visible above the placeholder and honest about what is live" do
+    html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
+
+    assert html =~ ~s(id="career-direction")
+    assert html =~ ~s(data-direction-bar="career-control")
+    assert html =~ ~s(aria-labelledby="career-direction-heading")
+    assert html =~ "Career Control direction"
+    assert html =~
+             "Placeholder surface below. Direction only: no collection or sending is live on this page."
+
+    assert html =~
+             "<span class=\"strong font-semibold\">Known:</span> Career surface opens inside Career Control"
+    assert html =~
+             "<span class=\"strong font-semibold\">To discover:</span> Which roles, people or signals need action today?"
+
+    assert html =~
+             "<span class=\"strong font-semibold\">Readiness check:</span> ready to collect, default direction"
+
+    {bar_at, _} = :binary.match(html, ~s(id="career-direction"))
+    {placeholder_at, _} = :binary.match(html, ~s(id="linkedin-internal"))
+    assert bar_at < placeholder_at
+    assert html =~ ~s(phx-hook="BrowserOpener")
   end
 end

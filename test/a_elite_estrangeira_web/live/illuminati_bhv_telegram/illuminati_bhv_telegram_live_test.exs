@@ -100,7 +100,32 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
       |> html_response(200)
 
     assert html =~ ~s(data-direction-to-discover="who needs a reply?")
+    assert html =~ "<span class=\"strong font-semibold\">To discover:</span> who needs a reply?"
     assert html =~ ~s(data-direction-check="ready to collect")
     refute html =~ "default direction"
+  end
+
+  test "direction bar is visible above the placeholder and honest about what is live" do
+    html = build_conn() |> get(~p"/illuminati-bhv-telegram") |> html_response(200)
+
+    assert html =~ ~s(id="bhv-direction")
+    assert html =~ ~s(data-direction-bar="bhv-telegram")
+    assert html =~ ~s(aria-labelledby="bhv-direction-heading")
+    assert html =~ "BhV Telegram direction"
+    assert html =~
+             "Placeholder surface below. Direction only: no collection or sending is live on this page."
+
+    assert html =~
+             "<span class=\"strong font-semibold\">Known:</span> Telegram surface opens inside BhV"
+    assert html =~
+             "<span class=\"strong font-semibold\">To discover:</span> Which conversations need a reply or follow-up today?"
+
+    assert html =~
+             "<span class=\"strong font-semibold\">Readiness check:</span> ready to collect, default direction"
+
+    {bar_at, _} = :binary.match(html, ~s(id="bhv-direction"))
+    {placeholder_at, _} = :binary.match(html, ~s(id="telegram-internal"))
+    assert bar_at < placeholder_at
+    assert html =~ ~s(phx-hook="BrowserOpener")
   end
 end

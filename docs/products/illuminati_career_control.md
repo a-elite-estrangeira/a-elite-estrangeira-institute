@@ -8,4 +8,4 @@ Scope: placeholder page at /illuminati-career-control; no product function yet.
 Authority: the owner approves the map before any change is applied.
 Naming: see [NAMING.md](../../NAMING.md).
 Status: placeholder page; not live.
-Cycle: the placeholder declares what is known and what is to be discovered before the surface is collected; no product function is claimed.
+Cycle: a visible direction bar above the placeholder declares what is known and what is to be discovered before the surface is collected; no product function is claimed.
