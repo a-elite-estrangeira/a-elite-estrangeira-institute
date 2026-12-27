@@ -34,10 +34,11 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
     assert js =~ ~s|window.addEventListener("beforeunload", guardUnload)|
   end
 
-  test "mission control, career control and bhv telegram navigate as top-level full pages" do
+  test "dwb monitoring, mission control, career control and bhv telegram navigate as top-level full pages" do
     alias AEliteEstrangeiraWeb.SpaRouter
 
     assert SpaRouter.policy().topLevelFullPages == [
+             "/illuminati-dwb-monitoring",
              "/illuminati-mission-control",
              "/illuminati-career-control",
              "/illuminati-bhv-telegram"
@@ -46,7 +47,7 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
     js = SpaRouter.js()
 
     assert js =~
-             ~s|"topLevelFullPages":["/illuminati-mission-control","/illuminati-career-control","/illuminati-bhv-telegram"]|
+             ~s|"topLevelFullPages":["/illuminati-dwb-monitoring","/illuminati-mission-control","/illuminati-career-control","/illuminati-bhv-telegram"]|
 
     assert js =~
              "if (POLICY.topLevelFullPages.indexOf(route.fullPage) !== -1) { location.assign(route.fullPage); return; }"
