@@ -21,6 +21,49 @@ Every website the institute opens is a machine to be operated, not a page to be 
 - Saved events live in their own tab: run, edit or delete. Starting a mode shows only the zeroed setup.
 - One build at a time: hold while a build runs, monitor to completion, then test on the reopened application.
 
+## Five-Phase Operating Cycle
+
+Every surface and module in the institute works the same five
+phases, with a check between each phase and the next. No phase
+trusts the previous one without verifying it.
+
+1. Planning and Direction: list what is known and what still needs
+   to be discovered, and decide how to collect it. A mission setup
+   declares objective, known, to discover, marker and max cycles;
+   a scan declares what it examines, what it seeks and its limits.
+2. Collection: gather from open and closed surfaces alike. The
+   operator senses pages and native windows through the element
+   catalog; a scan collects only the selected folder; a monitor
+   collects answers and directives. Collection reports its gaps:
+   what was skipped, unreachable or over a limit is counted, never
+   silently dropped.
+3. Processing: put the collection into usable form before anyone
+   analyzes it. The shadow tree mirrors the native element tree
+   with an index and a query cache that invalidates when the
+   surface changes; spy output is processed into actionable counts;
+   collected files and execution records are normalized and
+   deduplicated. A stale element is revalidated or the window is
+   reopened; collection that died mid-step is recovered, not
+   analyzed as if it were whole.
+4. Analysis and Production: see how the processed material fits
+   together against the original direction: what is happening, why,
+   what may come next and how it affects the operator's interests.
+   Cross-checking refuses to count the same source twice; an
+   ambiguous match is declared with its ranking instead of guessed;
+   uncertainty is stated on the estimative scale, not hidden.
+5. Dissemination: deliver the finished analysis back to whoever
+   tasked the cycle, without revealing collection sources. A closed
+   mission posts its summary and asks for the next question; a
+   report or dispatch is produced only from a complete collection
+   with verified analysis. A new question starts the cycle again
+   at Planning and Direction.
+
+Checks and balances: direction is checked against the allowlist
+before collection, collection completeness is checked before
+processing, processed totals are checked against the analysis, and
+dissemination is refused when collection is incomplete or analysis
+is unverified.
+
 ## Element Catalog
 
 The operator reads every surface through one catalog: 105 element
@@ -53,14 +96,17 @@ verifies; a click without a verified effect is not done.
 - path: the ancestor chain of an element, root to target.
 - heal: when the exact name fails, ranked candidates by role, name
   tokens and PT/EN synonyms. Ask in one language, find in the other.
-- heal_image: find a template image on screen by luminance match,
-  pure standard library, with score, rectangle and center.
+- heal_image: ranked template matches on screen by luminance,
+  pure standard library, top matches with score, rectangle and
+  center; a tie is declared ambiguous instead of guessed.
 - record / replay: record clicks and keys as event steps; replay
   them with verification after each step.
 - watch: live surface diffs while a task runs, no polling by hand.
 - desktop / desktop_find / desktop_act: native windows through the
-  UIA tree. List windows, find an element by name, invoke it through
-  its pattern and verify.
+  UIA tree, mirrored in a shadow tree with type index and query
+  cache. Find by name or by a nine-axis selector
+  (`//listitem[name='a.txt']/following-sibling::listitem`), invoke
+  through its pattern, verify, and retry once on a stale element.
 - catalog: the full element catalog, no page required.
 
 The same commands are exposed as tools to the operator model, so a
@@ -70,8 +116,9 @@ mission can sense, act and verify without disposable scripts.
 
 - Mission Mode is global: it reports the surface it stands on, the
   element map and whether the operator is loaded, on any surface.
-- Event setup starts zeroed: objective, marker, max cycles. Nothing
-  inherited, nothing prefilled.
+- Event setup starts zeroed: objective, known, to discover,
+  marker, max cycles. Nothing inherited, nothing prefilled.
+  Undeclared known or to discover is shown as not declared.
 - Arming sends step 1. Each answer carrying the marker advances the
   event and sends the next step; a draft in the answer becomes the
   next step's draft. The event runs by itself until it closes.
@@ -86,6 +133,9 @@ mission can sense, act and verify without disposable scripts.
 - Live persistence: an armed event survives reload, navigation and
   application restart, resuming at the same step. Only an explicit
   stop, a chat reset or a block ends it.
+- Dissemination closes the cycle: a closed, blocked or exhausted
+  event posts its summary back to the operator and asks for the
+  next question; the setup returns and a new direction begins.
 
 ## Windows Operation
 

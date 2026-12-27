@@ -8,3 +8,4 @@ Scope: live product surface; QR sign-in only through https://web.telegram.org/ ,
 Authority: the owner approves the map before any change is applied.
 Naming: see [NAMING.md](../../NAMING.md).
 Status: live.
+Cycle: the surface declares what is known and what is to be discovered before collection inside BhV.
