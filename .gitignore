@@ -58,3 +58,7 @@ __pycache__/
 *.pyc
 /priv/native/*.dll
 /priv/native/*.so
+
+*.iso
+/tools/iso/build/
+/tools/iso/output/

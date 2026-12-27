@@ -121,3 +121,34 @@ makes a Windows machine deterministic for automation:
   startup entries. Every value is per-user and reversible.
 
 Run it, then operate: sense, act, verify on the same map every time.
+
+## Surface Events
+
+A saved event can carry surface steps instead of only a prompt.
+The Downloads cycle is the first: open the folder, create a text
+document, rename it three times, close the own window.
+
+- Steps are data, executed by the operator tool
+  (`surface_run`), never by the panel. Allowed actions only:
+  open a known folder, create a text document, rename, close the
+  window the event opened. Names are plain `.txt` basenames;
+  anything else is rejected before anything runs.
+- Sense, act, verify per step: the window is found in the UIA
+  tree, the item is selected in the tree and renamed with F2
+  typing only the base name (extensions stay untouched), and each
+  create and rename is confirmed on disk before the next step.
+- The run reports back in the panel: total time, each step with
+  its time and verification, and the final file. A failed step
+  stops the event and says exactly where.
+- Saved events live in the Events tab with Run, Edit and Delete.
+  The Downloads cycle is seeded once; deleting it keeps it deleted.
+
+## Installation Image
+
+`tools/iso/` holds the prepared place for a future customized
+installation image: an unattended answer file (pt-BR, no
+interactive OOBE, local operator account, no stored password)
+that calls the provisioning script at first logon, plus the
+build and virtual-machine test recipe. No image, binary or secret
+ever enters the repository; the provisioning script remains the
+intelligence and the image only the vehicle.

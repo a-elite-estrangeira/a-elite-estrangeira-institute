@@ -95,6 +95,7 @@ TOOL_SCHEMAS = {
     "cdp_desktop_find": _cdp_schema({"text": _STR}, ["text"]),
     "cdp_desktop_act": _cdp_schema({"text": _STR}, ["text"]),
     "cdp_heal_image": _cdp_schema({"path": _STR}, ["path"]),
+    "cdp_surface_run": _cdp_schema({"steps": {"type": "array"}}, ["steps"]),
 }
 TOOLS = list(TOOL_SCHEMAS)
 CDP_ARG = {"eval": "expression", "screenshot": "path",
@@ -244,7 +245,11 @@ def handle(message: dict) -> dict | None:
             sub = name[4:]
             arg = arguments.get(CDP_ARG.get(sub, "selector"), "")
             extra = ""
-            if sub == "replay":
+            if sub == "surface_run":
+                arg = base64.b64encode(json.dumps(
+                    arguments.get("steps", [])).encode("utf-8")
+                ).decode("ascii")
+            elif sub == "replay":
                 sub = "replay64"
                 arg = base64.b64encode(json.dumps(
                     arguments.get("steps", [])).encode("utf-8")

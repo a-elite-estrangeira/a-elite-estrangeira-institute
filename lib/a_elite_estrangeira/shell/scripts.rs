@@ -2180,7 +2180,6 @@ pub(crate) const ELITE_PAGE_JS: &str = concat!(
     include_str!("scripts/spa_router.js"),
     include_str!("scripts/system_utilities_spa.js"),
     include_str!("scripts/site_menus.js"),
-    include_str!("scripts/sidebar_music.js"),
     include_str!("scripts/page_ready.js"),
     include_str!("scripts/site_theme.js"),
     include_str!("scripts/site_context_menu.js"),

@@ -34,6 +34,7 @@ defmodule AEliteEstrangeiraWeb.Router do
   scope "/api", AEliteEstrangeiraWeb do
     pipe_through :api
     post "/ask-ai", Api.AskAiController, :create
+    post "/surface-events/run", Api.SurfaceEventController, :run
     get "/v1/session/state", Api.V1.SessionStateController, :show
     post "/v1/session-alerts", Api.V1.SessionAlertController, :create
   end

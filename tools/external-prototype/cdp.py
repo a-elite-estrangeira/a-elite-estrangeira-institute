@@ -44,6 +44,7 @@ commands:
   desktop                      native windows via UIA tree (Windows)
   desktop_find <text>          native element by name via UIA
   desktop_act <text>           invoke native element by name, verify
+  surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png>    find template image on screen (pure python)
   cursor_on | cursor_off       virtual cursor overlay
   avatar_test | avatar_test2   legacy avatar/menu probes
@@ -64,6 +65,7 @@ COMMANDS = {
     "act": (2, 2), "watch": (0, 1), "path": (2, 2), "heal": (2, 2),
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
+    "surface_run": (1, 1),
     "heal_image": (1, 1),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
 }
@@ -166,6 +168,15 @@ def _validate_args(command: str, args: list) -> dict:
         if not math.isfinite(seconds) or not 1 <= seconds <= 600:
             raise ValueError(f"record seconds out of range 1-600: {args[0]!r}")
         parsed["seconds"] = seconds
+    elif command == "surface_run":
+        _check_text_arg("surface_run argument", args[0],
+                        MAX_EXPRESSION_CHARS * 2)
+        try:
+            parsed["steps"] = json.loads(base64.b64decode(
+                args[0], validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(f"surface_run argument is not base64 JSON: {exc}")
+        _validate_surface_steps(parsed["steps"])
     elif command == "replay64":
         _check_text_arg("replay64 argument", args[0], MAX_EXPRESSION_CHARS * 2)
         try:
@@ -601,6 +612,229 @@ def desktop(mode, text=""):
         return {"ok": False, "error": _cap_str(out, 500)}
 
 
+SURFACE_PS = r"""
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+$ErrorActionPreference = 'Stop'
+$stepsJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0]))
+$steps = ConvertFrom-Json $stepsJson
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$script:Win = $null
+$script:Hwnd = 0
+$script:FolderPath = $null
+$results = @()
+$total = [Diagnostics.Stopwatch]::StartNew()
+
+function FolderPathOf($name) {
+  switch ($name) {
+    'Downloads' { return (Join-Path $env:USERPROFILE 'Downloads') }
+    'Documents' { return [Environment]::GetFolderPath('MyDocuments') }
+    'Desktop'   { return [Environment]::GetFolderPath('Desktop') }
+    default { throw "folder not allowed: $name" }
+  }
+}
+function ExplorerWindows {
+  $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+    [System.Windows.Automation.Condition]::TrueCondition)
+  $found = @()
+  foreach ($w in $wins) {
+    if ($w.Current.ClassName -eq 'CabinetWClass') { $found += $w }
+  }
+  return $found
+}
+function FindItem($name) {
+  if (-not $script:Win) { return $null }
+  $base = [IO.Path]::GetFileNameWithoutExtension($name)
+  $all = $script:Win.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+    [System.Windows.Automation.Condition]::TrueCondition)
+  foreach ($el in $all) {
+    if ($el.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and
+        ($el.Current.Name -eq $name -or $el.Current.Name -eq $base)) { return $el }
+  }
+  return $null
+}
+function WaitUntil($block, $timeoutMs) {
+  $deadline = [DateTime]::UtcNow.AddMilliseconds($timeoutMs)
+  while ([DateTime]::UtcNow -lt $deadline) {
+    $value = & $block
+    if ($value) { return $value }
+    Start-Sleep -Milliseconds 200
+  }
+  return $null
+}
+function EscapeSendKeys($text) {
+  return ($text -replace '([+^%~(){}[\]])', '{$1}')
+}
+
+foreach ($step in $steps) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $detail = ''
+  $ok = $false
+  try {
+    switch ($step.action) {
+      'open_folder' {
+        $script:FolderPath = FolderPathOf $step.folder
+        $before = @{}
+        foreach ($w in (ExplorerWindows)) { $before[[int]$w.Current.NativeWindowHandle] = $true }
+        Start-Process explorer.exe -ArgumentList $script:FolderPath
+        $win = WaitUntil {
+          foreach ($w in (ExplorerWindows)) {
+            if (-not $before.ContainsKey([int]$w.Current.NativeWindowHandle)) { return $w }
+          }
+          return $null
+        } 10000
+        if (-not $win) { throw 'explorer window did not appear' }
+        $script:Win = $win
+        $script:Hwnd = [int]$win.Current.NativeWindowHandle
+        $win.SetFocus()
+        Start-Sleep -Milliseconds 600
+        $detail = "opened $($step.folder) window hwnd=$($script:Hwnd)"
+        $ok = $true
+      }
+      'create_text_document' {
+        if (-not $script:FolderPath) { throw 'no folder open' }
+        $name = $step.name
+        $base = [IO.Path]::GetFileNameWithoutExtension($name)
+        $candidate = $name
+        $n = 2
+        while (Test-Path (Join-Path $script:FolderPath $candidate)) {
+          $candidate = "$base ($n).txt"
+          $n++
+        }
+        New-Item -ItemType File -Path (Join-Path $script:FolderPath $candidate) | Out-Null
+        $onDisk = WaitUntil { Test-Path (Join-Path $script:FolderPath $candidate) } 5000
+        if (-not $onDisk) { throw "created file not on disk: $candidate" }
+        $item = WaitUntil { FindItem $candidate } 5000
+        if (-not $item) {
+          $script:Win.SetFocus()
+          [System.Windows.Forms.SendKeys]::SendWait('{F5}')
+          $item = WaitUntil { FindItem $candidate } 5000
+        }
+        $detail = "created $candidate verified on disk" + $(if ($item) { ' and in window' } else { ' (window refresh lag)' })
+        $script:CurrentName = $candidate
+        $ok = $true
+      }
+      'rename' {
+        if (-not $script:FolderPath) { throw 'no folder open' }
+        $from = $step.from
+        if ($script:CurrentName -and $from -eq 'current') { $from = $script:CurrentName }
+        $to = $step.to
+        if (-not (Test-Path (Join-Path $script:FolderPath $from))) { throw "source not on disk: $from" }
+        if (Test-Path (Join-Path $script:FolderPath $to)) { throw "target already exists: $to" }
+        $script:Win.SetFocus()
+        Start-Sleep -Milliseconds 300
+        $item = WaitUntil { FindItem $from } 8000
+        if (-not $item) { throw "item not in window: $from" }
+        $pattern = $null
+        if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+          $pattern.Select()
+        } else { $item.SetFocus() }
+        Start-Sleep -Milliseconds 300
+        [System.Windows.Forms.SendKeys]::SendWait('{F2}')
+        Start-Sleep -Milliseconds 500
+        $toBase = [IO.Path]::GetFileNameWithoutExtension($to)
+        [System.Windows.Forms.SendKeys]::SendWait((EscapeSendKeys $toBase))
+        Start-Sleep -Milliseconds 200
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        $renamed = WaitUntil {
+          (Test-Path (Join-Path $script:FolderPath $to)) -and
+          -not (Test-Path (Join-Path $script:FolderPath $from))
+        } 8000
+        if (-not $renamed) { throw "rename not verified on disk: $from -> $to" }
+        $itemAfter = WaitUntil { FindItem $to } 5000
+        $detail = "renamed $from -> $to verified on disk" + $(if ($itemAfter) { ' and in window' } else { ' (window refresh lag)' })
+        $script:CurrentName = $to
+        $ok = $true
+      }
+      'close_window' {
+        if ($script:Win) {
+          $pattern = $null
+          if ($script:Win.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$pattern)) {
+            $pattern.Close()
+          }
+          $hwnd = $script:Hwnd
+          $gone = WaitUntil {
+            foreach ($w in (ExplorerWindows)) {
+              if ([int]$w.Current.NativeWindowHandle -eq $hwnd) { return $null }
+            }
+            return $true
+          } 8000
+          $detail = "closed own window hwnd=$hwnd" + $(if ($gone) { '' } else { ' (still listed)' })
+          $script:Win = $null
+          $ok = $true
+        } else {
+          $detail = 'no window to close'
+          $ok = $true
+        }
+      }
+      default { throw "action not allowed: $($step.action)" }
+    }
+  } catch {
+    $detail = $_.Exception.Message
+    $ok = $false
+  }
+  $sw.Stop()
+  $results += @{ action = $step.action; ok = $ok; ms = [int]$sw.ElapsedMilliseconds; detail = $detail }
+  if (-not $ok) { break }
+}
+$total.Stop()
+$allOk = @($results | Where-Object { -not $_.ok }).Count -eq 0 -and $results.Count -eq $steps.Count
+@{ ok = $allOk; total_ms = [int]$total.ElapsedMilliseconds; steps = $results;
+   final = $script:CurrentName; folder = $script:FolderPath } |
+  ConvertTo-Json -Depth 5 -Compress
+"""
+
+SURFACE_ACTIONS = {"open_folder", "create_text_document", "rename",
+                   "close_window"}
+SURFACE_FOLDERS = {"Downloads", "Documents", "Desktop"}
+SURFACE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]*\.txt$")
+
+
+def _validate_surface_steps(steps):
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 50:
+        raise ValueError("surface steps must be a list of 1-50")
+    for step in steps:
+        if not isinstance(step, dict):
+            raise ValueError("surface step must be an object")
+        action = step.get("action")
+        if action not in SURFACE_ACTIONS:
+            raise ValueError(f"surface action not allowed: {action!r}")
+        if action == "open_folder" and step.get("folder") not in SURFACE_FOLDERS:
+            raise ValueError(f"surface folder not allowed: {step.get('folder')!r}")
+        if action == "create_text_document" and not SURFACE_NAME.match(
+                str(step.get("name", ""))):
+            raise ValueError(f"surface name not allowed: {step.get('name')!r}")
+        if action == "rename":
+            if step.get("from") != "current" and not SURFACE_NAME.match(
+                    str(step.get("from", ""))):
+                raise ValueError(f"surface name not allowed: {step.get('from')!r}")
+            if not SURFACE_NAME.match(str(step.get("to", ""))):
+                raise ValueError(f"surface name not allowed: {step.get('to')!r}")
+    return steps
+
+
+def surface_run(steps):
+    import subprocess
+    _validate_surface_steps(steps)
+    encoded = base64.b64encode(
+        json.dumps(steps).encode("utf-8")).decode("ascii")
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-Command", "& {\n" + SURFACE_PS + "\n} " + encoded],
+            capture_output=True, text=True, timeout=110)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": _cap_str(exc, 500)}
+    out = result.stdout.strip()
+    if not out:
+        return {"ok": False, "error": _cap_str(result.stderr, 800)}
+    try:
+        return json.loads(out.splitlines()[-1])
+    except ValueError:
+        return {"ok": False, "error": _cap_str(out, 800)}
+
+
 def _read_png(path):
     import struct as _struct
     import zlib as _zlib
@@ -858,7 +1092,7 @@ def main(argv: list | None = None) -> int:
             emit(targets(port, timeout))
             return 0
         if command in ("catalog", "desktop", "desktop_find",
-                       "desktop_act", "heal_image"):
+                       "desktop_act", "heal_image", "surface_run"):
             return _dispatch(None, command, parsed, timeout)
         cdp = Cdp(port, timeout, url_match)
         return _dispatch(cdp, command, parsed, timeout)
@@ -1133,6 +1367,8 @@ def _dispatch(cdp, command, parsed, timeout):
         emit(desktop("find", parsed["text"]))
     elif command == "desktop_act":
         emit(desktop("act", parsed["text"]))
+    elif command == "surface_run":
+        emit(surface_run(parsed["steps"]))
     elif command == "heal_image":
         emit(heal_image(parsed["path"]))
     elif command == "console":
