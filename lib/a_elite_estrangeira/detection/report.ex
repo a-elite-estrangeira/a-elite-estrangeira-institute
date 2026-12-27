@@ -2,9 +2,15 @@ defmodule AEliteEstrangeira.Detection.Report do
   @moduledoc false
 
   @max_rows 200
+  @wrap_width 95
+  @page_top 800
+  @page_bottom 64
+  @line_height 16
+  @lines_per_page div(@page_top - @page_bottom, @line_height) + 1
 
   def html(detection, analytics \\ nil, opts \\ []) when is_list(detection) do
     assessment = assessment(detection, opts)
+
     rows =
       detection
       |> Enum.take(@max_rows)
@@ -49,12 +55,13 @@ defmodule AEliteEstrangeira.Detection.Report do
         "Generated #{DateTime.utc_now() |> DateTime.to_iso8601()}",
         "Source details are withheld by design.",
         if(analytics,
-          do: "Types: #{analytics.types}  Critical: #{analytics.critical_types}  Host score: #{analytics.host_score} (#{analytics.host_tag})",
+          do:
+            "Types: #{analytics.types}  Critical: #{analytics.critical_types}  Host score: #{analytics.host_score} (#{analytics.host_tag})",
           else: ""
         ),
         ""
       ] ++
-        Enum.flat_map(assessment.lines, &wrap/1) ++
+        assessment.lines ++
         [
           "",
           "Type | Severity | Files | Lines | SLA | Action | State | Owner"
@@ -63,7 +70,9 @@ defmodule AEliteEstrangeira.Detection.Report do
           "#{row.type} | #{row.severity} | #{row.files} | #{row.lines} | #{row.sla} | #{row.action} | #{row.state} | #{row.owner}"
         end)
 
-    build_pdf(lines)
+    lines
+    |> Enum.flat_map(&wrap/1)
+    |> build_pdf()
   end
 
   defp assessment(detection, opts) do
@@ -82,9 +91,11 @@ defmodule AEliteEstrangeira.Detection.Report do
 
   defp wrap(line) do
     line
+    |> to_string()
     |> String.split(" ")
+    |> Enum.flat_map(&hard_split/1)
     |> Enum.reduce([""], fn word, [current | rest] ->
-      if String.length(current) + String.length(word) + 1 > 95 and current != "" do
+      if String.length(current) + String.length(word) + 1 > @wrap_width and current != "" do
         [word, current | rest]
       else
         [String.trim(current <> " " <> word) | rest]
@@ -93,25 +104,48 @@ defmodule AEliteEstrangeira.Detection.Report do
     |> Enum.reverse()
   end
 
+  defp hard_split(word) when byte_size(word) <= @wrap_width, do: [word]
+
+  defp hard_split(word) do
+    word
+    |> String.graphemes()
+    |> Enum.chunk_every(@wrap_width)
+    |> Enum.map(&Enum.join/1)
+  end
+
   defp build_pdf(lines) do
-    text =
-      lines
+    pages = Enum.chunk_every(lines, @lines_per_page)
+    pages = if pages == [], do: [[]], else: pages
+    page_count = length(pages)
+
+    kids =
+      pages
       |> Enum.with_index()
-      |> Enum.map_join("\n", fn {line, index} ->
-        y = 800 - index * 16
-        "BT /F1 #{if index == 0, do: 16, else: 10} Tf 40 #{y} Td (#{pdf_escape(line)}) Tj ET"
+      |> Enum.map_join(" ", fn {_page, index} -> "#{4 + index * 2} 0 R" end)
+
+    page_objects =
+      pages
+      |> Enum.with_index(1)
+      |> Enum.flat_map(fn {page_lines, page_number} ->
+        content_number = 3 + page_number * 2
+        text = page_text(page_lines, page_number, page_count)
+
+        [
+          "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents #{content_number} 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+          "<< /Length #{byte_size(text)} >>\nstream\n#{text}\nendstream"
+        ]
       end)
 
-    objects = [
-      "<< /Type /Catalog /Pages 2 0 R >>",
-      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-      "<< /Length #{byte_size(text)} >>\nstream\n#{text}\nendstream",
-      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
-    ]
+    objects =
+      [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [#{kids}] /Count #{page_count} >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+      ] ++ page_objects
 
     {body, offsets} =
-      Enum.reduce(Enum.with_index(objects, 1), {"%PDF-1.4\n", []}, fn {object, number}, {acc, offsets} ->
+      Enum.reduce(Enum.with_index(objects, 1), {"%PDF-1.4\n", []}, fn {object, number},
+                                                                      {acc, offsets} ->
         {acc <> "#{number} 0 obj\n#{object}\nendobj\n", offsets ++ [byte_size(acc)]}
       end)
 
@@ -126,6 +160,19 @@ defmodule AEliteEstrangeira.Detection.Report do
     body <>
       xref <>
       "trailer\n<< /Size #{length(objects) + 1} /Root 1 0 R >>\nstartxref\n#{xref_offset}\n%%EOF\n"
+  end
+
+  defp page_text(lines, page_number, page_count) do
+    body =
+      lines
+      |> Enum.with_index()
+      |> Enum.map_join("\n", fn {line, index} ->
+        y = @page_top - index * @line_height
+        size = if page_number == 1 and index == 0, do: 16, else: 10
+        "BT /F1 #{size} Tf 40 #{y} Td (#{pdf_escape(line)}) Tj ET"
+      end)
+
+    body <> "\nBT /F1 9 Tf 40 36 Td (Page #{page_number} of #{page_count}) Tj ET"
   end
 
   defp pdf_escape(text) do

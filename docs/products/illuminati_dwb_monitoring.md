@@ -4,7 +4,7 @@ Dark web monitoring: matrix catalog, detection and alert lifecycle, redacted by 
 
 Surface: `/illuminati-dwb-monitoring`. Browse drives and folders, scan log files, review Source 1 detection with type, severity, SLA, action, state, owner and acknowledgement, advance the lifecycle, acknowledge alerts, and export results as JSON.
 
-Reports: the scan can generate a basic HTML report and a basic PDF report from the detection table. Reports carry type, severity, counts, SLA, action, state and owner. Source details are withheld by design.
+Reports: the scan can generate a basic HTML report and a paginated PDF report (long assessments flow across pages) from the detection table. Reports carry type, severity, counts, SLA, action, state and owner. Source details are withheld by design.
 
 SIEM dispatcher simulation: from the scan, simulate dispatch to the simulated user list. Minimum severity, deduplication, closed-state and acknowledgement rules apply. The preview message never reveals the log source. The same simulation is available through the WhatsApp Leads surface and `POST /api/v1/whatsapp/preview`.
 
