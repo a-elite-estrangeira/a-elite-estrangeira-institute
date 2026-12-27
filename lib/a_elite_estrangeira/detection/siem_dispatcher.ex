@@ -119,6 +119,90 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
     end
   end
 
+  @severity_rank %{"low" => 1, "medium" => 2, "high" => 3, "critical" => 4}
+  @closed_states ["eradicated", "monitored_for_recurrence"]
+
+  def simulate(detection, users, opts \\ [])
+      when is_list(detection) and is_list(users) do
+    min_rank = Map.get(@severity_rank, Keyword.get(opts, :min_severity, "medium"), 2)
+
+    alerts =
+      detection
+      |> Enum.map(&normalize_alert/1)
+      |> Enum.filter(fn alert ->
+        Map.get(@severity_rank, alert.severity, 0) >= min_rank and
+          alert.state not in @closed_states and
+          not (alert.acknowledged_at != nil and alert.severity != "critical")
+      end)
+      |> Enum.uniq_by(fn alert -> {alert.type, alert.severity, alert.state} end)
+      |> Enum.sort_by(fn alert -> -Map.get(@severity_rank, alert.severity, 0) end)
+
+    recipients =
+      users
+      |> Enum.filter(fn user -> Map.get(user, :status, "active") == "active" end)
+      |> Enum.uniq_by(fn user -> Map.get(user, :id) end)
+
+    message = message(alerts)
+
+    deliveries =
+      if alerts == [] do
+        []
+      else
+        Enum.map(recipients, fn user ->
+          %{
+            user_id: Map.get(user, :id),
+            user_name: Map.get(user, :name),
+            channel: "whatsapp_simulation",
+            status: "simulated",
+            message: message
+          }
+        end)
+      end
+
+    %{
+      mode: "simulation",
+      alerts: alerts,
+      recipients: length(recipients),
+      deliveries: deliveries,
+      message: message
+    }
+  end
+
+  def message([]), do: "Illuminati DwB Monitoring: no alert above the dispatch threshold."
+
+  def message(alerts) when is_list(alerts) do
+    lines =
+      Enum.map(alerts, fn alert ->
+        "- #{alert.type}: #{alert.severity}, #{alert.files} files, #{alert.lines} lines, " <>
+          "SLA #{alert.sla}, action #{alert.action}, state #{alert.state}"
+      end)
+
+    Enum.join(
+      ["Illuminati DwB Monitoring alert (simulation)"] ++
+        lines ++ ["Source details are withheld by design."],
+      "\n"
+    )
+  end
+
+  defp normalize_alert(alert) when is_map(alert) do
+    type = alert |> Map.get(:type, "Other log") |> to_string()
+    %{severity: severity, sla: sla, action: action} =
+      AEliteEstrangeira.Detection.DetectionLifecycle.for_type(type)
+
+    %{
+      type: type,
+      severity: Map.get(alert, :severity) || severity,
+      files: count(Map.get(alert, :files)),
+      lines: count(Map.get(alert, :lines)),
+      sla: Map.get(alert, :sla) || sla,
+      action: Map.get(alert, :action) || action,
+      state:
+        AEliteEstrangeira.Detection.DetectionLifecycle.normalize_state(Map.get(alert, :state)),
+      acknowledged_at: timestamp_or_nil(Map.get(alert, :acknowledged_at))
+    }
+  end
+
+
   defp loopback_url?(url) do
     case URI.parse(url) do
       %URI{host: host} when is_binary(host) -> String.downcase(host) in @loopback_hosts

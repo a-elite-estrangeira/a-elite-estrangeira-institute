@@ -72,6 +72,21 @@
           Save {@download_filename}
         </a>
       <% end %>
+      <button type="button" phx-click="report_html" class="export">Generate HTML report</button>
+      <button type="button" phx-click="report_pdf" class="export">Generate PDF report</button>
+      <%= if @report_href do %>
+        <a href={@report_href} download={@report_filename} class="export">
+          Save {@report_filename}
+        </a>
+      <% end %>
+    </div>
+  <% end %>
+  <button type="button" phx-click="simulate_dispatch" class="export">Simulate SIEM dispatch</button>
+  <%= if @dispatch do %>
+    <div id="dispatch-preview" class="panel">
+  <p class="strong">SIEM dispatch simulation</p>
+  <p class="muted">Recipients: {@dispatch.recipients} - Deliveries simulated: {length(@dispatch.deliveries)}</p>
+  <pre>{@dispatch.message}</pre>
     </div>
   <% end %>
 </main>

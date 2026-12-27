@@ -1,0 +1,43 @@
+<AEliteEstrangeiraWeb.SiteLayout.site_shell>
+<main class="module">
+  <h1>Illuminati WhatsApp Leads</h1>
+  <p class="muted">Simulation workspace. No real account is connected and no message is sent.</p>
+  <%= if @error do %><p class="error">{@error}</p><% end %>
+
+  <div class="panel">
+    <h2>Users</h2>
+    <ul class="entries">
+      <%= for user <- @users do %>
+        <li>{user.name} - {user.role} - {user.status} - {user.contact_hash}</li>
+      <% end %>
+    </ul>
+    <form phx-submit="add_user">
+      <input type="text" name="name" placeholder="Simulated user name" />
+      <button type="submit">Add simulated user</button>
+    </form>
+  </div>
+
+  <%= for {title, kind, items} <- [{"Channels", "channels", @channels}, {"Communities", "communities", @communities}, {"Groups", "groups", @groups}] do %>
+    <div class="panel">
+      <h2>{title}</h2>
+      <ul class="entries">
+        <%= for item <- items do %>
+          <li>
+            {item.name} - {item.members} members - automation {if item.automation, do: "on", else: "off"}
+            <button type="button" phx-click="toggle_automation" phx-value-kind={kind} phx-value-id={item.id}>
+              Toggle automation {item.name}
+            </button>
+          </li>
+        <% end %>
+      </ul>
+    </div>
+  <% end %>
+
+  <div class="panel" id="siem-preview">
+    <h2>SIEM dispatcher simulation</h2>
+    <p class="muted">Recipients: {@preview.recipients} - Deliveries simulated: {length(@preview.deliveries)}</p>
+    <pre>{@preview.message}</pre>
+    <button type="button" phx-click="simulate">Simulate dispatch</button>
+  </div>
+</main>
+</AEliteEstrangeiraWeb.SiteLayout.site_shell>

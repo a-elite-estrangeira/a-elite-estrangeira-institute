@@ -29,6 +29,7 @@ defmodule AEliteEstrangeiraWeb.Router do
     live "/illuminati-mission-control", IlluminatiMissionControlLive
     live "/illuminati-career-control", IlluminatiCareerControlLive
     live "/illuminati-bhv-telegram", IlluminatiBhvTelegramLive
+    live "/illuminati-whatsapp-leads", IlluminatiWhatsappLeadsLive
   end
 
   scope "/api", AEliteEstrangeiraWeb do
@@ -37,6 +38,8 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/surface-events/run", Api.SurfaceEventController, :run
     get "/v1/session/state", Api.V1.SessionStateController, :show
     post "/v1/session-alerts", Api.V1.SessionAlertController, :create
+    get "/v1/whatsapp", Api.V1.WhatsappController, :index
+    post "/v1/whatsapp/preview", Api.V1.WhatsappController, :preview
   end
 
   scope "/api/v1/admin/access", AEliteEstrangeiraWeb do

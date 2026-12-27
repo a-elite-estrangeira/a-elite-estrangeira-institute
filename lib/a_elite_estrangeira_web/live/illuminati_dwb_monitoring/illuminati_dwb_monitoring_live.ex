@@ -29,6 +29,9 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
        error: nil,
        download_href: nil,
        download_filename: nil,
+       report_href: nil,
+       report_filename: nil,
+       dispatch: nil,
        last_scan_at: nil
      )}
   end
@@ -175,7 +178,28 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
     end
   end
 
-    def handle_event("advance", %{"type" => type}, socket) do
+  def handle_event("simulate_dispatch", _params, socket) do
+    dispatch =
+      AEliteEstrangeira.Detection.SiemDispatcher.simulate(
+        socket.assigns.detection,
+        AEliteEstrangeira.Whatsapp.Workspace.users(),
+        min_severity: "medium"
+      )
+
+    {:noreply, assign(socket, dispatch: dispatch)}
+  end
+
+  def handle_event("report_html", _params, socket) do
+    report(socket, "html")
+  end
+
+  def handle_event("report_pdf", _params, socket) do
+    report(socket, "pdf")
+  end
+
+
+
+  def handle_event("advance", %{"type" => type}, socket) do
     detection =
       Enum.map(socket.assigns.detection, fn row ->
         if row.type == type, do: DetectionLifecycle.transition(row), else: row
@@ -199,6 +223,24 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   defp save_detection(folder, detection) do
     path = Path.join([System.user_home!(), "Downloads", "institute-detection-#{folder_name(folder)}.json"])
     File.write(path, Jason.encode!(%{detection: detection}, pretty: true))
+  end
+
+  defp report(socket, kind) do
+    if socket.assigns.folder == nil do
+      {:noreply, assign(socket, error: "Scan a folder first")}
+    else
+      filename = "dwb-monitoring-report.#{kind}"
+
+      content =
+        if kind == "html" do
+          AEliteEstrangeira.Detection.Report.html(socket.assigns.detection, socket.assigns.analytics)
+        else
+          AEliteEstrangeira.Detection.Report.pdf(socket.assigns.detection, socket.assigns.analytics)
+        end
+
+      href = AEliteEstrangeiraWeb.Downloader.data_uri(filename, content)
+      {:noreply, assign(socket, report_href: href, report_filename: filename, error: nil)}
+    end
   end
 
   defp normalize_path(path) do

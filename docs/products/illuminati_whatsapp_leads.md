@@ -1,10 +1,11 @@
 # Illuminati WhatsApp Leads
 
-Leads with contact hash, status and message count.
+Simulation workspace integrated with the institute. No real account is connected and no message is sent.
 
-Purpose: Leads with contact hash, status and message count.
+Surface: `/illuminati-whatsapp-leads` with simulated users, channels, communities and groups. Automation can be toggled per channel, community and group. Simulated users can be added in the interface.
 
-Scope: navigation name and description only; no product page.
-Authority: the owner approves the map before any change is applied.
-Naming: see [NAMING.md](../../NAMING.md).
-Status: navigation only; not live. Official WhatsApp integration is pending, without Evolution.
+API: `GET /api/v1/whatsapp` returns the simulation overview. `POST /api/v1/whatsapp/preview` accepts detection rows and returns the simulated dispatch preview.
+
+SIEM dispatcher: detection rows from Illuminati DwB Monitoring are filtered by minimum severity, deduplicated by type, severity and state, closed states are skipped, acknowledged non-critical alerts are skipped, and deliveries are simulated only for active users. Messages carry type, severity, counts, SLA, action and state. Source details are withheld by design: no file path, folder or host identification.
+
+Status: live as simulation. Real integration requires a separate owner decision, credentials through the secure vault and explicit approval before any real send.
