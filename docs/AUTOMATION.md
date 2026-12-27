@@ -98,7 +98,9 @@ verifies; a click without a verified effect is not done.
   tokens and PT/EN synonyms. Ask in one language, find in the other.
 - heal_image: ranked template matches on screen by luminance,
   pure standard library, top matches with score, rectangle and
-  center; a tie is declared ambiguous instead of guessed.
+  center; a tie is declared ambiguous instead of guessed. Acting
+  on a heal requires a confident match: an ambiguous twin is
+  refused and declared, never clicked.
 - record / replay: record clicks and keys as event steps; replay
   them with verification after each step.
 - watch: live surface diffs while a task runs, no polling by hand.
@@ -107,6 +109,12 @@ verifies; a click without a verified effect is not done.
   cache. Find by name or by a nine-axis selector
   (`//listitem[name='a.txt']/following-sibling::listitem`), invoke
   through its pattern, verify, and retry once on a stale element.
+  Collection is scoped and incremental: windows are listed shallow
+  first, only the relevant branch is collected deep, unchanged
+  branches are served from a short-lived branch cache keyed by
+  window signature, and the node cap is declared per branch, so
+  truncation in an irrelevant branch never hides the target.
+  Acting invalidates only the acted branch before verification.
 - catalog: the full element catalog, no page required.
 
 The same commands are exposed as tools to the operator model, so a

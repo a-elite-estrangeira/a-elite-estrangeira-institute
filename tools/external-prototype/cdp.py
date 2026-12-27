@@ -5,9 +5,11 @@ import binascii
 import hashlib
 import json
 import math
+import copy
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -53,6 +55,9 @@ environment:
   ELITE_CDP_PORT       loopback CDP port, default 9222 (1-65535)
   ELITE_CDP_TIMEOUT    total deadline per CDP call, default 30 (0.1-300)
   ELITE_CDP_URL_MATCH  only pick a page target whose URL contains this
+  ELITE_DESKTOP_CACHE_TTL    desktop branch cache seconds, default 30 (0=off)
+  ELITE_DESKTOP_CACHE_PATH   desktop branch cache file (default: system temp)
+  ELITE_DESKTOP_BRANCH_MAX_NODES  per-window node cap, default 1500
 """
 
 COMMANDS = {
@@ -314,7 +319,11 @@ PHASES = ("Planning", "Collection", "Processing", "Analysis",
           "Dissemination")
 DESKTOP_ACT_MAX_ATTEMPTS = 3
 DESKTOP_MAX_NODES = 4000
+DESKTOP_BRANCH_MAX_NODES = 1500
 DESKTOP_MAX_FOUND = 50
+DESKTOP_CACHE_TTL_DEFAULT = 30.0
+DESKTOP_CACHE_MAX_BYTES = 8 * 1024 * 1024
+_DESKTOP_BRANCH_CACHE = {}
 SURFACE_RENAME_MAX_ATTEMPTS = 4
 HEAL_IMAGE_TIE_EPSILON = 0.001
 HEAL_IMAGE_THRESHOLD = 0.9
@@ -644,7 +653,8 @@ function BuildNode($el, $path, $depth) {
   return $info
 }
 $mode = $args[0]
-$text = $args[1]
+$text = $env:ELITE_DESKTOP_ARG
+if ($null -eq $text) { $text = $args[1] }
 if ($mode -eq 'list') {
   $windows = @()
   $children = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
@@ -655,6 +665,78 @@ if ($mode -eq 'list') {
     } catch { $script:DeadCount++ }
   }
   @{ windows = $windows; dead = $script:DeadCount } | ConvertTo-Json -Depth 4 -Compress
+} elseif ($mode -eq 'windows') {
+  $windows = @()
+  $children = ChildrenOf $root
+  for ($i = 0; $i -lt $children.Count; $i++) {
+    try {
+      $info = Info $children[$i]
+      $info['path'] = "$i"
+      $info['index'] = $i
+      try { $info['runtimeId'] = ($children[$i].GetRuntimeId() -join '.') } catch { $info['runtimeId'] = '' }
+      $info['childCount'] = (ChildrenOf $children[$i]).Count
+      $windows += $info
+    } catch { $script:DeadCount++ }
+  }
+  @{ windows = $windows; dead = $script:DeadCount } | ConvertTo-Json -Depth 4 -Compress
+} elseif ($mode -eq 'branch') {
+  $request = ConvertFrom-Json $text
+  $children = ChildrenOf $root
+  $index = [int]$request.index
+  if ($index -lt 0 -or $index -ge $children.Count) {
+    @{ ok = $false; dead = $true; error = 'window died before branch collection' } |
+      ConvertTo-Json -Depth 4 -Compress
+  } else {
+    $el = $children[$index]
+    $runtimeId = ''
+    try { $runtimeId = ($el.GetRuntimeId() -join '.') } catch { }
+    if ($request.runtimeId -and $runtimeId -and $request.runtimeId -ne $runtimeId) {
+      @{ ok = $false; stale = $true; error = 'window changed before branch collection' } |
+        ConvertTo-Json -Depth 4 -Compress
+    } else {
+      if ($request.maxNodes) { $script:MaxNodes = [int]$request.maxNodes }
+      $tree = BuildNode $el "$index" 1
+      @{ tree = $tree; nodes = $script:NodeCount; dead = $script:DeadCount;
+         truncated = $script:Truncated; index = $index } |
+        ConvertTo-Json -Depth 40 -Compress
+    }
+  }
+} elseif ($mode -eq 'branches') {
+  $request = ConvertFrom-Json $text
+  $children = ChildrenOf $root
+  $results = @()
+  $spent = 0
+  foreach ($item in $request.requests) {
+    $index = [int]$item.index
+    if ($index -lt 0 -or $index -ge $children.Count) {
+      $results += @{ index = $index; dead = 1; truncated = $true;
+                     error = 'window died before branch collection' }
+      continue
+    }
+    $el = $children[$index]
+    $runtimeId = ''
+    try { $runtimeId = ($el.GetRuntimeId() -join '.') } catch { }
+    if ($item.runtimeId -and $runtimeId -and $item.runtimeId -ne $runtimeId) {
+      $results += @{ index = $index; stale = $true; truncated = $true;
+                     error = 'window changed before branch collection' }
+      continue
+    }
+    $remaining = [int]$request.budget - $spent
+    if ($remaining -le 0) {
+      $results += @{ index = $index; skipped = $true; truncated = $true;
+                     nodes = 0; dead = 0 }
+      continue
+    }
+    $script:NodeCount = 0
+    $script:DeadCount = 0
+    $script:Truncated = $false
+    $script:MaxNodes = [Math]::Min([int]$request.branchCap, $remaining)
+    $tree = BuildNode $el "$index" 1
+    $spent += $script:NodeCount
+    $results += @{ index = $index; tree = $tree; nodes = $script:NodeCount;
+                   dead = $script:DeadCount; truncated = $script:Truncated }
+  }
+  @{ branches = $results } | ConvertTo-Json -Depth 40 -Compress
 } elseif ($mode -eq 'tree') {
   $tree = BuildNode $root '' 0
   @{ tree = $tree; nodes = $script:NodeCount; dead = $script:DeadCount;
@@ -674,6 +756,11 @@ if ($mode -eq 'list') {
   }
   if (-not $dead -and $request.name -and $el.Current.Name -ne $request.name) {
     $stale = $true
+  }
+  if (-not $dead -and -not $stale -and $request.runtimeId) {
+    $runtimeId = ''
+    try { $runtimeId = ($el.GetRuntimeId() -join '.') } catch { }
+    if ($runtimeId -and $runtimeId -ne $request.runtimeId) { $stale = $true }
   }
   if ($dead -or $stale) {
     @{ ok = $false; acted = $false; dead = $dead; stale = $stale;
@@ -763,11 +850,12 @@ DESKTOP_ROLE_MAP = {
 def _run_desktop_ps(mode, arg=""):
     import subprocess
     try:
+        env = dict(os.environ, ELITE_DESKTOP_ARG=arg)
         result = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-Command", "& {\n" + DESKTOP_PS + "\n} " + mode + " "
-             + json.dumps(arg)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+             "-Command", "& {\n" + DESKTOP_PS + "\n} " + mode],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+            env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "error": _cap_str(exc, 500)}
     out = (result.stdout or "").strip()
@@ -846,9 +934,33 @@ def _looks_like_desktop_selector(text):
 def _desktop_plan(text, catalog):
     if _looks_like_desktop_selector(text):
         steps = catalog.parse_selector(text)
+        window_hint = None
+        element_hints = []
+        for position, step in enumerate(steps):
+            for attr, op, expected in step.predicates:
+                if attr.lower() != "name" or not expected:
+                    continue
+                if step.node_type == "form" and position == 0 \
+                        and step.axis in ("descendant-or-self", "child"):
+                    window_hint = (expected, op)
+                else:
+                    element_hints.append(expected)
+        escapes = False
+        for position, step in enumerate(steps):
+            if step.axis in ("following-sibling", "preceding-sibling"):
+                escapes = True
+            if step.axis in ("parent", "ancestor", "ancestor-or-self") \
+                    and any(later.axis in ("child", "descendant",
+                                           "descendant-or-self")
+                            for later in steps[position + 1:]):
+                escapes = True
         return {"mode": "selector", "selector": text,
-                "axes": [step.axis for step in steps]}
-    return {"mode": "name", "selector": None, "axes": ["descendant-or-self"]}
+                "axes": [step.axis for step in steps],
+                "windowHint": window_hint, "elementHints": element_hints,
+                "escapesBranch": escapes}
+    return {"mode": "name", "selector": None, "axes": ["descendant-or-self"],
+            "windowHint": None, "elementHints": [text] if text else [],
+            "escapesBranch": False}
 
 
 def _desktop_matches(shadow, root, plan, text):
@@ -905,16 +1017,343 @@ def _collect_desktop_shadow(runner, catalog, shadow, phases, label):
     return shadow, root, info
 
 
+def _desktop_cache_ttl():
+    raw = os.environ.get("ELITE_DESKTOP_CACHE_TTL", "")
+    if not raw:
+        return DESKTOP_CACHE_TTL_DEFAULT
+    try:
+        ttl = float(raw)
+    except ValueError:
+        return DESKTOP_CACHE_TTL_DEFAULT
+    return ttl if math.isfinite(ttl) and ttl >= 0 else DESKTOP_CACHE_TTL_DEFAULT
+
+
+def _desktop_branch_cap():
+    raw = os.environ.get("ELITE_DESKTOP_BRANCH_MAX_NODES", "")
+    try:
+        cap = int(raw, 10) if raw else DESKTOP_BRANCH_MAX_NODES
+    except ValueError:
+        return DESKTOP_BRANCH_MAX_NODES
+    return cap if 50 <= cap <= 20000 else DESKTOP_BRANCH_MAX_NODES
+
+
+def _desktop_cache_path(cache_path=None):
+    if cache_path:
+        return cache_path
+    env_path = os.environ.get("ELITE_DESKTOP_CACHE_PATH", "")
+    if env_path:
+        return env_path
+    return os.path.join(tempfile.gettempdir(),
+                        "elite-desktop-branch-cache.json")
+
+
+class _DesktopBranchCache:
+    def __init__(self, cache_path=None):
+        self.path = _desktop_cache_path(cache_path)
+        self.ttl = _desktop_cache_ttl()
+        self.entries = {}
+        self.dirty = False
+        if self.ttl > 0:
+            self._load()
+
+    def _load(self):
+        try:
+            if os.path.getsize(self.path) <= DESKTOP_CACHE_MAX_BYTES:
+                with open(self.path, encoding="utf-8") as handle:
+                    stored = json.load(handle)
+                branches = stored.get("branches") \
+                    if isinstance(stored, dict) else None
+                if isinstance(branches, dict):
+                    self.entries = {
+                        key: entry for key, entry in branches.items()
+                        if isinstance(entry, dict)
+                        and isinstance(entry.get("tree"), dict)}
+        except (OSError, ValueError):
+            self.entries = {}
+        for (path, key), entry in _DESKTOP_BRANCH_CACHE.items():
+            if path == self.path:
+                self.entries[key] = entry
+
+    def get(self, key, signature):
+        if self.ttl <= 0:
+            return None
+        entry = self.entries.get(key)
+        if not entry or entry.get("signature") != signature:
+            return None
+        if time.time() - float(entry.get("collectedAt") or 0) > self.ttl:
+            return None
+        return entry
+
+    def put(self, key, signature, collected):
+        if self.ttl <= 0:
+            return
+        entry = {"signature": signature, "collectedAt": time.time(),
+                 "nodes": int(collected.get("nodes") or 0),
+                 "dead": int(collected.get("dead") or 0),
+                 "truncated": bool(collected.get("truncated")),
+                 "tree": collected["tree"]}
+        self.entries[key] = entry
+        _DESKTOP_BRANCH_CACHE[(self.path, key)] = entry
+        self.dirty = True
+
+    def invalidate(self, key):
+        if not key:
+            return
+        self.entries.pop(key, None)
+        _DESKTOP_BRANCH_CACHE.pop((self.path, key), None)
+        self.dirty = True
+
+    def save(self):
+        if self.ttl <= 0 or not self.dirty:
+            return
+        now = time.time()
+        fresh = {key: entry for key, entry in self.entries.items()
+                 if now - float(entry.get("collectedAt") or 0) <= self.ttl}
+        payload = json.dumps({"version": 1, "branches": fresh},
+                             ensure_ascii=False)
+        if len(payload.encode("utf-8", "replace")) > DESKTOP_CACHE_MAX_BYTES:
+            return
+        tmp_path = f"{self.path}.{os.getpid()}.tmp"
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+            os.replace(tmp_path, self.path)
+        except OSError:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def _window_signature(window):
+    material = [window.get("runtimeId") or "", window.get("name") or "",
+                window.get("class") or "", window.get("role") or "",
+                window.get("rect") or [], bool(window.get("enabled")),
+                bool(window.get("offscreen")),
+                int(window.get("childCount") or 0)]
+    return hashlib.sha256(
+        json.dumps(material, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _window_key(window, index):
+    runtime_id = str(window.get("runtimeId") or "")
+    if runtime_id:
+        return f"rid:{runtime_id}"
+    return f"path:{index}:{window.get('name') or ''}:{window.get('class') or ''}"
+
+
+def _rebase_branch(tree, index):
+    rebased = copy.deepcopy(tree)
+
+    def rewrite(node):
+        path = str(node.get("path") or "")
+        rest = path.split("/", 1)[1] if "/" in path else ""
+        node["path"] = f"{index}/{rest}" if rest else str(index)
+        for child in _as_list(node.get("children")):
+            if isinstance(child, dict):
+                rewrite(child)
+
+    rewrite(rebased)
+    return rebased
+
+
+def _window_matches_hint(window, hint):
+    expected, op = hint
+    name = str(window.get("name") or "")
+    if op == "=":
+        return name == expected
+    return expected.lower() in name.lower()
+
+
+def _collect_desktop_scoped(runner, catalog, shadow, phases, label, plan,
+                            cache):
+    listed = runner("windows", "")
+    if not isinstance(listed, dict) \
+            or not isinstance(listed.get("windows"), list):
+        return "fallback", shadow, None, {}
+    windows = [window for window in listed["windows"]
+               if isinstance(window, dict)]
+    hint = plan.get("windowHint")
+    hinted = [index for index, window in enumerate(windows)
+              if hint and _window_matches_hint(window, hint)]
+    scoped = bool(hinted) and not plan.get("escapesBranch")
+    element_hints = [str(item).lower()
+                     for item in plan.get("elementHints") or [] if item]
+
+    def relevance(index):
+        window = windows[index]
+        name = str(window.get("name") or "").lower()
+        if index in hinted:
+            return 0
+        if any(item in name or name and name in item
+               for item in element_hints):
+            return 1
+        return 2
+
+    order = sorted(range(len(windows)), key=lambda i: (relevance(i), i))
+    branch_cap = _desktop_branch_cap()
+    branches = {}
+    branch_keys = {}
+    dead_total = int(listed.get("dead") or 0)
+    collected_count = 0
+    cached_count = 0
+    stubbed_count = 0
+    error_count = 0
+    needed = []
+    for index in order:
+        window = windows[index]
+        key = _window_key(window, index)
+        branch_keys[str(index)] = key
+        stub = {field: window.get(field) for field in
+                ("role", "name", "class", "rect", "enabled", "offscreen",
+                 "runtimeId")}
+        stub["path"] = str(index)
+        stub["children"] = []
+        if scoped and index not in hinted:
+            branches[index] = {"tree": stub, "nodes": 1, "dead": 0,
+                               "truncated": True, "cached": False,
+                               "collected": False}
+            stubbed_count += 1
+            continue
+        signature = _window_signature(window)
+        entry = cache.get(key, signature)
+        if entry is not None:
+            branches[index] = {
+                "tree": _rebase_branch(entry["tree"], index),
+                "nodes": int(entry.get("nodes") or 0),
+                "dead": int(entry.get("dead") or 0),
+                "truncated": bool(entry.get("truncated")),
+                "cached": True, "collected": False}
+            cached_count += 1
+            continue
+        needed.append((index, key, signature, stub))
+    results = {}
+    if needed:
+        request = json.dumps({
+            "branchCap": branch_cap, "budget": DESKTOP_MAX_NODES,
+            "requests": [
+                {"index": index,
+                 "runtimeId": str(windows[index].get("runtimeId") or "")}
+                for index, _, _, _ in needed]})
+        batch = runner("branches", request)
+        if isinstance(batch, dict) \
+                and isinstance(batch.get("branches"), list):
+            for item in batch["branches"]:
+                if isinstance(item, dict) \
+                        and isinstance(item.get("index"), int):
+                    results[item["index"]] = item
+        else:
+            budget = DESKTOP_MAX_NODES
+            for index, _, _, _ in needed:
+                if budget <= 0:
+                    results[index] = {"index": index, "skipped": True,
+                                      "truncated": True, "nodes": 0,
+                                      "dead": 0}
+                    continue
+                single = runner("branch", json.dumps({
+                    "index": index,
+                    "runtimeId": str(windows[index].get("runtimeId") or ""),
+                    "maxNodes": min(branch_cap, budget)}))
+                results[index] = single if isinstance(single, dict) else {}
+                budget -= max(int(results[index].get("nodes") or 0), 1)
+    for index, key, signature, stub in needed:
+        collected = results.get(index) or {}
+        if collected.get("skipped"):
+            branches[index] = {"tree": stub, "nodes": 1, "dead": 0,
+                               "truncated": True, "cached": False,
+                               "collected": False}
+            stubbed_count += 1
+            continue
+        if not collected.get("tree"):
+            branches[index] = {"tree": stub, "nodes": 1,
+                               "dead": int(collected.get("dead") or 0),
+                               "truncated": True, "cached": False,
+                               "collected": False,
+                               "error": _cap_str(
+                                   collected.get(
+                                       "error", "branch collection failed"),
+                                   200)}
+            stubbed_count += 1
+            error_count += 1
+            continue
+        cache.put(key, signature, collected)
+        nodes = int(collected.get("nodes") or 0)
+        dead_total += int(collected.get("dead") or 0)
+        branches[index] = {
+            "tree": _rebase_branch(collected["tree"], index),
+            "nodes": nodes, "dead": int(collected.get("dead") or 0),
+            "truncated": bool(collected.get("truncated")),
+            "cached": False, "collected": True}
+        collected_count += 1
+    cache.save()
+    if windows and error_count and not collected_count and not cached_count:
+        error = next((branches[index]["error"] for index in order
+                      if branches[index].get("error")),
+                     "branch collection failed")
+        phases.record("Collection", False, f"{label}: {error}")
+        return "error", None, None, {"error": error}
+    raw_root = {"role": "element", "name": "Desktop", "class": "",
+                "rect": [0, 0, 0, 0], "enabled": True, "offscreen": False,
+                "path": "", "runtimeId": "",
+                "children": [branches[index]["tree"]
+                             for index in range(len(windows))]}
+    stats = {"nodes": 0}
+    root = _normalize_desktop_node(raw_root, stats)
+    truncated = any(branch["truncated"] for branch in branches.values())
+    phases.record(
+        "Collection", True,
+        f"{label}: {len(windows)} window(s), {collected_count} branch(es) "
+        f"collected, {cached_count} cached, {stubbed_count} stubbed"
+        + ("; scoped to hinted window(s)" if scoped else ""),
+        windows=len(windows), collectedBranches=collected_count,
+        cachedBranches=cached_count, stubbedBranches=stubbed_count,
+        scoped=scoped, truncated=truncated, dead=dead_total)
+    if shadow is None:
+        shadow = catalog.ShadowTree(root)
+    else:
+        shadow.update(root)
+    phases.record(
+        "Processing", True,
+        f"{label}: normalized {stats['nodes']} nodes into shadow tree "
+        f"v{shadow.version}",
+        nodes=stats["nodes"], shadowVersion=shadow.version,
+        truncated=truncated)
+    info = {"nodes": stats["nodes"], "dead": dead_total,
+            "truncated": truncated, "scoped": scoped,
+            "branchCap": branch_cap, "cacheTtl": cache.ttl,
+            "collectedBranches": collected_count,
+            "cachedBranches": cached_count,
+            "stubbedBranches": stubbed_count,
+            "branchKeys": branch_keys,
+            "branches": [
+                {"path": str(index),
+                 "name": _cap_str(windows[index].get("name") or "", 200),
+                 "nodes": branches[index]["nodes"],
+                 "dead": branches[index]["dead"],
+                 "truncated": branches[index]["truncated"],
+                 "cached": branches[index]["cached"],
+                 "collected": branches[index]["collected"],
+                 **({"error": branches[index]["error"]}
+                    if branches[index].get("error") else {})}
+                for index in range(len(windows))]}
+    return "ok", shadow, root, info
+
+
 def _shadow_stats(shadow, info):
     if shadow is None:
         return {"nodes": 0, "hits": 0, "misses": 0, "version": 0}
-    return {"nodes": info.get("nodes", 0), "dead": info.get("dead", 0),
-            "truncated": info.get("truncated", False),
-            "hits": shadow.hits, "misses": shadow.misses,
-            "version": shadow.version}
+    stats = {"nodes": info.get("nodes", 0), "dead": info.get("dead", 0),
+             "truncated": info.get("truncated", False),
+             "hits": shadow.hits, "misses": shadow.misses,
+             "version": shadow.version}
+    for key in ("scoped", "branchCap", "cacheTtl", "collectedBranches",
+                "cachedBranches", "stubbedBranches", "branches"):
+        if key in info:
+            stats[key] = info[key]
+    return stats
 
 
-def desktop(mode, text="", runner=None):
+def desktop(mode, text="", runner=None, cache_path=None):
     runner = runner or _run_desktop_ps
     phases = PhaseLog()
     if mode == "list":
@@ -967,10 +1406,27 @@ def desktop(mode, text="", runner=None):
     shadow = None
     info = {}
     last_error = ""
+    cache = _DesktopBranchCache(cache_path)
+
+    def collect(current_shadow, label):
+        status, next_shadow, root, next_info = _collect_desktop_scoped(
+            runner, catalog, current_shadow, phases, label, plan, cache)
+        if status == "fallback":
+            return _collect_desktop_shadow(
+                runner, catalog, current_shadow, phases, label)
+        return next_shadow, root, next_info
+
+    def invalidate_branch(target, current_info):
+        path = str((target or {}).get("path") or "")
+        index = path.split("/", 1)[0] if path else ""
+        key = (current_info.get("branchKeys") or {}).get(index)
+        if key:
+            cache.invalidate(key)
+            cache.save()
+
     for attempt in range(1, attempts + 1):
         label = f"attempt {attempt}/{attempts}"
-        shadow, root, info = _collect_desktop_shadow(
-            runner, catalog, shadow, phases, label)
+        shadow, root, info = collect(shadow, label)
         if shadow is None:
             last_error = info.get("error", "collection failed")
             if attempt < attempts:
@@ -1019,14 +1475,15 @@ def desktop(mode, text="", runner=None):
                     "phases": phases.as_list()}
         target = matches[0]
         request = json.dumps({"path": target.get("path", ""),
-                              "name": target.get("name", "")})
+                              "name": target.get("name", ""),
+                              "runtimeId": target.get("runtimeId", "")})
         acted_result = runner("act_path", request)
         if not isinstance(acted_result, dict):
             acted_result = {"ok": False, "error": "act returned no result"}
         if acted_result.get("acted"):
             remaining = None
-            shadow, root, info = _collect_desktop_shadow(
-                runner, catalog, shadow, phases, "post-act verification")
+            invalidate_branch(target, info)
+            shadow, root, info = collect(shadow, "post-act verification")
             if shadow is not None:
                 try:
                     remaining = len(_desktop_matches(
@@ -1055,6 +1512,8 @@ def desktop(mode, text="", runner=None):
             500)
         recoverable = bool(acted_result.get("dead")
                            or acted_result.get("stale"))
+        if recoverable:
+            invalidate_branch(target, info)
         phases.record(
             "Analysis", False,
             f"{label}: act failed ({last_error})"
@@ -1710,6 +2169,8 @@ def heal_image(template_path, top_n=5, screen_path=None):
         return {"ok": False, "score": 0.0, "rect": None, "center": None,
                 "screen": [sw, sh], "candidates": [],
                 "ambiguous": False, "confident": False,
+                "actionable": False,
+                "actionRefusal": "no candidate scored",
                 "tieMargin": None, "phases": phases.as_list()}
     best = candidates[0]
     tie_margin = None
@@ -1727,12 +2188,37 @@ def heal_image(template_path, top_n=5, screen_path=None):
         ambiguous=ambiguous, tieMargin=tie_margin)
     phases.record("Dissemination", True,
                   f"top {len(candidates)} candidate(s) reported")
-    return {"ok": ok, "confident": ok and not ambiguous,
+    confident = ok and not ambiguous
+    return {"ok": ok, "confident": confident, "actionable": confident,
+            "actionRefusal": None if confident else (
+                "ambiguous tie between top candidates" if ambiguous
+                else "best score below threshold"),
             "score": best["score"], "rect": best["rect"],
             "center": best["center"], "screen": [sw, sh],
             "candidates": candidates, "ambiguous": ambiguous,
             "tieMargin": tie_margin, "topN": top_n,
             "phases": phases.as_list()}
+
+
+def heal_image_act(template_path, click, top_n=5, screen_path=None):
+    result = heal_image(template_path, top_n=top_n, screen_path=screen_path)
+    if not result.get("confident") or not result.get("center"):
+        return {"ok": False, "acted": False, "refused": True,
+                "ambiguous": bool(result.get("ambiguous")),
+                "confident": False,
+                "tieMargin": result.get("tieMargin"),
+                "candidates": result.get("candidates") or [],
+                "error": result.get("actionRefusal")
+                or result.get("error")
+                or "heal_image result is not confident enough to act"}
+    center = result["center"]
+    click(center)
+    return {"ok": True, "acted": True, "refused": False,
+            "ambiguous": False, "confident": True,
+            "tieMargin": result.get("tieMargin"),
+            "score": result.get("score"), "rect": result.get("rect"),
+            "center": center,
+            "candidates": result.get("candidates") or []}
 
 
 def surface(cdp):
