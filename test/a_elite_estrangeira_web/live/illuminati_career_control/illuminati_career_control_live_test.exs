@@ -94,23 +94,34 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
       |> Enum.map_join("\n", &File.read!/1)
 
     assert css =~ "#muse-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
-    assert css =~ "#telegram-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
-    assert css =~ "#linkedin-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
+
+    assert css =~
+             "#telegram-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
+
+    assert css =~
+             "#linkedin-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
+
     assert css =~ "body:has(#linkedin-internal) footer{display:none!important}"
   end
 
   test "direction is declared and checked before collection" do
     html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
 
-    assert html =~ ~s(data-direction-known="Career surface opens inside Career Control")
-    assert html =~ ~s(data-direction-to-discover="Which roles, people or signals need action today?")
+    assert html =~
+             ~s(data-direction-known="Brave Personal profile data imports into Career Control; the signed-in session opens in the original Personal profile")
+
+    assert html =~
+             ~s(data-direction-to-discover="Which roles, people or signals need action today?")
+
     assert html =~ ~s(data-direction-check="ready to collect, default direction")
   end
 
   test "declared objective is processed into the direction" do
     html =
       build_conn()
-      |> get("/illuminati-career-control?objective=" <> URI.encode_www_form("  who   needs a reply? "))
+      |> get(
+        "/illuminati-career-control?objective=" <> URI.encode_www_form("  who   needs a reply? ")
+      )
       |> html_response(200)
 
     assert html =~ ~s(data-direction-to-discover="who needs a reply?")
@@ -126,11 +137,13 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
     assert html =~ ~s(data-direction-bar="career-control")
     assert html =~ ~s(aria-labelledby="career-direction-heading")
     assert html =~ "Career Control direction"
-    assert html =~
-             "Placeholder surface below. Direction only: no collection or sending is live on this page."
 
     assert html =~
-             "<span class=\"strong font-semibold\">Known:</span> Career surface opens inside Career Control"
+             "Brave Personal profile import. Session state is checked from visible markers only; no credential is read or exported."
+
+    assert html =~
+             "<span class=\"strong font-semibold\">Known:</span> Brave Personal profile data imports into Career Control; the signed-in session opens in the original Personal profile"
+
     assert html =~
              "<span class=\"strong font-semibold\">To discover:</span> Which roles, people or signals need action today?"
 
@@ -141,5 +154,32 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
     {placeholder_at, _} = :binary.match(html, ~s(id="linkedin-internal"))
     assert bar_at < placeholder_at
     assert html =~ ~s(phx-hook="BrowserOpener")
+  end
+
+  test "session health starts unknown with persistent profile metadata only" do
+    html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
+
+    assert html =~ ~s(id="career-session")
+    assert html =~ ~s(data-session-state="unknown")
+    assert html =~ ~s(data-session-profile="Personal")
+    assert html =~ ~s(data-session-locale="pt-BR")
+    assert html =~ "Session unknown"
+    assert html =~ "last checked"
+    assert html =~ "not checked yet"
+    assert html =~ "Import Brave Personal"
+    refute html =~ "document.cookie"
+  end
+
+  test "browser profile import section is visible with Personal-only scope" do
+    html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
+
+    assert html =~ ~s(id="browser-profile-import")
+    assert html =~ "Browser profile import"
+    assert html =~ "Import Brave Personal"
+    assert html =~ "Show embedded Personal surface"
+    assert html =~ "Check session"
+    assert html =~ "opaque copy inside this machine"
+    assert html =~ "original Brave Personal profile"
+    refute html =~ "document.cookie"
   end
 end

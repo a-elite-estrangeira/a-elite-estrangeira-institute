@@ -8,6 +8,7 @@ use tao::window::{Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView};
 
 use crate::shell::constants::*;
+use crate::shell::embedded_brave::{classify_title, imported_profile_dir, EmbeddedBrave};
 use crate::shell::overlay::{apply_overlay_region, invalidate_overlay_region};
 use crate::shell::phoenix_process::stop_phoenix_global;
 use crate::shell::util::{js_escape, log};
@@ -78,6 +79,32 @@ fn apply_stored_overlay(
     apply_overlay_region(main_webview, &child_webviews, scale_factor, rects);
 }
 
+fn apply_linkedin_session_state(main_webview: Option<&WebView>, state: &str) {
+    let (label, action) = match state {
+        "active" => (
+            "Session active",
+            "Original Brave Personal profile is signed in inside Career Control. No credential was read or exported.",
+        ),
+        "expired" => (
+            "Session expired",
+            "Sign in manually in Brave Personal. Checkpoint and 2FA stay manual.",
+        ),
+        _ => (
+            "Session unknown",
+            "Import Brave Personal, then open Career Control. The session stays in the original profile.",
+        ),
+    };
+    if let Some(webview) = main_webview {
+        let js = format!(
+            "(function(){{var box=document.getElementById('career-session');if(!box)return;box.dataset.sessionState='{}';var label=document.getElementById('career-session-label');if(label)label.textContent='{}';var action=document.getElementById('career-session-action');if(action)action.textContent='{}';var checked=document.getElementById('career-session-checked');if(checked)checked.textContent=new Date().toLocaleTimeString([],{{hour:'2-digit',minute:'2-digit',second:'2-digit'}});}})();",
+            js_escape(state),
+            js_escape(label),
+            js_escape(action)
+        );
+        let _ = webview.evaluate_script(&js);
+    }
+}
+
 pub(crate) fn run(
     event_loop: tao::event_loop::EventLoop<BrowserEvent>,
     request_id: String,
@@ -92,6 +119,7 @@ pub(crate) fn run(
     let mut internal_url: Option<String> = None;
     let mut telegram: Option<(WebView, WebContext)> = None;
     let mut linkedin: Option<(WebView, WebContext)> = None;
+    let mut embedded_brave: Option<EmbeddedBrave> = None;
     let browser_dir = browser_profile_dir(&request_id);
     let browser_proxy = event_loop.create_proxy();
     let mut main_webview = Some(main_webview);
@@ -102,6 +130,7 @@ pub(crate) fn run(
     let mut internal_visible = false;
     let mut telegram_visible = false;
     let mut linkedin_visible = false;
+    let mut linkedin_session_state = "unknown".to_string();
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -250,15 +279,68 @@ pub(crate) fn run(
             }) => {
                 let bounds = internal_bounds(x, y, width, height);
                 let mut child_changed = false;
-                if let Some((webview, _)) = &linkedin {
+                if let Some(profile_dir) = imported_profile_dir() {
+                    if visible {
+                        if let Some((webview, _)) = &linkedin {
+                            let _ = webview.set_visible(false);
+                        }
+                        let alive = embedded_brave
+                            .as_ref()
+                            .is_some_and(|embedded| embedded.is_alive());
+                        if alive {
+                            if let Some(embedded) = &embedded_brave {
+                                embedded.position(&main_window, bounds);
+                                let state = classify_title(&embedded.title()).to_string();
+                                if state != linkedin_session_state {
+                                    linkedin_session_state = state;
+                                }
+                                apply_linkedin_session_state(
+                                    main_webview.as_ref(),
+                                    &linkedin_session_state,
+                                );
+                            }
+                        } else {
+                            match EmbeddedBrave::show(
+                                &main_window,
+                                bounds,
+                                &profile_dir,
+                                browser_proxy.clone(),
+                            ) {
+                                Ok(embedded) => {
+                                    embedded_brave = Some(embedded);
+                                }
+                                Err(error) => {
+                                    eprintln!("embedded brave error: {}", error);
+                                    log(
+                                        "error",
+                                        &decode(EVENT_BROWSER_WEBVIEW_ERROR),
+                                        &request_id,
+                                    );
+                                }
+                            }
+                        }
+                    } else if let Some(embedded) = &embedded_brave {
+                        embedded.hide();
+                    }
+                    if linkedin_visible != visible {
+                        linkedin_visible = visible;
+                        child_changed = true;
+                    }
+                } else if let Some((webview, _)) = &linkedin {
                     let _ = webview.set_bounds(bounds);
                     let _ = webview.set_visible(visible);
+                    if visible {
+                        apply_linkedin_session_state(
+                            main_webview.as_ref(),
+                            &linkedin_session_state,
+                        );
+                    }
                     if linkedin_visible != visible {
                         linkedin_visible = visible;
                         child_changed = true;
                     }
                 } else if visible {
-                    match build_linkedin_webview(&main_window, bounds, &request_id) {
+                    match build_linkedin_webview(&main_window, bounds, &request_id, browser_proxy.clone()) {
                         Ok((webview, context)) => {
                             linkedin = Some((webview, context));
                             linkedin_visible = true;
@@ -281,6 +363,10 @@ pub(crate) fn run(
                         true,
                     );
                 }
+            }
+            Event::UserEvent(BrowserEvent::LinkedInSession(state)) => {
+                linkedin_session_state = state;
+                apply_linkedin_session_state(main_webview.as_ref(), &linkedin_session_state);
             }
             Event::UserEvent(BrowserEvent::InternalScroll(delta)) => {
                 scroll.add(delta, Instant::now());
@@ -339,6 +425,9 @@ pub(crate) fn run(
                     stop_phoenix_global(&request_id);
                     drop(internal.take());
                     drop(telegram.take());
+                    if let Some(embedded) = embedded_brave.take() {
+                        embedded.close();
+                    }
                     drop(linkedin.take());
                     drop(browser.take());
                     drop(main_webview.take());

@@ -11,10 +11,10 @@
           Career Control direction
         </h1>
         <p class="muted text-sm text-muted-foreground">
-          Placeholder surface below. Direction only: no collection or sending is live on this page.
+          Brave Personal profile import. Session state is checked from visible markers only; no credential is read or exported.
         </p>
       </div>
-      <ul class="entries list-none m-0 mt-2 p-0 grid grid-cols-1 gap-3 md:grid-cols-3">
+      <ul class="entries list-none m-0 mt-2 p-0 grid grid-cols-1 gap-3 md:grid-cols-4">
         <li class="min-w-0 text-sm">
           <span class="strong font-semibold">Known:</span> {@direction_known}
         </li>
@@ -24,11 +24,79 @@
         <li class="min-w-0 text-sm">
           <span class="strong font-semibold">Readiness check:</span> {@direction_check}
         </li>
+        <li
+          id="career-session"
+          class="min-w-0 text-sm"
+          data-session-state={@session_state}
+          data-session-profile={@session_profile}
+          data-session-locale={@session_locale}
+          aria-live="polite"
+        >
+          <span class="strong font-semibold">Session:</span>
+          <span id="career-session-label">{@session_label}</span>
+          <span class="muted text-muted-foreground">
+            · last checked <span id="career-session-checked">{@session_checked_at}</span>
+          </span>
+          <span id="career-session-action" class="block">{@session_action}</span>
+        </li>
       </ul>
+    </section>
+    <section
+      id="browser-profile-import"
+      class="panel border-b border-(--ds-gray-400) px-4 py-3 md:px-8"
+      aria-labelledby="browser-profile-import-heading"
+    >
+      <div class="flex flex-wrap items-baseline gap-x-6 gap-y-2">
+        <h2 id="browser-profile-import-heading" class="text-sm font-semibold uppercase tracking-wide">
+          Browser profile import
+        </h2>
+        <p id="browser-profile-import-message" class="muted text-sm text-muted-foreground" aria-live="polite">
+          {@import_message}
+        </p>
+      </div>
+      <ul class="entries list-none m-0 mt-2 p-0 grid grid-cols-1 gap-3 md:grid-cols-3">
+        <%= for profile <- @browser_profiles do %>
+          <li class="min-w-0 text-sm" data-browser-profile={profile.name}>
+            <span class="strong font-semibold">{profile.browser} {profile.name}</span>
+            <span class="block muted text-muted-foreground">
+              {profile.dir} · {profile.files} files · {format_bytes(profile.bytes)} · modified {profile.modified_at}
+            </span>
+            <span class="block">
+              {if profile.importable, do: "Importable in this round", else: "Detected only; not imported"}
+            </span>
+          </li>
+        <% end %>
+        <%= if @browser_profiles == [] do %>
+          <li class="min-w-0 text-sm">No Brave profile detected on this machine.</li>
+        <% end %>
+      </ul>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          phx-click="import_profile"
+          disabled={@personal_profile == nil or @import_state == :importing}
+        >
+          {if @import_status, do: "Reimport Brave Personal", else: "Import Brave Personal"}
+        </button>
+        <button type="button" phx-click="open_personal" disabled={@personal_profile == nil}>
+          Show embedded Personal surface
+        </button>
+        <button type="button" phx-click="refresh_session">Check session</button>
+        <%= if @import_status do %>
+          <button type="button" phx-click="remove_import">
+            {if @confirm_remove, do: "Confirm remove imported copy", else: "Remove imported copy"}
+          </button>
+        <% end %>
+      </div>
+      <p class="muted mt-2 text-sm text-muted-foreground">
+        Import is an opaque copy inside this machine, caches excluded, original untouched.
+        Encrypted session state stays bound to the original Brave Personal profile, so the signed-in surface is embedded below from that profile without a new sign-in.
+      </p>
     </section>
     <div
       id="linkedin-internal"
       data-visible="true"
+      style="height:calc(100vh - 500px);min-height:220px"
       phx-hook="BrowserOpener"
       data-direction-known={@direction_known}
       data-direction-to-discover={@direction_to_discover}

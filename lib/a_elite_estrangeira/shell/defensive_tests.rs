@@ -19,7 +19,7 @@ use crate::shell::scripts::{ERROR_HTML, TELEGRAM_CLONE_JS};
 use crate::shell::security::{delete_marker_file, read_marker_file, write_marker_file};
 use crate::shell::util::unix_now;
 use crate::shell::webviews::{
-    BROWSER_ARGS, LINKEDIN_URL, TELEGRAM_URL,
+    BROWSER_ARGS, LINKEDIN_SESSION_JS, LINKEDIN_URL, TELEGRAM_URL,
     linkedin_navigation_allowed, profile_base_dir, telegram_navigation_allowed,
 };
 
@@ -670,7 +670,7 @@ fn linkedin_child_has_no_injected_dark() {
     }
     assert!(
         linkedin.contains(
-            "with_light_theme(with_browser_args(builder, browser_args_with_cdp_offset(4)))"
+            "with_light_theme(with_browser_args(builder, linkedin_browser_args()))"
         ),
         "linkedin light theme wiring missing"
     );
@@ -678,6 +678,33 @@ fn linkedin_child_has_no_injected_dark() {
         webviews.contains("ipc_origin_allowed(url, &[(\"https\", \"www.linkedin.com\", Some(443))])"),
         "linkedin allowlist must stay intact"
     );
+}
+
+
+#[test]
+fn linkedin_session_health_uses_visible_markers_only() {
+    for needle in [
+        "location.hostname!=='www.linkedin.com'",
+        "input[type=\"password\"]",
+        "global-nav__me",
+        "linkedin_session\\n",
+        "setInterval(report,5000)",
+    ] {
+        assert!(LINKEDIN_SESSION_JS.contains(needle), "session marker missing: {needle}");
+    }
+    for forbidden in ["document.cookie", "localStorage", "sessionStorage", "location.search"] {
+        assert!(
+            !LINKEDIN_SESSION_JS.contains(forbidden),
+            "session health must not read {forbidden}"
+        );
+    }
+    let webviews = include_str!("webviews.rs");
+    let event_loop = include_str!("event_loop.rs");
+    assert!(webviews.contains("profile_data_dir(\"linkedin\")"));
+    assert!(webviews.contains("--lang=pt-BR --accept-lang=pt-BR"));
+    assert!(webviews.contains("BrowserEvent::LinkedInSession(state.to_string())"));
+    assert!(event_loop.contains("career-session-label"));
+    assert!(event_loop.contains("Checkpoint and 2FA stay manual."));
 }
 
 #[test]
@@ -757,7 +784,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
     let telegram = segment(
         webviews,
         "pub(crate) fn build_telegram_webview",
-        "// Third child slot: LinkedIn.",
+        "pub(crate) const LINKEDIN_URL",
     );
     for needle in [
         "proxy: EventLoopProxy<BrowserEvent>,",

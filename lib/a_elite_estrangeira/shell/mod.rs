@@ -4,6 +4,7 @@ pub(crate) mod constants;
 pub(crate) mod crypto;
 #[cfg(test)]
 pub(crate) mod defensive_tests;
+pub(crate) mod embedded_brave;
 pub(crate) mod event_loop;
 pub(crate) mod ipc;
 pub(crate) mod overlay;
