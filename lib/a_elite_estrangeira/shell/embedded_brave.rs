@@ -138,7 +138,7 @@ mod windows_impl {
         | WS_BORDER
         | WS_DLGFRAME;
     const SWP_FRAMECHANGED: u32 = 0x0020;
-    const SWP_SHOWWINDOW: u32 = 0x0040;
+    const SWP_NOACTIVATE: u32 = 0x0010;
     const SW_HIDE: i32 = 0;
     const SW_SHOW: i32 = 5;
     const WM_CLOSE: u32 = 0x0010;
@@ -237,6 +237,8 @@ mod windows_impl {
             let exe = brave_exe().ok_or_else(|| "brave executable not found".to_string())?;
             std::process::Command::new(exe)
                 .arg(format!("--profile-directory={profile_dir}"))
+                .arg("--window-position=-32000,-32000")
+                .arg("--window-size=800,600")
                 .arg("--app=https://www.linkedin.com/feed/")
                 .spawn()
                 .map_err(|error| error.to_string())?;
@@ -263,10 +265,13 @@ mod windows_impl {
                 if found.is_some() {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                std::thread::sleep(Duration::from_millis(25));
             }
 
             let hwnd = found.ok_or_else(|| "embedded brave window not found".to_string())?;
+            unsafe {
+                ShowWindow(hwnd as Hwnd, SW_HIDE);
+            }
             let embedded = Self { hwnd };
             embedded.embed(main_window);
             embedded.position(main_window, bounds);
@@ -278,7 +283,15 @@ mod windows_impl {
             let child = self.hwnd as Hwnd;
             unsafe {
                 let style = GetWindowLongPtrW(child, GWL_STYLE);
-                let stripped = (style & !FRAME_STRIP) | WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
+                let visible_bit = if IsWindowVisible(child) != 0 {
+                    WS_VISIBLE
+                } else {
+                    0
+                };
+                let stripped = (style & !FRAME_STRIP & !WS_VISIBLE)
+                    | WS_CHILD
+                    | visible_bit
+                    | WS_CLIPSIBLINGS;
                 if stripped != style {
                     SetWindowLongPtrW(child, GWL_STYLE, stripped);
                 }
@@ -353,7 +366,6 @@ mod windows_impl {
             let height = (size.height * scale).round().max(1.0) as i32;
             let (inset_left, inset_top, inset_right, inset_bottom) = self.content_insets();
             unsafe {
-                ShowWindow(self.hwnd as Hwnd, SW_SHOW);
                 SetWindowPos(
                     self.hwnd as Hwnd,
                     std::ptr::null_mut(),
@@ -361,7 +373,7 @@ mod windows_impl {
                     y - inset_top,
                     width + inset_left + inset_right,
                     height + inset_top + inset_bottom,
-                    SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                    SWP_FRAMECHANGED | SWP_NOACTIVATE,
                 );
                 let region = CreateRectRgn(
                     inset_left,
@@ -372,6 +384,7 @@ mod windows_impl {
                 if !region.is_null() {
                     SetWindowRgn(self.hwnd as Hwnd, region, 1);
                 }
+                ShowWindow(self.hwnd as Hwnd, SW_SHOW);
             }
         }
 
