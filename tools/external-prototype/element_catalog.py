@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from typing import Any, Iterable
 
 
-MODULE_NAME = "ranorex-spy"
+MODULE_NAME = "element-spy"
 MODULE_VERSION = "1.1.0"
 
 
-RANOREX_NODE_NAME: dict[str, list[str]] = {
+NODE_NAME: dict[str, list[str]] = {
     "Roles": [
         "button",
         "cell",
@@ -156,7 +156,7 @@ RANOREX_NODE_NAME: dict[str, list[str]] = {
 }
 
 
-RANOREX_AXIS: list[str] = [
+AXIS: list[str] = [
     "child",
     "descendant-or-self",
     "ancestor",
@@ -334,7 +334,7 @@ def _infer_role_hints(node_name: str | None, attributes: dict[str, Any] | None) 
 
 def _catalog_lookup() -> dict[str, tuple[str, str]]:
     lookup: dict[str, tuple[str, str]] = {}
-    for category, values in RANOREX_NODE_NAME.items():
+    for category, values in NODE_NAME.items():
         for value in values:
             for variant in _variants(value):
                 lookup[variant] = (category, value)
@@ -342,11 +342,11 @@ def _catalog_lookup() -> dict[str, tuple[str, str]]:
 
 
 NODE_LOOKUP = _catalog_lookup()
-AXIS_LOOKUP = {variant: axis for axis in RANOREX_AXIS for variant in _variants(axis)}
+AXIS_LOOKUP = {variant: axis for axis in AXIS for variant in _variants(axis)}
 
 
 def _detect_catalog_matches(text_entries: Iterable[tuple[str, str]]) -> dict[str, list[MatchDetail]]:
-    grouped: dict[str, list[MatchDetail]] = {category: [] for category in RANOREX_NODE_NAME}
+    grouped: dict[str, list[MatchDetail]] = {category: [] for category in NODE_NAME}
     seen: set[tuple[str, str, str]] = set()
 
     for source, raw in text_entries:
@@ -492,7 +492,7 @@ def _detect_axis_matches(text_entries: Iterable[tuple[str, str]]) -> list[MatchD
     return matches
 
 
-def inspect_ranorex_metadata(
+def inspect_element_metadata(
     *,
     locator: str | None = None,
     node_name: str | None = None,
@@ -550,14 +550,14 @@ def inspect_ranorex_metadata(
             "Roles": {
                 "used": used_roles,
                 "count": len(used_roles),
-                "catalog": RANOREX_NODE_NAME["Roles"],
+                "catalog": NODE_NAME["Roles"],
             },
             "groups": node_name_groups,
         },
         "axis": {
             "used": [match.as_dict() for match in axis_matches],
                 "count": len(axis_matches),
-                "catalog": RANOREX_AXIS,
+                "catalog": AXIS,
             },
         "input": {
             "locator": locator,
@@ -572,8 +572,8 @@ def inspect_ranorex_metadata(
 
     if include_catalog:
         payload["catalog"] = {
-            "node_name": RANOREX_NODE_NAME,
-            "axis": RANOREX_AXIS,
+            "node_name": NODE_NAME,
+            "axis": AXIS,
             "aliases": ALIASES,
         }
 
@@ -593,9 +593,9 @@ def inspect_ranorex_metadata(
 
 def _build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="ranorex-spy",
+        prog="element-spy",
         description=(
-            "Resolve Node Name and Axis debug metadata using the Ranorex-style catalogs "
+            "Resolve Node Name and Axis debug metadata using the element catalogs "
             "defined for Roles, technology groups, and axis relationships."
         ),
     )
@@ -627,7 +627,7 @@ def main() -> None:
     parser = _build_argument_parser()
     args = parser.parse_args()
 
-    payload = inspect_ranorex_metadata(
+    payload = inspect_element_metadata(
         locator=args.locator,
         node_name=args.node_name,
         role_hint=args.role_hint,

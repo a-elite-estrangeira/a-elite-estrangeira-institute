@@ -1006,9 +1006,9 @@ def _dispatch(cdp, command, parsed, timeout):
             import element_catalog
             emit({
                 "families": {name: len(values) for name, values
-                             in element_catalog.RANOREX_NODE_NAME.items()},
-                "nodeName": element_catalog.RANOREX_NODE_NAME,
-                "axis": element_catalog.RANOREX_AXIS,
+                             in element_catalog.NODE_NAME.items()},
+                "nodeName": element_catalog.NODE_NAME,
+                "axis": element_catalog.AXIS,
                 "aliases": element_catalog.ALIASES,
                 "htmlRoles": element_catalog.HTML_ROLE_ALIASES,
                 "inputRoles": element_catalog.INPUT_ROLE_ALIASES,
