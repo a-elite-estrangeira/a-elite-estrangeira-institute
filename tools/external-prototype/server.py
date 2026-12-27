@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+import base64
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+HELPER = os.environ.get("ELITE_AGENT_HELPER") or str(BASE_DIR / "agent.py")
+CDP_HELPER = os.environ.get("ILLUMINATI_CDP_HELPER") or str(BASE_DIR / "cdp.py")
+CDP_PYTHON = (os.environ.get("ILLUMINATI_CDP_PYTHON")
+              or (sys.executable if os.name == "nt" else "python"))
+try:
+    TIMEOUT = float(os.environ.get("ELITE_AGENT_TIMEOUT", "150"))
+    if TIMEOUT <= 0:
+        TIMEOUT = 150.0
+except ValueError:
+    TIMEOUT = 150.0
+
+_STR = {"type": "string"}
+_INT = {"type": "integer"}
+_NUM = {"type": "number"}
+_BOOL = {"type": "boolean"}
+
+
+def _agent_schema(properties, required=()):
+    return {"type": "object", "properties": properties,
+            "required": list(required), "additionalProperties": True}
+
+
+def _cdp_schema(properties, required=()):
+    return {"type": "object", "properties": properties,
+            "required": list(required), "additionalProperties": False}
+
+
+_PATH = {"path": _STR}
+TOOL_SCHEMAS = {
+    "read_file": _agent_schema(dict(_PATH), ["path"]),
+    "write_file": _agent_schema({"path": _STR, "content": _STR},
+                                ["path", "content"]),
+    "edit_file": _agent_schema(
+        {"path": _STR, "old_text": _STR, "new_text": _STR,
+         "old": _STR, "new": _STR}, ["path"]),
+    "list_directory": _agent_schema(dict(_PATH), ["path"]),
+    "create_directory": _agent_schema(dict(_PATH), ["path"]),
+    "move_file": _agent_schema(
+        {"source": _STR, "destination": _STR, "src": _STR, "dst": _STR,
+         "path": _STR, "new_path": _STR}),
+    "delete_path": _agent_schema(dict(_PATH), ["path"]),
+    "search_files": _agent_schema(
+        {"path": _STR, "pattern": _STR, "query": _STR, "glob": _STR}),
+    "get_file_info": _agent_schema(dict(_PATH), ["path"]),
+    "execute_command": _agent_schema({"command": _STR, "cwd": _STR},
+                                     ["command"]),
+    "list_processes": _agent_schema({"name": _STR, "filter": _STR}),
+    "kill_process": _agent_schema({"pid": _INT, "name": _STR}),
+    "clean_temp": _agent_schema({"path": _STR, "older_than_days": _NUM}),
+    "index_files": _agent_schema({"path": _STR, "root": _STR}),
+    "search_index": _agent_schema({"query": _STR, "pattern": _STR},
+                                  ["query"]),
+    "verify_audit": _agent_schema(dict(_PATH)),
+    "capture_baseline": _agent_schema({"path": _STR, "name": _STR}),
+    "check_baseline": _agent_schema({"path": _STR, "name": _STR}),
+    "sniff_log": _agent_schema({"path": _STR, "lines": _INT,
+                                "tail": _INT}),
+    "screenshot": _agent_schema({"path": _STR, "window": _STR}),
+    "ui_elements": _agent_schema({"window": _STR, "title": _STR}),
+    "click": _agent_schema({"x": _NUM, "y": _NUM, "button": _STR,
+                            "double": _BOOL}),
+    "type_text": _agent_schema({"text": _STR}, ["text"]),
+    "press_key": _agent_schema({"key": _STR, "keys": _STR}, ["key"]),
+    "find_template": _agent_schema(
+        {"path": _STR, "template": _STR, "image": _STR,
+         "threshold": _NUM}),
+    "cdp_targets": _cdp_schema({}),
+    "cdp_eval": _cdp_schema({"expression": _STR}, ["expression"]),
+    "cdp_click": _cdp_schema({"selector": _STR}, ["selector"]),
+    "cdp_text": _cdp_schema({"selector": _STR}, ["selector"]),
+    "cdp_screenshot": _cdp_schema({"path": _STR}, ["path"]),
+    "cdp_query": _cdp_schema({"selector": _STR}, ["selector"]),
+    "cdp_mouse_click": _cdp_schema({"selector": _STR}, ["selector"]),
+    "cdp_wait_for": _cdp_schema({"selector": _STR}, ["selector"]),
+    "cdp_spy": _cdp_schema({}),
+    "cdp_catalog": _cdp_schema({}),
+    "cdp_find": _cdp_schema({"role": _STR, "text": _STR}, ["role"]),
+    "cdp_act": _cdp_schema({"role": _STR, "text": _STR}, ["role", "text"]),
+    "cdp_watch": _cdp_schema({"seconds": _NUM}),
+    "cdp_path": _cdp_schema({"role": _STR, "text": _STR}, ["role", "text"]),
+    "cdp_heal": _cdp_schema({"role": _STR, "text": _STR}, ["role", "text"]),
+    "cdp_record": _cdp_schema({"seconds": _NUM}, ["seconds"]),
+    "cdp_replay": _cdp_schema({"steps": {"type": "array"}}, ["steps"]),
+    "cdp_desktop": _cdp_schema({}),
+    "cdp_desktop_find": _cdp_schema({"text": _STR}, ["text"]),
+    "cdp_desktop_act": _cdp_schema({"text": _STR}, ["text"]),
+    "cdp_heal_image": _cdp_schema({"path": _STR}, ["path"]),
+}
+TOOLS = list(TOOL_SCHEMAS)
+CDP_ARG = {"eval": "expression", "screenshot": "path",
+           "find": "role", "act": "role", "path": "role",
+           "heal": "role", "desktop_find": "text",
+           "desktop_act": "text", "heal_image": "path"}
+
+
+def _error(mid: object, code: int, message: str) -> dict:
+    return {"jsonrpc": "2.0", "id": mid,
+            "error": {"code": code, "message": message}}
+
+
+def _result(mid: object, result: object) -> dict:
+    return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def _type_ok(value: object, schema: dict) -> bool:
+    kind = schema.get("type")
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if kind == "number":
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool))
+    if kind == "boolean":
+        return isinstance(value, bool)
+    return True
+
+
+def validate_arguments(name: str, arguments: dict) -> str | None:
+    schema = TOOL_SCHEMAS[name]
+    properties = schema["properties"]
+    for key in schema["required"]:
+        if key not in arguments:
+            return "missing required argument: " + key
+    if name.startswith("cdp_"):
+        for key in arguments:
+            if key not in properties:
+                return "unexpected argument: " + str(key)
+    for key, value in arguments.items():
+        if key in properties and not _type_ok(value, properties[key]):
+            return ("argument %s must be %s"
+                    % (key, properties[key]["type"]))
+    if name.startswith("cdp_"):
+        for key in schema["required"]:
+            if not arguments[key].strip():
+                return "argument %s must not be empty" % key
+    return None
+
+
+def call_agent(tool: str, arguments: dict) -> dict:
+    try:
+        proc = subprocess.run(
+            [sys.executable, HELPER, "POST", "/" + tool],
+            input=json.dumps(arguments or {}, ensure_ascii=False),
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        return ("helper timed out after %ss calling %s"
+                % (TIMEOUT, tool)), True
+    except OSError as exc:
+        return "helper failed to start: %s" % exc, True
+    text = (proc.stdout or "").strip() or (proc.stderr or "").strip()
+    if proc.returncode != 0:
+        return text or ("helper exited with code %s" % proc.returncode), True
+    if not text:
+        return "helper returned no output", True
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return text, False
+    if isinstance(payload, dict):
+        if payload.get("ok") is False:
+            return text, True
+        exit_code = payload.get("exit_code")
+        if isinstance(exit_code, int) and exit_code != 0:
+            return text, True
+    return text, False
+
+
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def build_cdp_command(sub: str, arg: str = "", extra: str = "") -> str:
+    parts = ["&", _ps_quote(CDP_PYTHON), _ps_quote(CDP_HELPER),
+             _ps_quote(sub)]
+    if sub == "eval":
+        parts[3] = _ps_quote("eval64")
+        parts.append(_ps_quote(
+            base64.b64encode(arg.encode("utf-8")).decode("ascii")))
+    elif arg:
+        parts.append(_ps_quote(arg))
+    if extra:
+        parts.append(_ps_quote(extra))
+    return " ".join(parts)
+
+
+def handle(message: dict) -> dict | None:
+    if not isinstance(message, dict):
+        return _error(None, -32600, "invalid request: not an object")
+    if "id" not in message:
+        return None
+    mid = message["id"]
+    if isinstance(mid, bool) or not isinstance(mid, (str, int, float,
+                                                     type(None))):
+        return _error(None, -32600, "invalid request: bad id")
+    if message.get("jsonrpc", "2.0") != "2.0":
+        return _error(mid, -32600, "invalid request: jsonrpc must be 2.0")
+    method = message.get("method")
+    if not isinstance(method, str) or not method:
+        return _error(mid, -32600, "invalid request: method required")
+    params = message.get("params", {})
+    if not isinstance(params, dict):
+        return _error(mid, -32602, "invalid params: must be an object")
+    if method == "initialize":
+        return _result(mid, {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "elite-windows-agent",
+                           "version": "0.1.0"}})
+    if method == "ping":
+        return _result(mid, {})
+    if method == "tools/list":
+        return _result(mid, {"tools": [
+            {"name": name,
+             "description": "Elite Windows Agent tool " + name,
+             "inputSchema": TOOL_SCHEMAS[name]}
+            for name in TOOLS]})
+    if method == "tools/call":
+        name = params.get("name")
+        if not isinstance(name, str) or not name:
+            return _error(mid, -32602, "invalid params: name required")
+        if name not in TOOL_SCHEMAS:
+            return _error(mid, -32602, "unknown tool " + name)
+        arguments = params.get("arguments", {})
+        if not isinstance(arguments, dict):
+            return _error(mid, -32602,
+                          "invalid params: arguments must be an object")
+        problem = validate_arguments(name, arguments)
+        if problem:
+            return _error(mid, -32602, "invalid params: " + problem)
+        if name.startswith("cdp_"):
+            sub = name[4:]
+            arg = arguments.get(CDP_ARG.get(sub, "selector"), "")
+            extra = ""
+            if sub == "replay":
+                sub = "replay64"
+                arg = base64.b64encode(json.dumps(
+                    arguments.get("steps", [])).encode("utf-8")
+                ).decode("ascii")
+            elif sub in ("find", "act", "path", "heal"):
+                extra = arguments.get("text", "")
+            elif sub in ("watch", "record") and arguments.get("seconds") is not None:
+                arg = str(arguments["seconds"])
+            command = build_cdp_command(sub, arg, extra)
+            text, is_error = call_agent("execute_command",
+                                        {"command": command})
+        else:
+            text, is_error = call_agent(name, arguments)
+        return _result(mid, {
+            "content": [{"type": "text", "text": text}],
+            "isError": is_error})
+    return _error(mid, -32601, "method not found")
+
+
+def _send(response: dict) -> None:
+    data = json.dumps(response, ensure_ascii=False).encode("utf-8")
+    sys.stdout.buffer.write(data + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def main() -> None:
+    for raw in sys.stdin.buffer:
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            line = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            _send(_error(None, -32700, "parse error: invalid UTF-8"))
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            _send(_error(None, -32700, "parse error"))
+            continue
+        try:
+            response = handle(message)
+        except Exception as exc:
+            mid = message.get("id") if isinstance(message, dict) else None
+            response = _error(mid, -32603, "internal error: %s" % exc)
+        if response is not None:
+            try:
+                _send(response)
+            except BrokenPipeError:
+                return
+
+
+if __name__ == "__main__":
+    main()
