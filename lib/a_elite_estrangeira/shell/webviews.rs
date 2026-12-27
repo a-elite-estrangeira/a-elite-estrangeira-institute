@@ -747,7 +747,9 @@ pub(crate) fn build_browser_webview(
 }
 
 pub(crate) fn is_local_url(url: &str) -> bool {
-    url == decode(INITIAL_URL).as_str()
+    url == "about:blank"
+        || url.starts_with("data:text/html")
+        || url == decode(INITIAL_URL).as_str()
         || is_local_base(url, &decode(PHOENIX_URL))
         || is_local_base(url, &decode(LOOPBACK_URL))
 }

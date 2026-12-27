@@ -174,20 +174,48 @@ pub struct HostVariantSummary {
 
 pub fn summarize_host_variant(file_name: &str, content: &str) -> HostVariantSummary {
     let mut summary = HostVariantSummary::default();
-    let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+    let mut lines = 0usize;
+    let mut executable_lines = 0usize;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        lines += 1;
+        let bytes = trimmed.as_bytes();
+        if bytes.len() >= 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe") {
+            executable_lines += 1;
+        }
+    }
     match file_name.to_lowercase().as_str() {
         "processlist.txt" | "processes.txt" => {
-            summary.process_lines = lines.len();
-            summary.executable_process_lines = lines
-                .iter()
-                .filter(|l| l.trim().to_lowercase().ends_with(".exe"))
-                .count();
+            summary.process_lines = lines;
+            summary.executable_process_lines = executable_lines;
         }
-        "installedsoftware.txt" | "software.txt" => summary.software_lines = lines.len(),
-        "environment.txt" => summary.environment_keys = lines.len(),
-        "brute.txt" => summary.brute_lines = lines.len(),
+        "installedsoftware.txt" | "software.txt" => summary.software_lines = lines,
+        "environment.txt" => summary.environment_keys = lines,
+        "brute.txt" => summary.brute_lines = lines,
         "pc_info.json" | "log_info.json" | "log.json" => summary.host_json_present = true,
         _ => {}
     }
     summary
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_variant_counts_without_collecting_lines() {
+        let summary = summarize_host_variant(
+            "ProcessList.txt",
+            "explorer.exe\n\n  chrome.EXE  \nnotes.txt\n",
+        );
+        assert_eq!(summary.process_lines, 3);
+        assert_eq!(summary.executable_process_lines, 2);
+        let software = summarize_host_variant("software.txt", "a\n\nb\n");
+        assert_eq!(software.software_lines, 2);
+        let host = summarize_host_variant("log.json", "{}");
+        assert!(host.host_json_present);
+    }
 }

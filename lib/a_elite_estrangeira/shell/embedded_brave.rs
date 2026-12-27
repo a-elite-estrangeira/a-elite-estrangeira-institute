@@ -45,11 +45,91 @@ pub(crate) fn imported_profile_dir() -> Option<String> {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy)]
+pub(crate) struct SurfaceState {
+    hwnd: Option<isize>,
+    desired_visible: bool,
+    closed: bool,
+    failed: bool,
+    bounds: (f64, f64, f64, f64),
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl SurfaceState {
+    fn pending(bounds: (f64, f64, f64, f64)) -> Self {
+        Self {
+            hwnd: None,
+            desired_visible: true,
+            closed: false,
+            failed: false,
+            bounds,
+        }
+    }
+
+    fn is_alive(&self, window_alive: bool) -> bool {
+        !self.closed && !self.failed && (self.hwnd.is_none() || window_alive)
+    }
+
+    fn request_position(&mut self, bounds: (f64, f64, f64, f64)) -> Option<isize> {
+        self.bounds = bounds;
+        self.desired_visible = true;
+        if self.closed || self.failed {
+            None
+        } else {
+            self.hwnd
+        }
+    }
+
+    fn found(&mut self, hwnd: isize) -> bool {
+        if self.closed {
+            return false;
+        }
+        self.hwnd = Some(hwnd);
+        self.desired_visible
+    }
+
+    fn mark_failed(&mut self) {
+        if !self.closed {
+            self.failed = true;
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy, Default)]
+struct InsetsCache {
+    scale_bits: Option<u64>,
+    insets: Option<(i32, i32, i32, i32)>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl InsetsCache {
+    fn get(&self, scale: f64) -> Option<(i32, i32, i32, i32)> {
+        if self.scale_bits == Some(scale.to_bits()) {
+            self.insets
+        } else {
+            None
+        }
+    }
+
+    fn store(&mut self, scale: f64, insets: (i32, i32, i32, i32)) {
+        self.scale_bits = Some(scale.to_bits());
+        self.insets = Some(insets);
+    }
+
+    fn invalidate(&mut self) {
+        self.scale_bits = None;
+        self.insets = None;
+    }
+}
+
 #[cfg(windows)]
 mod windows_impl {
     use super::*;
     use std::collections::HashSet;
     use std::ffi::c_void;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use tao::platform::windows::WindowExtWindows;
 
@@ -143,9 +223,17 @@ mod windows_impl {
     const SW_SHOW: i32 = 5;
     const WM_CLOSE: u32 = 0x0010;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const SEARCH_DEADLINE: Duration = Duration::from_secs(20);
+    const SEARCH_INTERVAL: Duration = Duration::from_millis(25);
+    const TITLE_INTERVAL: Duration = Duration::from_secs(2);
+
+    struct Shared {
+        state: Mutex<SurfaceState>,
+        insets: Mutex<InsetsCache>,
+    }
 
     pub(crate) struct EmbeddedBrave {
-        hwnd: isize,
+        shared: Arc<Shared>,
     }
 
     extern "system" fn collect_window(hwnd: Hwnd, lparam: isize) -> i32 {
@@ -226,6 +314,107 @@ mod windows_impl {
         candidates.into_iter().find(|path| path.is_file())
     }
 
+    fn logical_bounds(main_window: &Window, bounds: Rect) -> (f64, f64, f64, f64) {
+        let scale = main_window.scale_factor();
+        let position = bounds.position.to_logical::<f64>(scale);
+        let size = bounds.size.to_logical::<f64>(scale);
+        (position.x, position.y, size.width, size.height)
+    }
+
+    fn watch_title(shared: Arc<Shared>, proxy: tao::event_loop::EventLoopProxy<BrowserEvent>) {
+        std::thread::spawn(move || {
+            let mut last = String::new();
+            loop {
+                let (hwnd, desired_visible, closed) = {
+                    let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                    (state.hwnd, state.desired_visible, state.closed)
+                };
+                if closed {
+                    break;
+                }
+                let Some(hwnd) = hwnd else {
+                    break;
+                };
+                if unsafe { IsWindow(hwnd as Hwnd) } == 0 {
+                    break;
+                }
+                if desired_visible {
+                    let session = classify_title(&window_text(hwnd)).to_string();
+                    if session != last {
+                        last = session.clone();
+                        let _ = proxy.send_event(BrowserEvent::LinkedInSession(session));
+                    }
+                }
+                std::thread::sleep(TITLE_INTERVAL);
+            }
+        });
+    }
+
+    fn search_window(
+        before: HashSet<isize>,
+        shared: Arc<Shared>,
+        proxy: tao::event_loop::EventLoopProxy<BrowserEvent>,
+    ) {
+        let deadline = Instant::now() + SEARCH_DEADLINE;
+        let mut found = None;
+        while Instant::now() < deadline {
+            for hwnd in top_level_windows() {
+                if before.contains(&hwnd) {
+                    continue;
+                }
+                if unsafe { IsWindowVisible(hwnd as Hwnd) } == 0 {
+                    continue;
+                }
+                if window_class(hwnd) != "Chrome_WidgetWin_1" {
+                    continue;
+                }
+                if !process_is_brave(hwnd) {
+                    continue;
+                }
+                found = Some(hwnd);
+                break;
+            }
+            if found.is_some() {
+                break;
+            }
+            std::thread::sleep(SEARCH_INTERVAL);
+        }
+        let Some(hwnd) = found else {
+            shared
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .mark_failed();
+            eprintln!("embedded brave window not found");
+            return;
+        };
+        unsafe {
+            ShowWindow(hwnd as Hwnd, SW_HIDE);
+        }
+        let (announce, bounds, closed) = {
+            let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let announce = state.found(hwnd);
+            (announce, state.bounds, state.closed)
+        };
+        if closed {
+            unsafe {
+                PostMessageW(hwnd as Hwnd, WM_CLOSE, 0, 0);
+            }
+            return;
+        }
+        watch_title(Arc::clone(&shared), proxy.clone());
+        if announce {
+            let (x, y, width, height) = bounds;
+            let _ = proxy.send_event(BrowserEvent::LinkedIn {
+                visible: true,
+                x,
+                y,
+                width,
+                height,
+            });
+        }
+    }
+
     impl EmbeddedBrave {
         pub(crate) fn show(
             main_window: &Window,
@@ -242,45 +431,20 @@ mod windows_impl {
                 .arg("--app=https://www.linkedin.com/feed/")
                 .spawn()
                 .map_err(|error| error.to_string())?;
-
-            let deadline = Instant::now() + Duration::from_secs(20);
-            let mut found = None;
-            while Instant::now() < deadline {
-                for hwnd in top_level_windows() {
-                    if before.contains(&hwnd) {
-                        continue;
-                    }
-                    if unsafe { IsWindowVisible(hwnd as Hwnd) } == 0 {
-                        continue;
-                    }
-                    if window_class(hwnd) != "Chrome_WidgetWin_1" {
-                        continue;
-                    }
-                    if !process_is_brave(hwnd) {
-                        continue;
-                    }
-                    found = Some(hwnd);
-                    break;
-                }
-                if found.is_some() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-
-            let hwnd = found.ok_or_else(|| "embedded brave window not found".to_string())?;
-            unsafe {
-                ShowWindow(hwnd as Hwnd, SW_HIDE);
-            }
-            let embedded = Self { hwnd };
-            embedded.embed(main_window);
-            embedded.position(main_window, bounds);
-            embedded.watch_title(proxy);
-            Ok(embedded)
+            let shared = Arc::new(Shared {
+                state: Mutex::new(SurfaceState::pending(logical_bounds(main_window, bounds))),
+                insets: Mutex::new(InsetsCache::default()),
+            });
+            let search_shared = Arc::clone(&shared);
+            std::thread::Builder::new()
+                .name("embedded-brave-search".to_string())
+                .spawn(move || search_window(before, search_shared, proxy))
+                .map_err(|error| error.to_string())?;
+            Ok(Self { shared })
         }
 
-        fn strip_frame_style(&self) {
-            let child = self.hwnd as Hwnd;
+        fn strip_frame_style(&self, hwnd: isize) {
+            let child = hwnd as Hwnd;
             unsafe {
                 let style = GetWindowLongPtrW(child, GWL_STYLE);
                 let visible_bit = if IsWindowVisible(child) != 0 {
@@ -304,24 +468,30 @@ mod windows_impl {
             }
         }
 
-        fn embed(&self, main_window: &Window) {
-            let child = self.hwnd as Hwnd;
-            let parent = main_window.hwnd() as Hwnd;
-            self.strip_frame_style();
+        fn embed(&self, main_window: &Window, hwnd: isize) {
             unsafe {
-                SetParent(child, parent);
+                ShowWindow(hwnd as Hwnd, SW_HIDE);
             }
+            self.strip_frame_style(hwnd);
+            unsafe {
+                SetParent(hwnd as Hwnd, main_window.hwnd() as Hwnd);
+            }
+            self.shared
+                .insets
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .invalidate();
         }
 
-        fn content_insets(&self) -> (i32, i32, i32, i32) {
+        fn measured_insets(&self, hwnd: isize) -> Option<(i32, i32, i32, i32)> {
             let mut outer = RectWin::default();
-            if unsafe { GetWindowRect(self.hwnd as Hwnd, &mut outer) } == 0 {
-                return (7, 30, 7, 7);
+            if unsafe { GetWindowRect(hwnd as Hwnd, &mut outer) } == 0 {
+                return None;
             }
             let mut children: Vec<isize> = Vec::new();
             unsafe {
                 EnumChildWindows(
-                    self.hwnd as Hwnd,
+                    hwnd as Hwnd,
                     collect_window,
                     &mut children as *mut Vec<isize> as isize,
                 );
@@ -343,31 +513,70 @@ mod windows_impl {
                     && (0..=16).contains(&right)
                     && (0..=16).contains(&bottom)
                 {
-                    return (left, top, right, bottom);
+                    return Some((left, top, right, bottom));
                 }
             }
-            (7, 30, 7, 7)
+            None
+        }
+
+        fn content_insets(&self, hwnd: isize, scale: f64) -> (i32, i32, i32, i32) {
+            if let Some(insets) = self
+                .shared
+                .insets
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(scale)
+            {
+                return insets;
+            }
+            match self.measured_insets(hwnd) {
+                Some(insets) => {
+                    self.shared
+                        .insets
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .store(scale, insets);
+                    insets
+                }
+                None => (7, 30, 7, 7),
+            }
         }
 
         pub(crate) fn position(&self, main_window: &Window, bounds: Rect) {
-            if unsafe { IsWindow(self.hwnd as Hwnd) } == 0 {
+            let logical = logical_bounds(main_window, bounds);
+            let hwnd = {
+                let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                state.request_position(logical)
+            };
+            let Some(hwnd) = hwnd else {
+                return;
+            };
+            if unsafe { IsWindow(hwnd as Hwnd) } == 0 {
+                self.shared
+                    .state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .mark_failed();
                 return;
             }
-            if unsafe { GetParent(self.hwnd as Hwnd) } != main_window.hwnd() as Hwnd {
-                self.embed(main_window);
+            let was_visible = unsafe { IsWindowVisible(hwnd as Hwnd) } != 0;
+            let reparented =
+                unsafe { GetParent(hwnd as Hwnd) } != main_window.hwnd() as Hwnd;
+            if reparented {
+                self.embed(main_window, hwnd);
             }
-            self.strip_frame_style();
+            self.strip_frame_style(hwnd);
             let scale = main_window.scale_factor();
-            let position = bounds.position.to_logical::<f64>(scale);
-            let size = bounds.size.to_logical::<f64>(scale);
-            let x = (position.x * scale).round() as i32;
-            let y = (position.y * scale).round() as i32;
-            let width = (size.width * scale).round().max(1.0) as i32;
-            let height = (size.height * scale).round().max(1.0) as i32;
-            let (inset_left, inset_top, inset_right, inset_bottom) = self.content_insets();
+            let (x_logical, y_logical, width_logical, height_logical) = logical;
+            let x = (x_logical * scale).round() as i32;
+            let y = (y_logical * scale).round() as i32;
+            let width = (width_logical * scale).round().max(1.0) as i32;
+            let height = (height_logical * scale).round().max(1.0) as i32;
+            let (inset_left, inset_top, inset_right, inset_bottom) =
+                self.content_insets(hwnd, scale);
             unsafe {
                 SetWindowPos(
-                    self.hwnd as Hwnd,
+                    hwnd as Hwnd,
                     std::ptr::null_mut(),
                     x - inset_left,
                     y - inset_top,
@@ -382,52 +591,62 @@ mod windows_impl {
                     inset_top + height,
                 );
                 if !region.is_null() {
-                    SetWindowRgn(self.hwnd as Hwnd, region, 1);
+                    SetWindowRgn(hwnd as Hwnd, region, 1);
                 }
-                ShowWindow(self.hwnd as Hwnd, SW_SHOW);
+                if reparented || !was_visible {
+                    ShowWindow(hwnd as Hwnd, SW_SHOW);
+                }
             }
         }
 
         pub(crate) fn hide(&self) {
-            if unsafe { IsWindow(self.hwnd as Hwnd) } != 0 {
-                unsafe {
-                    ShowWindow(self.hwnd as Hwnd, SW_HIDE);
+            let hwnd = {
+                let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                state.desired_visible = false;
+                state.hwnd
+            };
+            if let Some(hwnd) = hwnd {
+                if unsafe { IsWindow(hwnd as Hwnd) } != 0 {
+                    unsafe {
+                        ShowWindow(hwnd as Hwnd, SW_HIDE);
+                    }
                 }
             }
         }
 
         pub(crate) fn close(&self) {
-            if unsafe { IsWindow(self.hwnd as Hwnd) } != 0 {
-                unsafe {
-                    PostMessageW(self.hwnd as Hwnd, WM_CLOSE, 0, 0);
+            let hwnd = {
+                let mut state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                state.closed = true;
+                state.desired_visible = false;
+                state.hwnd
+            };
+            if let Some(hwnd) = hwnd {
+                if unsafe { IsWindow(hwnd as Hwnd) } != 0 {
+                    unsafe {
+                        PostMessageW(hwnd as Hwnd, WM_CLOSE, 0, 0);
+                    }
                 }
             }
         }
 
         pub(crate) fn is_alive(&self) -> bool {
-            unsafe { IsWindow(self.hwnd as Hwnd) != 0 }
+            let state = *self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let window_alive = state
+                .hwnd
+                .map(|hwnd| unsafe { IsWindow(hwnd as Hwnd) } != 0)
+                .unwrap_or(false);
+            state.is_alive(window_alive)
         }
 
         pub(crate) fn title(&self) -> String {
-            window_text(self.hwnd)
-        }
-
-        fn watch_title(&self, proxy: tao::event_loop::EventLoopProxy<BrowserEvent>) {
-            let hwnd = self.hwnd;
-            std::thread::spawn(move || {
-                let mut last = String::new();
-                for _ in 0..90 {
-                    if unsafe { IsWindow(hwnd as Hwnd) } == 0 {
-                        break;
-                    }
-                    let state = classify_title(&window_text(hwnd)).to_string();
-                    if state != last {
-                        last = state.clone();
-                        let _ = proxy.send_event(BrowserEvent::LinkedInSession(state));
-                    }
-                    std::thread::sleep(Duration::from_secs(2));
-                }
-            });
+            let hwnd = self
+                .shared
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .hwnd;
+            hwnd.map(window_text).unwrap_or_default()
         }
     }
 
@@ -464,6 +683,34 @@ impl EmbeddedBrave {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_surface_announces_only_when_still_desired() {
+        let mut state = SurfaceState::pending((0.0, 0.0, 100.0, 100.0));
+        assert!(state.is_alive(false));
+        assert_eq!(state.request_position((1.0, 2.0, 100.0, 100.0)), None);
+        assert!(state.found(42));
+        assert_eq!(state.request_position((3.0, 4.0, 100.0, 100.0)), Some(42));
+        assert!(state.is_alive(true));
+        assert!(!state.is_alive(false));
+        let mut hidden = SurfaceState::pending((0.0, 0.0, 100.0, 100.0));
+        hidden.desired_visible = false;
+        assert!(!hidden.found(7));
+        let mut failed = SurfaceState::pending((0.0, 0.0, 100.0, 100.0));
+        failed.mark_failed();
+        assert!(!failed.is_alive(true));
+    }
+
+    #[test]
+    fn insets_cache_is_scoped_by_scale_and_invalidated_on_reparent() {
+        let mut cache = InsetsCache::default();
+        assert_eq!(cache.get(1.0), None);
+        cache.store(1.0, (7, 30, 7, 7));
+        assert_eq!(cache.get(1.0), Some((7, 30, 7, 7)));
+        assert_eq!(cache.get(1.5), None);
+        cache.invalidate();
+        assert_eq!(cache.get(1.0), None);
+    }
 
     #[test]
     fn title_classification_uses_visible_markers_only() {

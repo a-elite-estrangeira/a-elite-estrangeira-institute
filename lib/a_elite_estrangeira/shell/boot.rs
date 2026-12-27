@@ -1,6 +1,6 @@
 use std::process;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tao::event_loop::EventLoopBuilder;
 use tao::window::WindowBuilder;
@@ -17,7 +17,7 @@ use crate::shell::classification::CheckVerdict;
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
 use crate::shell::phoenix_process::*;
-use crate::shell::scripts::{DRAG_NOTICE_JS, ELITE_PAGE_JS, ERROR_HTML};
+use crate::shell::scripts::{DRAG_NOTICE_JS, ELITE_PAGE_JS};
 use crate::shell::security::*;
 use crate::shell::util::{log, request_id};
 use crate::shell::webviews::*;
@@ -71,6 +71,86 @@ fn cancel_coalesced(state: &Arc<Mutex<LatestWins<BrowserEvent>>>) {
     state.lock().unwrap_or_else(|e| e.into_inner()).cancel();
 }
 
+fn local_shell_script(script: &str) -> String {
+    format!(
+        "if(window.location.hostname==='localhost'||window.location.hostname==='127.0.0.1'){{\n{script}\n}}"
+    )
+}
+
+fn waiting_html(phoenix_url: &str) -> String {
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src {phoenix_url}">
+<title>A Elite Estrangeira</title>
+<style>html,body{{margin:0;height:100%;background:#000;color:#fff;font-family:sans-serif}}main{{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}}p{{margin:0;opacity:.75}}</style>
+</head>
+<body>
+<main>
+<h1>A Elite Estrangeira</h1>
+<p id="waiting-status">Starting the local server...</p>
+</main>
+<script>
+(function(){{
+  var target = "{phoenix_url}";
+  var swapped = false;
+  function go(url) {{
+    if (swapped) return;
+    swapped = true;
+    window.location.replace(url);
+  }}
+  window.__instituteMonitorResponse = function(message) {{
+    if (message === "phoenix_down") {{
+      document.getElementById("waiting-status").textContent =
+        "The local server is not responding yet. Retrying...";
+      return;
+    }}
+    if (typeof message === "string" && message.indexOf(target) === 0) go(message);
+  }};
+  function poll() {{
+    if (swapped) return;
+    fetch(target + "/api/v1/session/state", {{mode: "no-cors", cache: "no-store"}})
+      .then(function() {{ go(target); }})
+      .catch(function() {{ setTimeout(poll, 1000); }});
+  }}
+  poll();
+}})();
+</script>
+</body>
+</html>"#
+    )
+}
+
+fn wait_for_phoenix_then_swap(
+    proxy: tao::event_loop::EventLoopProxy<BrowserEvent>,
+    request_id: String,
+) {
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        let mut declared_down = false;
+        loop {
+            if phoenix_health_verified() {
+                log("info", &decode(EVENT_PHOENIX_UP), &request_id);
+                let _ = proxy.send_event(BrowserEvent::MonitorResponse(decode(PHOENIX_URL)));
+                return;
+            }
+            if !declared_down && started.elapsed() >= Duration::from_secs(45) {
+                declared_down = true;
+                log("error", &decode(EVENT_PHOENIX_DOWN), &request_id);
+                let _ =
+                    proxy.send_event(BrowserEvent::MonitorResponse("phoenix_down".to_string()));
+            }
+            std::thread::sleep(if declared_down {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_secs(1)
+            });
+        }
+    });
+}
+
 pub(crate) fn boot() {
     let request_id = request_id();
     match virtual_machine_verdict(&request_id) {
@@ -107,21 +187,20 @@ pub(crate) fn boot() {
     let _ = std::fs::create_dir_all(&dir);
     let mut context = WebContext::new(Some(dir.clone()));
 
-    if !phoenix_up_quick() {
-        if let Some(child) = spawn_phoenix(&request_id) {
-            *PHOENIX_CHILD.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
-        }
-    }
-    let builder = if phoenix_up() {
+    let phoenix_ready = phoenix_up_quick();
+    let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_initialization_script(local_shell_script(DRAG_NOTICE_JS))
+        .with_initialization_script(local_shell_script(ELITE_PAGE_JS));
+    let builder = if phoenix_ready {
         log("info", &decode(EVENT_PHOENIX_UP), &request_id);
-        WebViewBuilder::new_with_web_context(&mut context).with_initialization_script(DRAG_NOTICE_JS).with_initialization_script(ELITE_PAGE_JS).with_url(&decode(PHOENIX_URL))
+        builder.with_url(&decode(PHOENIX_URL))
     } else {
-        log("error", &decode(EVENT_PHOENIX_DOWN), &request_id);
-        WebViewBuilder::new_with_web_context(&mut context).with_html(&decode(ERROR_HTML))
+        builder.with_html(waiting_html(&decode(PHOENIX_URL)))
     };
 
     let nav_id = request_id.clone();
     let nav_proxy = proxy.clone();
+    let health_proxy = proxy.clone();
     let ipc_id = request_id.clone();
     let last_ipc = Mutex::new(Instant::now() - IPC_MIN_INTERVAL);
     let last_ipc_monitor = Mutex::new(Instant::now() - IPC_FAST_INTERVAL);
@@ -323,19 +402,25 @@ pub(crate) fn boot() {
     };
     window.set_visible(true);
     log("info", &decode(EVENT_WEBVIEW_OPENED), &request_id);
-
-    check_loaded_modules(&request_id);
-    check_thread_starts(&request_id);
-    check_text_integrity(&text_baseline, &request_id);
-    check_text_on_disk(&text_baseline, &request_id);
-    if check_ifeo(&request_id) {
-        force_shutdown("unexpected_ifeo", &request_id);
+    start_phoenix_watchdog(request_id.clone());
+    if !phoenix_ready {
+        wait_for_phoenix_then_swap(health_proxy, request_id.clone());
     }
-    check_appinit(&request_id);
-    check_import_table(&request_id);
-    check_module_enumeration_cross(&request_id);
-    check_thread_enumeration_cross(&request_id);
-    start_periodic_checks(request_id.clone(), text_baseline);
+    let checks_id = request_id.clone();
+    std::thread::spawn(move || {
+        check_loaded_modules(&checks_id);
+        check_thread_starts(&checks_id);
+        check_text_integrity(&text_baseline, &checks_id);
+        check_text_on_disk(&text_baseline, &checks_id);
+        if check_ifeo(&checks_id) {
+            force_shutdown("unexpected_ifeo", &checks_id);
+        }
+        check_appinit(&checks_id);
+        check_import_table(&checks_id);
+        check_module_enumeration_cross(&checks_id);
+        check_thread_enumeration_cross(&checks_id);
+        start_periodic_checks(checks_id, text_baseline);
+    });
     run(event_loop, request_id, main_id, window, webview, context, dir);
 }
 
