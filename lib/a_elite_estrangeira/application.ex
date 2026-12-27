@@ -22,6 +22,7 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.Alerts,
       AEliteEstrangeira.SessionState,
       AEliteEstrangeira.SurfaceBackend,
+      {Task.Supervisor, name: AEliteEstrangeira.TaskSupervisor},
       AEliteEstrangeiraWeb.Endpoint
     ]
 

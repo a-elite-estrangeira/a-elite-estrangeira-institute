@@ -33,7 +33,8 @@ defmodule AEliteEstrangeira.Probe do
       fn {host, port} -> {{host, port}, tcp(host, port)} end,
       max_concurrency: max_concurrency,
       timeout: 5_000,
-      on_timeout: :kill_task
+      on_timeout: :kill_task,
+      ordered: false
     )
     |> Enum.map(fn
       {:ok, result} -> result

@@ -3,7 +3,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
   use AEliteEstrangeiraWeb, :live_view
 
-
   require Logger
 
   alias AEliteEstrangeira.Alerts
@@ -78,7 +77,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
           {:noreply, assign(socket, current_path: path, entries: entries, error: nil)}
 
         {:error, reason} ->
-          Logger.warning("dwb_monitoring navigate path=#{Alerts.sanitize(path)} error=#{inspect(reason)}")
+          Logger.warning(
+            "dwb_monitoring navigate path=#{Alerts.sanitize(path)} error=#{inspect(reason)}"
+          )
+
           {:noreply, assign(socket, error: "Cannot open the selected folder")}
       end
     else
@@ -98,8 +100,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
         cond do
           parent == path ->
-            {:noreply,
-             assign(socket, current_path: nil, entries: allowed_folders(), error: nil)}
+            {:noreply, assign(socket, current_path: nil, entries: allowed_folders(), error: nil)}
 
           allowed_path?(parent) ->
             case list_subdirs(parent) do
@@ -108,7 +109,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
                 {:noreply, assign(socket, current_path: parent, entries: entries, error: nil)}
 
               {:error, reason} ->
-                Logger.warning("dwb_monitoring navigate path=#{Alerts.sanitize(parent)} error=#{inspect(reason)}")
+                Logger.warning(
+                  "dwb_monitoring navigate path=#{Alerts.sanitize(parent)} error=#{inspect(reason)}"
+                )
+
                 {:noreply, assign(socket, error: "Cannot open the selected folder")}
             end
 
@@ -116,8 +120,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
             Logger.warning("dwb_monitoring navigate path=#{Alerts.sanitize(parent)} rejected")
             Alerts.record("path", "rejected", parent, "denied")
 
-            {:noreply,
-             assign(socket, current_path: nil, entries: allowed_folders(), error: nil)}
+            {:noreply, assign(socket, current_path: nil, entries: allowed_folders(), error: nil)}
         end
     end
   end
@@ -135,8 +138,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
       allowed_path?(path) ->
         deadline = System.monotonic_time(:millisecond) + @scan_deadline_ms
-        {collected, skipped} = scan_path(path, deadline)
-        processing = Phases.process_files(collected)
+        {processing, skipped} = scan_path(path, deadline)
         files = processing.files
 
         integrity =
@@ -209,7 +211,9 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         Alerts.record("export", "download", folder, "ok")
 
         filename = "dwb-monitoring-#{folder_name(folder)}.json"
-        href = AEliteEstrangeiraWeb.Downloader.data_uri(filename, Jason.encode!(data, pretty: true))
+
+        href =
+          AEliteEstrangeiraWeb.Downloader.data_uri(filename, Jason.encode!(data, pretty: true))
 
         {:noreply, assign(socket, download_href: href, download_filename: filename)}
     end
@@ -237,8 +241,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   def handle_event("report_pdf", _params, socket) do
     report(socket, "pdf")
   end
-
-
 
   def handle_event("advance", %{"type" => type}, socket) do
     detection =
@@ -284,8 +286,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
     assign(socket,
       detection: detection,
       verification: verification,
-      assessment:
-        Phases.scan_assessment(detection, socket.assigns.integrity, verification, :scan)
+      assessment: Phases.scan_assessment(detection, socket.assigns.integrity, verification, :scan)
     )
   end
 
@@ -322,10 +323,16 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
     end
   end
 
-    defp save_detection(nil, _detection), do: :ok
+  defp save_detection(nil, _detection), do: :ok
 
   defp save_detection(folder, detection) do
-    path = Path.join([System.user_home!(), "Downloads", "institute-detection-#{folder_name(folder)}.json"])
+    path =
+      Path.join([
+        System.user_home!(),
+        "Downloads",
+        "institute-detection-#{folder_name(folder)}.json"
+      ])
+
     File.write(path, Jason.encode!(%{detection: detection}, pretty: true))
   end
 
@@ -484,24 +491,27 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
   defp scan_path(path, deadline) do
     {paths, collect_skipped} = collect_log_files(path, deadline)
+    remaining = max(deadline - System.monotonic_time(:millisecond), 1_000)
 
-    {files, skipped} =
+    {processing, skipped} =
       paths
       |> Task.async_stream(&read_file(&1, path, deadline),
-        max_concurrency: System.schedulers_online()
+        max_concurrency: System.schedulers_online(),
+        timeout: remaining,
+        on_timeout: :kill_task
       )
-      |> Enum.reduce({[], collect_skipped}, fn
-        {:ok, {:ok, file}}, {files, skipped} ->
-          {[file | files], skipped}
+      |> Enum.reduce({Phases.process_init(), collect_skipped}, fn
+        {:ok, {:ok, file}}, {processing, skipped} ->
+          {Phases.process_add(processing, file), skipped}
 
-        {:ok, {:skip, reason}}, {files, skipped} ->
-          {files, bump(skipped, reason)}
+        {:ok, {:skip, reason}}, {processing, skipped} ->
+          {processing, bump(skipped, reason)}
 
-        {:exit, _reason}, {files, skipped} ->
-          {files, bump(skipped, :unreadable)}
+        {:exit, _reason}, {processing, skipped} ->
+          {processing, bump(skipped, :unreadable)}
       end)
 
-    {Enum.sort_by(files, & &1.path), skipped}
+    {Phases.process_finalize(processing), skipped}
   end
 
   defp bump(skipped, reason), do: Map.update(skipped, reason, 1, &(&1 + 1))
@@ -605,16 +615,29 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   defp count_lines(path) do
     case File.stat(path) do
       {:ok, %{size: size, mtime: mtime}} ->
-        key = "matrix:lines:" <> (:crypto.hash(:sha256, "#{path}:#{size}:#{inspect(mtime)}") |> Base.encode16(case: :lower) |> binary_part(0, 32))
+        key =
+          "matrix:lines:" <>
+            (:crypto.hash(:sha256, "#{path}:#{size}:#{inspect(mtime)}")
+             |> Base.encode16(case: :lower)
+             |> binary_part(0, 32))
+
         case EtsRegistry.get(EtsRegistry, key) do
-          {:ok, lines} -> {:ok, lines}
+          {:ok, lines} ->
+            {:ok, lines}
+
           :miss ->
             case count_lines_uncached(path) do
-              {:ok, lines} = ok -> _ = EtsRegistry.put(EtsRegistry, key, lines, 3_600_000); ok
-              error -> error
+              {:ok, lines} = ok ->
+                _ = EtsRegistry.put(EtsRegistry, key, lines, 3_600_000)
+                ok
+
+              error ->
+                error
             end
         end
-      _ -> count_lines_uncached(path)
+
+      _ ->
+        count_lines_uncached(path)
     end
   end
 

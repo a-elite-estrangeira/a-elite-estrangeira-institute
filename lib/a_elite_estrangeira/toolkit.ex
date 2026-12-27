@@ -53,7 +53,7 @@ defmodule AEliteEstrangeira.Toolkit do
 
       path ->
         port = Port.open({:spawn_executable, path}, [:binary, :exit_status, args: args])
-        collect(port, timeout, [])
+        collect(port, System.monotonic_time(:millisecond) + timeout, [], 0)
     end
   end
 
@@ -75,15 +75,36 @@ defmodule AEliteEstrangeira.Toolkit do
     end
   end
 
-  defp collect(port, timeout, acc) do
-    receive do
-      {^port, {:data, data}} -> collect(port, timeout, [data | acc])
-      {^port, {:exit_status, 0}} -> {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
-      {^port, {:exit_status, status}} -> {:error, {:exit, status}}
-    after
-      timeout ->
-        Port.close(port)
-        {:error, :timeout}
+  @max_port_bytes 4_194_304
+
+  defp collect(port, deadline, acc, bytes) do
+    remaining = deadline - System.monotonic_time(:millisecond)
+
+    if remaining <= 0 do
+      Port.close(port)
+      {:error, :timeout}
+    else
+      receive do
+        {^port, {:data, data}} ->
+          bytes = bytes + byte_size(data)
+
+          if bytes > @max_port_bytes do
+            Port.close(port)
+            {:error, :output_too_large}
+          else
+            collect(port, deadline, [data | acc], bytes)
+          end
+
+        {^port, {:exit_status, 0}} ->
+          {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
+
+        {^port, {:exit_status, status}} ->
+          {:error, {:exit, status}}
+      after
+        remaining ->
+          Port.close(port)
+          {:error, :timeout}
+      end
     end
   end
 

@@ -6,9 +6,11 @@ defmodule AEliteEstrangeira.Detection.Phases do
     deadline: "file(s) were not collected before the scan deadline; scan a smaller folder",
     unreadable: "file(s) could not be read; fix access and scan again",
     unreadable_dirs: "folder(s) could not be opened; fix access and scan again",
-    truncated_files: "the file limit was reached and the rest was not collected; scan a smaller folder",
+    truncated_files:
+      "the file limit was reached and the rest was not collected; scan a smaller folder",
     truncated_depth: "folder(s) past the depth limit were not collected; scan them directly",
-    skipped_links: "link(s) were not followed and their target was not collected; scan the target directly",
+    skipped_links:
+      "link(s) were not followed and their target was not collected; scan the target directly",
     invalid: "collected record(s) failed normalization and were dropped; scan again"
   }
 
@@ -54,29 +56,43 @@ defmodule AEliteEstrangeira.Detection.Phases do
     }
   end
 
-  def process_files(files) when is_list(files) do
-    {kept, _seen, duplicates, invalid} =
-      Enum.reduce(files, {[], MapSet.new(), 0, 0}, fn file, {kept, seen, duplicates, invalid} ->
-        case normalize_file(file) do
-          {:ok, normalized} ->
-            if MapSet.member?(seen, normalized.normalized_path) do
-              {kept, seen, duplicates + 1, invalid}
-            else
-              {[normalized | kept], MapSet.put(seen, normalized.normalized_path), duplicates,
-               invalid}
-            end
+  def process_init do
+    %{kept: [], seen: MapSet.new(), input: 0, duplicates: 0, invalid: 0}
+  end
 
-          :error ->
-            {kept, seen, duplicates, invalid + 1}
+  def process_add(acc, file) when is_map(acc) do
+    acc = %{acc | input: acc.input + 1}
+
+    case normalize_file(file) do
+      {:ok, normalized} ->
+        if MapSet.member?(acc.seen, normalized.normalized_path) do
+          %{acc | duplicates: acc.duplicates + 1}
+        else
+          %{
+            acc
+            | kept: [normalized | acc.kept],
+              seen: MapSet.put(acc.seen, normalized.normalized_path)
+          }
         end
-      end)
 
+      :error ->
+        %{acc | invalid: acc.invalid + 1}
+    end
+  end
+
+  def process_finalize(acc) when is_map(acc) do
     %{
-      files: kept |> Enum.reverse() |> Enum.sort_by(& &1.path),
-      input: length(files),
-      duplicates: duplicates,
-      invalid: invalid
+      files: acc.kept |> Enum.reverse() |> Enum.sort_by(& &1.path),
+      input: acc.input,
+      duplicates: acc.duplicates,
+      invalid: acc.invalid
     }
+  end
+
+  def process_files(files) when is_list(files) do
+    files
+    |> Enum.reduce(process_init(), &process_add(&2, &1))
+    |> process_finalize()
   end
 
   def verify_analysis(processed_files, detection, analytics)

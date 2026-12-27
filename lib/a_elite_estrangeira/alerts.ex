@@ -26,6 +26,24 @@ defmodule AEliteEstrangeira.Alerts do
   end
 
   def record(category, type, event_id, result) do
+    if mailbox_full?() do
+      :shed
+    else
+      do_record(category, type, event_id, result)
+    end
+  end
+
+  defp mailbox_full? do
+    case Process.whereis(__MODULE__) do
+      nil ->
+        false
+
+      pid ->
+        match?({:message_queue_len, len} when len > 5_000, Process.info(pid, :message_queue_len))
+    end
+  end
+
+  defp do_record(category, type, event_id, result) do
     GenServer.cast(
       __MODULE__,
       {:record, sanitize(category), sanitize(type), sanitize(event_id), sanitize(result),
@@ -76,6 +94,7 @@ defmodule AEliteEstrangeira.Alerts do
         flatline_alerted: false,
         interval_stats: AEliteEstrangeira.Stats.push(state.interval_stats, interval)
     }
+
     state = maybe_roll_error_window(state, now)
     state = maybe_roll_type_window(state, now)
     state = check_first_sighting(state, category, type, event_id)
@@ -88,6 +107,7 @@ defmodule AEliteEstrangeira.Alerts do
 
   @impl true
   def handle_info(:check, state) do
+    trim_seen_table()
     now = now_ms()
     state = check_flatline(state, now)
     state = check_supervisor_restarts(state)
@@ -101,7 +121,16 @@ defmodule AEliteEstrangeira.Alerts do
 
   @impl true
   def handle_call(:status, _from, state) do
-    {:reply, Map.put(state, :analytics, AEliteEstrangeira.Detection.Analytics.mission_summary(state.error_count, state.denied_count, 0)), state}
+    {:reply,
+     Map.put(
+       state,
+       :analytics,
+       AEliteEstrangeira.Detection.Analytics.mission_summary(
+         state.error_count,
+         state.denied_count,
+         0
+       )
+     ), state}
   end
 
   def handle_call(:reset, _from, _state) do
@@ -290,6 +319,7 @@ defmodule AEliteEstrangeira.Alerts do
   end
 
   defp now_ms, do: System.monotonic_time(:millisecond)
+
   defp ensure_seen_table do
     case :ets.whereis(@seen_table) do
       :undefined ->
@@ -304,7 +334,6 @@ defmodule AEliteEstrangeira.Alerts do
     ensure_seen_table()
 
     if :ets.insert_new(@seen_table, {key, now_ms()}) do
-      trim_seen_table()
       :new
     else
       :known
@@ -315,7 +344,7 @@ defmodule AEliteEstrangeira.Alerts do
     size = :ets.info(@seen_table, :size)
 
     if size > @seen_cap do
-      excess = size - @seen_cap
+      excess = min(size - @seen_cap, 512)
 
       oldest =
         :ets.foldl(

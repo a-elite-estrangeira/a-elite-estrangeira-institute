@@ -130,14 +130,17 @@ defmodule AEliteEstrangeira.Detection.Aggregate do
   end
 
   def repetition(timestamps, x, y_seconds) do
-    sorted = Enum.sort(timestamps)
+    sorted = timestamps |> Enum.sort() |> List.to_tuple()
+    count = tuple_size(sorted)
 
     triggered =
-      Enum.any?(Enum.with_index(sorted), fn {ts, i} ->
-        Enum.count(sorted, fn t -> t >= ts and t <= ts + y_seconds end) >= x and i >= 0
-      end)
+      count > 0 and x > 0 and
+        Enum.any?(0..(count - 1), fn i ->
+          j = min(i + x - 1, count - 1)
+          i + x - 1 < count and elem(sorted, j) - elem(sorted, i) <= y_seconds
+        end)
 
-    %{triggered: triggered, count: length(sorted), window: y_seconds}
+    %{triggered: triggered, count: count, window: y_seconds}
   end
 end
 
@@ -153,20 +156,30 @@ defmodule AEliteEstrangeira.Detection.SpillQueue do
     end
   end
 
-  def drain(dir, fun) do
+  def drain(dir, fun, limit \\ 100) do
     case File.ls(dir) do
       {:ok, names} ->
         names
         |> Enum.sort()
         |> Enum.reject(&String.ends_with?(&1, ".tmp"))
+        |> Enum.take(limit)
         |> Enum.flat_map(fn name ->
           path = Path.join(dir, name)
 
           case File.read(path) do
             {:ok, payload} ->
-              result = fun.(payload)
-              File.rm(path)
-              [result]
+              case fun.(payload) do
+                :ok ->
+                  File.rm(path)
+                  [:ok]
+
+                {:ok, _} = result ->
+                  File.rm(path)
+                  [result]
+
+                other ->
+                  [other]
+              end
 
             {:error, _reason} ->
               []

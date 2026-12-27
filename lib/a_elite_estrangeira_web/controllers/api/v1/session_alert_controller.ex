@@ -58,7 +58,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.SessionAlertController do
         AEliteEstrangeira.Detection.DetectionLifecycle.known_type?(alert.category)
       )
 
-    Task.start(fn ->
+    Task.Supervisor.start_child(AEliteEstrangeira.TaskSupervisor, fn ->
       AEliteEstrangeira.Detection.SiemDispatcher.dispatch(dispatch_alert)
     end)
 

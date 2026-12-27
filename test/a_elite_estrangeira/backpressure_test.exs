@@ -26,4 +26,16 @@ defmodule AEliteEstrangeira.BackpressureTest do
     Backpressure.check(:page)
     assert %{page: %{accepted_count: 1}} = Backpressure.status_all()
   end
+
+  test "concurrent checks never overshoot the limit" do
+    Backpressure.set_limit(:burst, 50)
+
+    results =
+      1..200
+      |> Task.async_stream(fn _ -> Backpressure.check(:burst) end, max_concurrency: 20)
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    assert Enum.count(results, &(&1 == :ok)) == 50
+    assert Backpressure.status(:burst).accepted_count == 50
+  end
 end

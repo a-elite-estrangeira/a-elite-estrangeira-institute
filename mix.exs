@@ -40,6 +40,7 @@ defmodule AEliteEstrangeira.MixProject do
 
   defp elixirc_paths(:test),
     do: ["lib", "test/support"]
+
   defp elixirc_paths(_), do: ["lib"]
 
   defp deps do
@@ -72,7 +73,7 @@ defmodule AEliteEstrangeira.MixProject do
         &clean_script_assets/1,
         "esbuild a_elite_estrangeira --minify"
       ],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
+      precommit: ["format", "compile --warnings-as-errors", "deps.unlock --unused", "test"]
     ]
   end
 

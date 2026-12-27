@@ -235,7 +235,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       hash = :erlang.phash2(text)
 
       if hash == socket.assigns.monitor_last_response_hash do
-        {:noreply, assign(socket, monitor_status: "Duplicate response ignored")}
+        {:noreply,
+         socket
+         |> assign(monitor_status: "Duplicate response ignored")
+         |> schedule_timeout()}
       else
         flow = protocol_marker(cmd.flow_text, socket.assigns.monitor_marker)
 
@@ -324,7 +327,9 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
 
             :none ->
               {:noreply,
-               assign(socket, monitor_status: "Response received, waiting for the marker")}
+               socket
+               |> assign(monitor_status: "Response received, waiting for the marker")
+               |> schedule_timeout()}
           end
         end
       end

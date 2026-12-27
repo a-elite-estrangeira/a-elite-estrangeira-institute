@@ -11,7 +11,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   end
 
   def run_action(conn, %{"action" => "import"}) do
-    Task.start(fn -> BrowserProfileImport.import_personal() end)
+    Task.Supervisor.start_child(AEliteEstrangeira.TaskSupervisor, fn -> BrowserProfileImport.import_personal() end)
 
     conn
     |> put_status(202)

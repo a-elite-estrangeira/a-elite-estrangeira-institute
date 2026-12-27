@@ -57,6 +57,7 @@ defmodule AEliteEstrangeira.Detection.PhasesTest do
     tampered = [%{hd(detection) | lines: 99} | tl(detection)]
     refute Phases.verify_analysis(processed.files, tampered, analytics).verified
     refute Phases.verify_analysis(processed.files, detection, nil).verified
+
     refute Phases.verify_analysis(processed.files, detection, %{types: 9, critical_types: 1}).verified
   end
 
@@ -100,5 +101,23 @@ defmodule AEliteEstrangeira.Detection.PhasesTest do
 
     assert Enum.join(assessment.lines, "\n") =~ "searched .log and .txt file names"
     assert assessment.judgment =~ "no listed type is present"
+  end
+
+  test "incremental accumulator matches whole-list processing ring by ring" do
+    files = [
+      %{path: "a/cookies.log", lines: 3, size: 10},
+      %{path: "a/cookies.log", lines: 3, size: 10},
+      %{path: "b/history.txt", lines: 1, size: 5},
+      %{bad: true}
+    ]
+
+    incremental =
+      files
+      |> Enum.reduce(Phases.process_init(), &Phases.process_add(&2, &1))
+      |> Phases.process_finalize()
+
+    assert incremental == Phases.process_files(files)
+    assert incremental.duplicates == 1
+    assert incremental.invalid == 1
   end
 end

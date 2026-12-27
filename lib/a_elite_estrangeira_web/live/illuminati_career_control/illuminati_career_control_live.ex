@@ -139,8 +139,18 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
     {:noreply, socket}
   end
 
-  def handle_info({:DOWN, _ref, :process, _pid, _reason}, socket) do
-    {:noreply, socket}
+  def handle_info({:DOWN, ref, :process, _pid, reason}, socket) do
+    if socket.assigns.import_state == :importing and socket.assigns[:import_task] == ref do
+      {:noreply,
+       assign(socket,
+         import_state: :idle,
+         import_task: nil,
+         import_message:
+           "Import stopped before finishing: #{inspect(reason)}. It can be started again."
+       )}
+    else
+      {:noreply, socket}
+    end
   end
 
   def format_bytes(bytes) when is_integer(bytes) and bytes >= 1_048_576 do
@@ -153,7 +163,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
 
   def format_bytes(bytes) when is_integer(bytes), do: "#{bytes} B"
   def format_bytes(_bytes), do: "unknown size"
-
 
   defp import_message(nil, _status),
     do: "Brave Personal profile was not detected on this machine."
