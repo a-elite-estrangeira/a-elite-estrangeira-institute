@@ -366,6 +366,9 @@ defmodule AEliteEstrangeira.Detection.CourseTechniquesTest do
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :process_hollowing}, %{process_hash: "p", source: :memory_region}]) == ["p"]
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :virtualprotect}, %{process_hash: "p", source: :wireshark}]) == []
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :process_explorer}, %{process_hash: "p", source: :ida}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :rtfdump}, %{process_hash: "p", source: :oledump}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :oleid}, %{process_hash: "p", source: "OLE Package"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :rtf_document}, %{process_hash: "p", source: :procmon}]) == []
     assert PhaseScore.score(:lateral, true) == 10
   end
 end

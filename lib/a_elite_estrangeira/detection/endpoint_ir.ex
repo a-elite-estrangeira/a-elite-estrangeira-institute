@@ -880,7 +880,13 @@ defmodule AEliteEstrangeira.Detection.CrossCheck do
     "memory_region" => :malware_dynamic_analysis,
     "injected_process" => :malware_dynamic_analysis,
     "dll_injection" => :malware_dynamic_analysis,
-    "process_hollowing" => :malware_dynamic_analysis
+    "process_hollowing" => :malware_dynamic_analysis,
+    "rtfdump" => :office_document_analysis,
+    "rtf_document" => :office_document_analysis,
+    "oleid" => :office_document_analysis,
+    "oleobj" => :office_document_analysis,
+    "olemeta" => :office_document_analysis,
+    "ole_package" => :office_document_analysis
   }
 
   def process(executions) when is_list(executions) do
