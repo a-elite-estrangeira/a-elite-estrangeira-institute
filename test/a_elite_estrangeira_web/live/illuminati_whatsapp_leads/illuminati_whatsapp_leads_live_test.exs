@@ -3,6 +3,23 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
 
   import Phoenix.LiveViewTest
 
+  setup do
+    path =
+      Path.join(
+        System.tmp_dir!(),
+        "elite-whatsapp-live-#{:erlang.unique_integer([:positive])}.json"
+      )
+
+    Application.put_env(:a_elite_estrangeira, :whatsapp_state_path, path)
+
+    on_exit(fn ->
+      Application.put_env(:a_elite_estrangeira, :whatsapp_state_path, nil)
+      File.rm(path)
+    end)
+
+    {:ok, state_path: path}
+  end
+
   test "renders simulation workspace with preview", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/illuminati-whatsapp-leads")
     assert html =~ "Illuminati WhatsApp Leads"
@@ -39,7 +56,14 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
     conn =
       post(build_conn(), "/api/v1/whatsapp/preview", %{
         "detection" => [
-          %{"type" => "Cookies", "severity" => "critical", "files" => 2, "lines" => 9, "state" => "observed", "path" => "secret/x.log"}
+          %{
+            "type" => "Cookies",
+            "severity" => "critical",
+            "files" => 2,
+            "lines" => 9,
+            "state" => "observed",
+            "path" => "secret/x.log"
+          }
         ]
       })
 
@@ -47,5 +71,28 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
     assert body["message"] =~ "Cookies: critical"
     refute body["message"] =~ "secret"
     assert body["deliveries"] != []
+  end
+
+  test "users and automation survive a reload and reach the api", %{conn: conn, state_path: path} do
+    {:ok, view, html} = live(conn, ~p"/illuminati-whatsapp-leads")
+    assert html =~ "stored in a local file"
+
+    view
+    |> form("form[phx-submit=add_user]", %{name: "Operator Four"})
+    |> render_submit()
+
+    view |> element("button", "Toggle automation Security Alerts") |> render_click()
+    assert File.exists?(path)
+
+    {:ok, reloaded, _html} = live(build_conn(), ~p"/illuminati-whatsapp-leads")
+    assert has_element?(reloaded, "li", "Operator Four")
+    assert has_element?(reloaded, "li", "Security Alerts - 3 members - automation off")
+
+    body = json_response(get(build_conn(), "/api/v1/whatsapp"), 200)
+    assert body["storage"] == "local_file"
+    assert length(body["users"]) == 4
+    assert Enum.any?(body["users"], &(&1["name"] == "Operator Four"))
+    assert hd(body["channels"])["automation"] == false
+    refute inspect(body) =~ ~r/\+\d{10,}/
   end
 end

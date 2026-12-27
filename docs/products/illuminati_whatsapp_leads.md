@@ -2,7 +2,7 @@
 
 Simulation workspace integrated with the institute. No real account is connected and no message is sent.
 
-Surface: `/illuminati-whatsapp-leads` with simulated users, channels, communities and groups. Automation can be toggled per channel, community and group. Simulated users can be added in the interface.
+Surface: `/illuminati-whatsapp-leads` with simulated users, channels, communities and groups. Automation can be toggled per channel, community and group. Simulated users can be added in the interface. Users and automation toggles persist in a local state file across reload and restart; contact hashes only, never real numbers.
 
 API: `GET /api/v1/whatsapp` returns the simulation overview. `POST /api/v1/whatsapp/preview` accepts detection rows and returns the simulated dispatch preview.
 

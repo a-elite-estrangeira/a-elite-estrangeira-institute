@@ -2,6 +2,7 @@
 <main class="module">
   <h1>Illuminati WhatsApp Leads</h1>
   <p class="muted">Simulation workspace. No real account is connected and no message is sent.</p>
+  <p :if={@storage == "local_file"} class="muted">Users and automation settings are stored in a local file on this machine.</p>
   <%= if @error do %><p class="error">{@error}</p><% end %>
 
   <div class="panel">

@@ -14,7 +14,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLive do
        channels: overview.channels,
        communities: overview.communities,
        groups: overview.groups,
-       preview: Workspace.preview(),
+       storage: overview.storage,
+       preview: Workspace.preview(Workspace.sample_detection(), overview.users),
        error: nil
      )}
   end
@@ -29,8 +30,9 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLive do
       end
 
     if key do
-      {:noreply,
-       assign(socket, key, Workspace.toggle_automation(Map.fetch!(socket.assigns, key), id))}
+      items = Workspace.toggle_automation(Map.fetch!(socket.assigns, key), id)
+      socket = assign(socket, key, items)
+      {:noreply, persist(socket)}
     else
       {:noreply, socket}
     end
@@ -39,7 +41,17 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLive do
   def handle_event("add_user", %{"name" => name}, socket) do
     case Workspace.add_user(socket.assigns.users, name) do
       {:ok, users} ->
-        {:noreply, assign(socket, users: users, preview: Workspace.preview(Workspace.sample_detection(), users), error: nil)}
+        socket =
+          assign(socket,
+            users: users,
+            preview: Workspace.preview(Workspace.sample_detection(), users),
+            error: nil
+          )
+
+        {:noreply, persist(socket)}
+
+      {:error, :too_many_users} ->
+        {:noreply, assign(socket, error: "Simulated user limit reached")}
 
       {:error, _} ->
         {:noreply, assign(socket, error: "Name is required")}
@@ -48,6 +60,25 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLive do
 
   def handle_event("simulate", _params, socket) do
     {:noreply,
-     assign(socket, preview: Workspace.preview(Workspace.sample_detection(), socket.assigns.users))}
+     assign(socket,
+       preview: Workspace.preview(Workspace.sample_detection(), socket.assigns.users)
+     )}
+  end
+
+  defp persist(socket) do
+    state = %{
+      users: socket.assigns.users,
+      channels: socket.assigns.channels,
+      communities: socket.assigns.communities,
+      groups: socket.assigns.groups
+    }
+
+    case Workspace.save_state(state) do
+      :ok ->
+        assign(socket, error: nil)
+
+      {:error, _reason} ->
+        assign(socket, error: "Change kept for this session only: local state could not be saved")
+    end
   end
 end

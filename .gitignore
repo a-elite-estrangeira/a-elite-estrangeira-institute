@@ -62,3 +62,5 @@ __pycache__/
 *.iso
 /tools/iso/build/
 /tools/iso/output/
+
+/priv/local/
