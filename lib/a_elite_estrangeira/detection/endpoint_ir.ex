@@ -1,0 +1,583 @@
+defmodule AEliteEstrangeira.Detection.Lolbin do
+  @expected %{"wsmprovhost.exe" => ["svchost.exe"], "powershell.exe" => ["explorer.exe", "cmd.exe"]}
+  @watch ~w(cmd.exe rar.exe at.exe schtasks.exe psexec.exe wmic.exe net.exe reg.exe sc.exe mofcomp.exe scrcons.exe vssadmin.exe bcdedit.exe wbadmin.exe ntdsutil.exe procdump.exe rundll32.exe winrs.exe)
+
+  def check(parent, child) do
+    cond do
+      child in ["mofcomp.exe", "scrcons.exe"] -> {:flag, :wmi_persistence}
+      Map.has_key?(@expected, child) and parent not in @expected[child] -> {:flag, :wrong_parent}
+      child in @watch -> {:watch, :legitimate_tool}
+      true -> :ok
+    end
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.Injection do
+  @targets ~w(lsass.exe csrss.exe winlogon.exe services.exe)
+  def score(%{dst: dst, src_path: path, access: access}) do
+    (if dst in @targets, do: 50, else: 0) +
+    (if String.contains?(String.downcase(path), "temp"), do: 30, else: 0) +
+    (if access == :all, do: 20, else: 0)
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.ImageLoad do
+  @phantom ~w(fxsst.dll)
+  def suspect?(%{signed: signed, path: path, name: name}) do
+    not signed or name in @phantom or
+      not String.contains?(String.downcase(path), "system32")
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.LogonAnalysis do
+  def brute_force?(failures, minutes), do: failures >= 10 and minutes <= 5
+  def remote_spawn?(events) do
+    kinds = Enum.map(events, & &1.kind)
+    :logon_type3 in kinds and :process_created in kinds and
+      Enum.find_index(kinds, &(&1 == :logon_type3)) < Enum.find_index(kinds, &(&1 == :process_created))
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.LateralMovement do
+  @stages [:logon_type3, :special_logon, :binary_copied, :executed, :persistence]
+  def stages(events) do
+    present = Enum.filter(@stages, &(&1 in Enum.map(events, fn e -> e.kind end)))
+    %{matched: length(present), suspect: length(present) >= 3}
+  end
+  def fan_out?(destinations), do: length(Enum.uniq(destinations)) >= 5
+end
+
+defmodule AEliteEstrangeira.Detection.Stack do
+  def rare(observations, max_hosts \\ 3) do
+    observations
+    |> Enum.group_by(& &1.value_hash, & &1.host_hash)
+    |> Enum.map(fn {value, hosts} -> {value, hosts |> Enum.uniq() |> length()} end)
+    |> Enum.filter(fn {_, count} -> count <= max_hosts end)
+    |> Enum.sort_by(fn {_, count} -> count end)
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.IocStore do
+  def active?(ioc, now), do: ioc.expires_at > now
+  def match(iocs, value_hash, now) do
+    Enum.any?(iocs, &(&1.value_hash == value_hash and active?(&1, now)))
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.Hunt do
+  def evaluate(hypothesis, evidence_count) do
+    cond do
+      evidence_count >= hypothesis.min_evidence -> :supported
+      evidence_count == 0 -> :refuted
+      true -> :inconclusive
+    end
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.HostScore do
+  def score(signals) do
+    total = Enum.sum(Map.values(signals))
+    tag =
+      cond do
+        Map.get(signals, :active_malware, 0) > 0 -> :red
+        Map.get(signals, :persistence, 0) > 0 -> :blue
+        Map.get(signals, :valid_logon_abuse, 0) > 0 -> :green
+        true -> :none
+      end
+    %{score: total, tag: tag}
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.Incident do
+  @stages [
+    :preparation,
+    :identification,
+    :containment,
+    :eradication,
+    :reporting,
+    :recovery,
+    :remediation,
+    :lessons
+  ]
+
+  def stages, do: @stages
+
+  def transition(incident, :containment) do
+    scope = Map.get(incident, :scope)
+
+    if scope == %{} or is_nil(scope) do
+      {:error, :no_scope}
+    else
+      advance(incident, :containment)
+    end
+  end
+
+  def transition(incident, stage) when stage in @stages, do: advance(incident, stage)
+  def transition(_incident, _stage), do: {:error, :unknown_stage}
+
+  def gate(incident, stage) do
+    []
+    |> require(incident, stage, :containment, [
+      :area_secured,
+      :acquisition_write_blocked,
+      :acquisition_hash_verified,
+      :destination_media_sanitized,
+      :forensic_backup_sealed,
+      :evidence_copy_separate,
+      :volatile_capture_decided,
+      :credential_rotation_planned,
+      :technical_report_current
+    ])
+    |> require(incident, stage, :eradication, [
+      :cause_identified,
+      :vector_closed,
+      :neighbor_scan_completed,
+      :vulnerability_scan_completed
+    ])
+    |> require(incident, stage, :reporting, [
+      :technical_report_current,
+      :management_report_current
+    ])
+    |> require(incident, stage, :recovery, [
+      :eradication_complete,
+      :restore_source_known_good,
+      :integrity_diff_clean,
+      :owner_approved_return,
+      :recurrence_monitoring,
+      :functionality_validated,
+      :formal_report_ready
+    ])
+    |> require(incident, stage, :remediation, [
+      :short_term_remediation_done,
+      :long_term_remediation_planned,
+      :root_cause_addressed
+    ])
+    |> require(incident, stage, :lessons, [
+      :report_reviewed,
+      :recommendations_sent,
+      :follow_up_scheduled
+    ])
+    |> add_gap(
+      stage == :containment and
+        Map.get(incident, :isolation_decision, :undecided) == :undecided,
+      :isolation_undecided
+    )
+    |> add_gap(
+      stage == :containment and Map.get(incident, :severity, :medium) in [:high, :critical] and
+        not Map.get(incident, :management_notified, false),
+      :management_not_notified
+    )
+    |> add_gap(
+      stage == :lessons and
+        not (Map.get(incident, :consensus_reached, false) or
+               Map.get(incident, :dissent_recorded, false)),
+      :consensus_and_dissent_absent
+    )
+    |> add_gap(
+      stage == :lessons and Map.get(incident, :preparation_updates, []) == [],
+      :preparation_updates_absent
+    )
+  end
+
+  defp advance(incident, stage) do
+    current = Map.get(incident, :stage, :preparation)
+    current_index = Enum.find_index(@stages, &(&1 == current))
+    target_index = Enum.find_index(@stages, &(&1 == stage))
+
+    cond do
+      is_nil(current_index) ->
+        {:error, :unknown_stage}
+
+      target_index > current_index + 1 ->
+        {:error, {:stage_skipped, Enum.at(@stages, current_index + 1)}}
+
+      target_index < current_index ->
+        {:error, {:stage_reversed, current}}
+
+      true ->
+        case gate(incident, stage) do
+          [] -> {:ok, Map.put(incident, :stage, stage)}
+          gaps -> {:error, {:gate_blocked, stage, gaps}}
+        end
+    end
+  end
+
+  defp require(gaps, incident, stage, stage, fields) do
+    gaps ++ Enum.reject(fields, &Map.get(incident, &1, false))
+  end
+
+  defp require(gaps, _incident, _stage, _target, _fields), do: gaps
+
+  defp add_gap(gaps, true, gap), do: gaps ++ [gap]
+  defp add_gap(gaps, false, _gap), do: gaps
+end
+
+defmodule AEliteEstrangeira.Detection.Evidence do
+  def seal(payload) do
+    %{sha256: :crypto.hash(:sha256, payload) |> Base.encode16(case: :lower),
+      sealed_at: DateTime.utc_now() |> DateTime.to_iso8601()}
+  end
+  def verify(payload, %{sha256: sha}), do: seal(payload).sha256 == sha
+end
+
+defmodule AEliteEstrangeira.Detection.LogIntegrity do
+  def scan(records) do
+    ids = Enum.map(records, & &1.record_id)
+    %{
+      cleared: Enum.any?(records, &(&1.event_id in [1102, 104])),
+      gaps: Enum.zip(ids, tl(ids)) |> Enum.count(fn {a, b} -> b > a + 1 end),
+      out_of_order: Enum.zip(records, tl(records)) |> Enum.count(fn {a, b} -> b.ts < a.ts end)
+    }
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.Whitelist do
+  def check(value, allowed) do
+    cond do
+      value in allowed -> :allow
+      Enum.any?(allowed, &(distance(value, &1) <= 4)) -> :similar
+      true -> :deny
+    end
+  end
+  defp distance(a, b) do
+    la = String.graphemes(a); lb = String.graphemes(b)
+    rows = Enum.reduce(Enum.with_index(la, 1), [Enum.to_list(0..length(lb))], fn {ca, i}, [prev | _] = acc ->
+      row = Enum.reduce(Enum.with_index(lb, 1), [i], fn {cb, j}, [left | _] = row_acc ->
+        cost = if ca == cb, do: 0, else: 1
+        [min(min(left + 1, Enum.at(prev, j) + 1), Enum.at(prev, j - 1) + cost) | row_acc]
+      end) |> Enum.reverse()
+      [row | acc]
+    end)
+    rows |> hd() |> List.last()
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.Baseline do
+  @tracked [:path_hash, :content_hash, :mode]
+
+  def diff(baseline, current) do
+    base = Map.new(baseline, &{&1.name_hash, &1})
+    seen = MapSet.new(current, & &1.name_hash)
+
+    removed =
+      baseline
+      |> Enum.map(& &1.name_hash)
+      |> Enum.reject(&MapSet.member?(seen, &1))
+
+    Enum.reduce(current, %{unknown: [], known_changed: [], removed: removed}, fn item, acc ->
+      cond do
+        not Map.has_key?(base, item.name_hash) ->
+          %{acc | unknown: [item.name_hash | acc.unknown]}
+
+        changed?(base[item.name_hash], item) ->
+          %{acc | known_changed: [item.name_hash | acc.known_changed]}
+
+        true ->
+          acc
+      end
+    end)
+  end
+
+  defp changed?(before, now) do
+    Enum.any?(@tracked, fn field ->
+      Map.has_key?(before, field) and Map.has_key?(now, field) and
+        Map.fetch!(before, field) != Map.fetch!(now, field)
+    end)
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.Coverage do
+  def collapsed?(current, median), do: median > 0 and current / median < 0.2
+  def volatility_rank(name) do
+    cond do
+      String.contains?(name, "prefetch") -> 1
+      String.contains?(name, "dns") -> 2
+      String.contains?(name, "arp") -> 3
+      true -> 9
+    end
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.CrossCheck do
+  @families %{
+    "userassist" => :registry_user,
+    "recentdocs" => :registry_user,
+    "recent_docs" => :registry_user,
+    "shellbag" => :registry_user,
+    "shellbags" => :registry_user,
+    "muicache" => :registry_user,
+    "typedpaths" => :registry_user,
+    "typed_paths" => :registry_user,
+    "opensavemru" => :registry_user,
+    "open_save_mru" => :registry_user,
+    "lastvisitedmru" => :registry_user,
+    "last_visited_mru" => :registry_user,
+    "runmru" => :registry_user,
+    "run_mru" => :registry_user,
+    "wordwheelquery" => :registry_user,
+    "wordwheel_query" => :registry_user,
+    "comdlg32" => :registry_user,
+    "amcache" => :appcompat_programs,
+    "amcache_hve" => :appcompat_programs,
+    "recentfilecache" => :appcompat_programs,
+    "recent_file_cache" => :appcompat_programs,
+    "shimcache" => :registry_system,
+    "appcompatcache" => :registry_system,
+    "usbstor" => :registry_system,
+    "mounteddevices" => :registry_system,
+    "mounted_devices" => :registry_system,
+    "prefetch" => :filesystem,
+    "setupapi" => :filesystem,
+    "thumbs" => :filesystem,
+    "thumbs_db" => :filesystem,
+    "thumbcache" => :filesystem,
+    "thumbnail_cache" => :filesystem,
+    "recycle_bin" => :filesystem,
+    "recyclebin" => :filesystem,
+    "lnk" => :filesystem,
+    "shortcut" => :filesystem,
+    "recent_shortcut" => :filesystem,
+    "jumplist" => :filesystem,
+    "jump_list" => :filesystem,
+    "automatic_destinations" => :filesystem,
+    "custom_destinations" => :filesystem,
+    "mft" => :filesystem,
+    "$mft" => :filesystem,
+    "master_file_table" => :filesystem,
+    "usn_journal" => :filesystem,
+    "usnjrnl" => :filesystem,
+    "$usnjrnl" => :filesystem,
+    "i30" => :filesystem,
+    "$i30" => :filesystem,
+    "directory_index" => :filesystem,
+    "ntfs" => :filesystem,
+    "apfs" => :filesystem,
+    "apfs_catalog" => :filesystem,
+    "hfs_plus" => :filesystem,
+    "hfsplus" => :filesystem,
+    "hfs+" => :filesystem,
+    "catalog_file" => :filesystem,
+    "extent_overflow" => :filesystem,
+    "allocation_file" => :filesystem,
+    "fsevents" => :filesystem,
+    "trash" => :filesystem,
+    "xattr" => :filesystem,
+    "xattrs" => :filesystem,
+    "extended_attributes" => :filesystem,
+    "recent_items" => :user_preferences,
+    "recentitems" => :user_preferences,
+    "com_apple_recentitems" => :user_preferences,
+    "plist" => :user_preferences,
+    "preferences_plist" => :user_preferences,
+    "calendar" => :user_library,
+    "ical" => :user_library,
+    "calendar_cache" => :user_library,
+    "contacts" => :user_library,
+    "address_book" => :user_library,
+    "addressbook" => :user_library,
+    "itunes" => :user_library,
+    "itunes_library" => :user_library,
+    "music_library" => :user_library,
+    "safari_history" => :browser_profile,
+    "safari_cache" => :browser_profile,
+    "safari_downloads" => :browser_profile,
+    "safari_bookmarks" => :browser_profile,
+    "browser_history" => :browser_profile,
+    "browser_cache" => :browser_profile,
+    "browser_cookies" => :browser_profile,
+    "cookies" => :browser_profile,
+    "browser_bookmarks" => :browser_profile,
+    "bookmarks" => :browser_profile,
+    "browser_favorites" => :browser_profile,
+    "favorites" => :browser_profile,
+    "browser_session" => :browser_profile,
+    "session_restore" => :browser_profile,
+    "browser_downloads" => :browser_profile,
+    "downloads" => :browser_profile,
+    "history" => :browser_profile,
+    "cache" => :browser_profile,
+    "places" => :browser_profile,
+    "places_sqlite" => :browser_profile,
+    "cookies_sqlite" => :browser_profile,
+    "formhistory" => :browser_profile,
+    "formhistory_sqlite" => :browser_profile,
+    "favicons" => :browser_profile,
+    "sessionstore" => :browser_profile,
+    "session_store" => :browser_profile,
+    "current_session" => :browser_profile,
+    "current_tabs" => :browser_profile,
+    "last_session" => :browser_profile,
+    "last_tabs" => :browser_profile,
+    "top_sites" => :browser_profile,
+    "visited_links" => :browser_profile,
+    "web_data" => :browser_profile,
+    "login_data" => :browser_profile,
+    "index_dat" => :browser_profile,
+    "webcache" => :browser_profile,
+    "event_log" => :event_log,
+    "eventlog" => :event_log,
+    "evtx" => :event_log,
+    "security_log" => :event_log,
+    "security_evtx" => :event_log,
+    "system_log" => :event_log,
+    "system_evtx" => :event_log,
+    "application_log" => :event_log,
+    "application_evtx" => :event_log,
+    "winevt" => :event_log,
+    "memory_image" => :memory_image,
+    "pslist" => :memory_image,
+    "psscan" => :memory_image,
+    "pstree" => :memory_image,
+    "dlllist" => :memory_image,
+    "malfind" => :memory_image,
+    "handles" => :memory_image,
+    "modules" => :memory_image,
+    "driverscan" => :memory_image,
+    "netscan" => :memory_image,
+    "cmdline" => :memory_image,
+    "osxpmem" => :memory_image,
+    "volatility" => :memory_image,
+    "volatility3" => :memory_image,
+    "rekall" => :memory_image,
+    "winpmem" => :memory_image,
+    "dumpit" => :memory_image,
+    "magnet_ram_capture" => :memory_image,
+    "ram_capture" => :memory_image,
+    "memory_capture" => :memory_image,
+    "memory_acquisition" => :memory_image,
+    "hiberfil" => :memory_image,
+    "hiberfil_sys" => :memory_image,
+    "hibernation" => :memory_image,
+    "hibernation_file" => :memory_image,
+    "pagefile" => :memory_image,
+    "pagefile_sys" => :memory_image,
+    "swapfile" => :memory_image,
+    "bulk_extractor" => :memory_image,
+    "bulkextractor" => :memory_image,
+    "strings" => :memory_image,
+    "memory_strings" => :memory_image,
+    "string_extraction" => :memory_image,
+    "wordlist" => :memory_image,
+    "histogram" => :memory_image,
+    "eprocess" => :memory_image,
+    "ethread" => :memory_image,
+    "kprocess" => :memory_image,
+    "peb" => :memory_image,
+    "vad" => :memory_image,
+    "vadinfo" => :memory_image,
+    "vadtree" => :memory_image,
+    "psxview" => :memory_image,
+    "thrdscan" => :memory_image,
+    "ldrmodules" => :memory_image,
+    "connscan" => :memory_image,
+    "sockscan" => :memory_image,
+    "sockets" => :memory_image,
+    "connections" => :memory_image,
+    "apihooks" => :memory_image,
+    "ssdt" => :memory_image,
+    "idt" => :memory_image,
+    "gdt" => :memory_image,
+    "modscan" => :memory_image,
+    "unloadedmodules" => :memory_image,
+    "svcscan" => :memory_image,
+    "hollowfind" => :memory_image,
+    "driverirp" => :memory_image,
+    "callbacks" => :memory_image,
+    "hashdump" => :memory_image,
+    "cachedump" => :memory_image,
+    "hivelist" => :memory_image,
+    "printkey" => :memory_image,
+    "clipboard" => :memory_image,
+    "procdump" => :memory_image,
+    "crash_dump" => :memory_image,
+    "memory_dmp" => :memory_image,
+    "patchguard" => :memory_image,
+    "ntoskrnl" => :memory_image,
+    "ntoskrnl_exe" => :memory_image,
+    "iokit" => :memory_image,
+    "kernel_task" => :memory_image,
+    "lookaside" => :memory_image,
+    "pool_scan" => :memory_image,
+    "bigpools" => :memory_image,
+    "ios_backup" => :device_backup,
+    "iphone_backup" => :device_backup,
+    "ipad_backup" => :device_backup,
+    "mobile_backup" => :device_backup,
+    "icloud_backup" => :device_backup,
+    "backup_manifest" => :device_backup,
+    "sms" => :mobile_messages,
+    "sms_db" => :mobile_messages,
+    "imessage" => :mobile_messages,
+    "messages_db" => :mobile_messages,
+    "voicemail" => :mobile_messages,
+    "voicemail_db" => :mobile_messages,
+    "time_machine" => :system_backup,
+    "timemachine" => :system_backup,
+    "com_apple_timemachine" => :system_backup,
+    "backupd" => :system_backup,
+    "backupdb" => :system_backup,
+    "backups_backupdb" => :system_backup,
+    "time_machine_snapshot" => :system_backup,
+    "local_snapshot" => :system_backup,
+    "spotlight" => :spotlight_index,
+    "spotlight_index" => :spotlight_index,
+    "spotlight_metadata" => :spotlight_index,
+    "spotlight_v100" => :spotlight_index,
+    "metadata_store" => :spotlight_index,
+    "mds" => :spotlight_index,
+    "mdworker" => :spotlight_index,
+    "keychain" => :credential_store,
+    "login_keychain" => :credential_store,
+    "login_keychain_db" => :credential_store,
+    "keychain_db" => :credential_store,
+    "system_keychain" => :credential_store,
+    "icloud_keychain" => :credential_store,
+    "squid" => :proxy_log,
+    "squid_access_log" => :proxy_log,
+    "squid_cache_log" => :proxy_log,
+    "squid_store_log" => :proxy_log,
+    "proxy_log" => :proxy_log,
+    "proxy_access_log" => :proxy_log,
+    "proxy_cache" => :proxy_log,
+    "wireshark" => :packet_capture,
+    "tshark" => :packet_capture,
+    "tcpdump" => :packet_capture,
+    "pcap" => :packet_capture,
+    "pcapng" => :packet_capture,
+    "packet_capture" => :packet_capture,
+    "capture_file" => :packet_capture,
+    "display_filter" => :packet_capture,
+    "firewall" => :firewall_log,
+    "firewall_log" => :firewall_log,
+    "iptables" => :firewall_log,
+    "iptables_log" => :firewall_log
+  }
+
+  def blind_spots(executions) do
+    executions
+    |> Enum.group_by(& &1.process_hash, &family(&1.source))
+    |> Enum.filter(fn {_, families} ->
+      families |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length() < 2
+    end)
+    |> Enum.map(fn {hash, _} -> hash end)
+  end
+
+  defp family(nil), do: nil
+
+  defp family(source) do
+    name =
+      source
+      |> to_string()
+      |> String.trim()
+      |> String.downcase()
+      |> String.replace(["-", " ", "."], "_")
+
+    if name == "", do: nil, else: Map.get(@families, name, name)
+  end
+end
+
+defmodule AEliteEstrangeira.Detection.PhaseScore do
+  @weights %{recon: 1, exec: 3, persistence: 4, lateral: 5, exfiltration: 5}
+  def score(phase, rare?), do: Map.get(@weights, phase, 0) * if(rare?, do: 2, else: 1)
+end
+

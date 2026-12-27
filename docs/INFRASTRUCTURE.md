@@ -1,0 +1,15 @@
+# Infrastructure
+
+Collection, dispatch, feeds, deception, analysis and assurance controls.
+
+Collection: host and network logs are normalized, timestamped and hashed before correlation.
+Dispatch: redacted payload to SIEM/SOAR with severity, SLA, state and action; raw values never leave custody.
+Feeds: external intelligence is scored for reliability and exchanged in structured format.
+Deception: canary tokens and honeypot assets are synthetic only; captured sessions are never tested.
+Analysis: sandbox and reverse engineering run isolated; network forensics records flows and packet capture under custody.
+Assurance: penetration testing is authorized, scoped and recorded with findings and deadlines.
+
+Application logic runs server-side in Elixir, including interface decisions; app.js is the only client script file and the client sends intent only.
+Native shell: lib/a_elite_estrangeira/shell/ holds 15 files, main.rs is a 6-line entry point, and open pub declarations are 0.
+BhV Telegram QR navigation is allowed only to the exact host web.telegram.org over HTTPS on port 443; subdomains and lookalike hosts are rejected.
+Update policy is notify as an operational state held outside the repository; the former release was deleted, no published release is asserted, and automatic update stays off until the updater fix is proven.

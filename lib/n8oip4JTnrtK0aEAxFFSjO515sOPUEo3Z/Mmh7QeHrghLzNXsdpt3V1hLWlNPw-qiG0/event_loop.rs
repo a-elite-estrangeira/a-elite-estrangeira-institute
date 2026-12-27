@@ -1,0 +1,388 @@
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use tao::dpi::LogicalSize;
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::ControlFlow;
+use tao::window::{Window, WindowBuilder, WindowId};
+use wry::{WebContext, WebView};
+
+use crate::shell::constants::*;
+use crate::shell::overlay::{apply_overlay_region, invalidate_overlay_region};
+use crate::shell::phoenix_process::stop_phoenix_global;
+use crate::shell::util::{js_escape, log};
+use crate::shell::webviews::*;
+
+/// Wheel deltas forwarded from the internal webview arrive at most every
+/// 20 ms (IPC throttle). Coalescing them over two frames keeps the total
+/// scroll distance identical while cutting `evaluate_script` calls during
+/// a continuous wheel gesture: one `scrollBy` per window carrying the
+/// summed delta instead of one per tick.
+const SCROLL_COALESCE_WINDOW: Duration = Duration::from_millis(32);
+
+struct ScrollCoalescer {
+    pending_delta: f64,
+    flush_at: Option<Instant>,
+}
+
+impl ScrollCoalescer {
+    fn new() -> Self {
+        Self {
+            pending_delta: 0.0,
+            flush_at: None,
+        }
+    }
+
+    fn add(&mut self, delta: f64, now: Instant) {
+        // A non-finite delta must never poison the accumulated sum.
+        if !delta.is_finite() {
+            return;
+        }
+        if self.flush_at.is_none() {
+            self.flush_at = Some(now + SCROLL_COALESCE_WINDOW);
+        }
+        self.pending_delta += delta;
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        self.flush_at
+    }
+
+    /// Returns the summed delta once the window has elapsed and resets
+    /// the accumulator. The sum equals every finite delta added during
+    /// the window, so no scroll distance is lost.
+    fn take_due(&mut self, now: Instant) -> Option<f64> {
+        match self.flush_at {
+            Some(deadline) if now >= deadline => {
+                self.flush_at = None;
+                Some(std::mem::take(&mut self.pending_delta))
+            }
+            _ => None,
+        }
+    }
+}
+
+// Apply the stored overlay rects against the current child slots.
+// `force` invalidates the region cache first: child create/show/hide
+// disturbs z-order, so an identical region must re-clip and re-raise
+// instead of being skipped as a cache hit.
+fn apply_stored_overlay(
+    main_webview: Option<&WebView>,
+    internal: &Option<(WebView, WebContext)>,
+    telegram: &Option<(WebView, WebContext)>,
+    scale_factor: f64,
+    rects: &[(f64, f64, f64, f64)],
+    force: bool,
+) {
+    if force {
+        invalidate_overlay_region();
+    }
+    let mut child_webviews: Vec<&WebView> = Vec::new();
+    if let Some((webview, _)) = internal {
+        child_webviews.push(webview);
+    }
+    if let Some((webview, _)) = telegram {
+        child_webviews.push(webview);
+    }
+    apply_overlay_region(main_webview, &child_webviews, scale_factor, rects);
+}
+
+pub(crate) fn run(
+    event_loop: tao::event_loop::EventLoop<BrowserEvent>,
+    request_id: String,
+    main_id: WindowId,
+    main_window: Window,
+    main_webview: WebView,
+    main_context: WebContext,
+    main_dir: PathBuf,
+) {
+    let mut browser: Option<(Window, WebView, WebContext)> = None;
+    let mut internal: Option<(WebView, WebContext)> = None;
+    let mut internal_url: Option<String> = None;
+    // Second child slot (Telegram), created lazily on first show and
+    // kept alive hidden afterwards so the session in
+    // browser-data/telegram survives page changes.
+    let mut telegram: Option<(WebView, WebContext)> = None;
+    let browser_dir = browser_profile_dir(&request_id);
+    let browser_proxy = event_loop.create_proxy();
+    let mut main_webview = Some(main_webview);
+    let mut main_context = Some(main_context);
+    let main_window = main_window;
+    let mut scroll = ScrollCoalescer::new();
+    // Last overlay rects the page reported, plus child visibility, so
+    // a child create/show/hide can re-apply the overlay (z-order)
+    // without waiting for the page to re-send identical rects.
+    let mut overlay_rects: Vec<(f64, f64, f64, f64)> = Vec::new();
+    let mut internal_visible = false;
+    let mut telegram_visible = false;
+    event_loop.run(move |event, target, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(BrowserEvent::Open(url)) => {
+                log("info", &decode(EVENT_BROWSER_URL_OPENED), &request_id);
+                if let Some((window, webview, _)) = &browser {
+                    window.set_visible(true);
+                    let _ = webview.load_url(&url);
+                } else if let Ok(window) = WindowBuilder::new()
+                    .with_title(&decode(BROWSER_TITLE))
+                    .with_inner_size(LogicalSize::new(BROWSER_WIDTH, BROWSER_HEIGHT))
+                    .build(target)
+                {
+                    let identity = default_profile();
+                    match build_browser_webview(
+                        &window,
+                        &url,
+                        &request_id,
+                        browser_proxy.clone(),
+                        &identity,
+                    ) {
+                        Ok((webview, context)) => {
+                            browser = Some((window, webview, context));
+                        }
+                        Err(_) => {
+                            log("error", &decode(EVENT_BROWSER_WEBVIEW_ERROR), &request_id);
+                        }
+                    }
+                }
+            }
+
+            Event::UserEvent(BrowserEvent::ApplyCookies(payload)) => {
+                if let Some((webview, _)) = &internal {
+                    for line in payload.lines().take(100) {
+                        let f: Vec<&str> = line.split('\t').collect();
+                        if f.len() < 8 { continue; }
+                        if f[2] != "muse.ai" && f[2] != ".muse.ai" { continue; }
+                        let mut b = cookie::Cookie::build((f[0].to_string(), f[1].to_string())).domain(f[2].to_string()).path(f[3].to_string()).secure(true).http_only(f[5] == "1");
+                        if let Ok(exp) = f[7].parse::<f64>() { if let Ok(t) = cookie::time::OffsetDateTime::from_unix_timestamp(exp as i64) { b = b.expires(t); } }
+                        let _ = webview.set_cookie(&b.build());
+                    }
+                    let _ = webview.load_url("https://muse.ai");
+                }
+            }
+            Event::UserEvent(BrowserEvent::Internal {
+                url,
+                visible,
+                x,
+                y,
+                width,
+                height,
+            }) => {
+                let bounds = internal_bounds(x, y, width, height);
+                let mut child_changed = false;
+                if let Some((webview, _)) = &internal {
+                    let _ = webview.set_bounds(bounds);
+                    let _ = webview.set_visible(visible);
+                    if internal_visible != visible {
+                        internal_visible = visible;
+                        child_changed = true;
+                    }
+                    if visible && internal_url.as_deref() != Some(url.as_str()) {
+                        let _ = webview.load_url(&url);
+                        internal_url = Some(url.clone());
+                    }
+                } else if visible {
+                    match build_internal_webview(
+                        &main_window,
+                        &url,
+                        bounds,
+                        &request_id,
+                        browser_proxy.clone(),
+                    ) {
+                        Ok((webview, context)) => {
+                            internal_url = Some(url.clone());
+                            internal = Some((webview, context));
+                            internal_visible = true;
+                            child_changed = true;
+                        }
+                        Err(error) => {
+                            eprintln!("internal webview error: {}", error);
+                            log("error", &decode(EVENT_BROWSER_WEBVIEW_ERROR), &request_id);
+                        }
+                    }
+                }
+                if child_changed {
+                    apply_stored_overlay(
+                        main_webview.as_ref(),
+                        &internal,
+                        &telegram,
+                        main_window.scale_factor(),
+                        &overlay_rects,
+                        true,
+                    );
+                }
+            }
+            Event::UserEvent(BrowserEvent::Telegram {
+                visible,
+                x,
+                y,
+                width,
+                height,
+            }) => {
+                let bounds = internal_bounds(x, y, width, height);
+                let mut child_changed = false;
+                if let Some((webview, _)) = &telegram {
+                    let _ = webview.set_bounds(bounds);
+                    let _ = webview.set_visible(visible);
+                    if telegram_visible != visible {
+                        telegram_visible = visible;
+                        child_changed = true;
+                    }
+                } else if visible {
+                    match build_telegram_webview(&main_window, bounds, &request_id) {
+                        Ok((webview, context)) => {
+                            telegram = Some((webview, context));
+                            telegram_visible = true;
+                            child_changed = true;
+                        }
+                        Err(error) => {
+                            eprintln!("telegram webview error: {}", error);
+                            log("error", &decode(EVENT_BROWSER_WEBVIEW_ERROR), &request_id);
+                        }
+                    }
+                }
+                if child_changed {
+                    apply_stored_overlay(
+                        main_webview.as_ref(),
+                        &internal,
+                        &telegram,
+                        main_window.scale_factor(),
+                        &overlay_rects,
+                        true,
+                    );
+                }
+            }
+            Event::UserEvent(BrowserEvent::InternalScroll(delta)) => {
+                scroll.add(delta, Instant::now());
+            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                if let Some(delta) = scroll.take_due(Instant::now()) {
+                    if delta != 0.0 {
+                        if let Some(webview) = &main_webview {
+                            let js = format!("window.scrollBy(0, {});", delta);
+                            let _ = webview.evaluate_script(&js);
+                        }
+                    }
+                }
+            }
+            Event::UserEvent(BrowserEvent::OverlayRegion(rects)) => {
+                overlay_rects = rects;
+                apply_stored_overlay(
+                    main_webview.as_ref(),
+                    &internal,
+                    &telegram,
+                    main_window.scale_factor(),
+                    &overlay_rects,
+                    false,
+                );
+            }
+            Event::UserEvent(BrowserEvent::MonitorSend(text)) => {
+                log("info", &decode(EVENT_MONITOR_SEND), &request_id);
+                let js = decode(MONITOR_SEND_JS).replace("{}", &js_escape(&text));
+                if let Some((webview, _)) = &internal {
+                    let _ = webview.evaluate_script(&js);
+                } else if let Some((_, webview, _)) = &browser {
+                    let _ = webview.evaluate_script(&js);
+                }
+            }
+            Event::UserEvent(BrowserEvent::MonitorType(text)) => { let js = format!("window.__museMonitorType && window.__museMonitorType(\"{}\")", js_escape(&text)); if let Some((webview, _)) = &internal { let _ = webview.evaluate_script(&js); } else if let Some((_, webview, _)) = &browser { let _ = webview.evaluate_script(&js); } }
+            Event::UserEvent(BrowserEvent::MonitorTyped(text)) => { if let Some(webview) = &main_webview { let js = format!("window.__askAiType && window.__askAiType(\"{}\")", js_escape(&text)); let _ = webview.evaluate_script(&js); } }
+            Event::UserEvent(BrowserEvent::MonitorResponse(text)) => {
+                log("info", &decode(EVENT_MONITOR_RESPONSE), &request_id);
+                if let Some(webview) = &main_webview {
+                    let js = decode(MONITOR_RESPONSE_JS).replace("{}", &js_escape(&text));
+                    let _ = webview.evaluate_script(&js);
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                window_id,
+                ..
+            } => {
+                if window_id == main_id {
+                    log("info", &decode(EVENT_CLOSED), &request_id);
+                    stop_phoenix_global(&request_id);
+                    drop(internal.take());
+                    drop(telegram.take());
+                    drop(browser.take());
+                    drop(main_webview.take());
+                    drop(main_context.take());
+                    remove_profile(&browser_dir);
+                    remove_profile(&main_dir);
+                    *control_flow = ControlFlow::Exit;
+                } else if let Some((window, _, _)) = &browser {
+                    if window.id() == window_id {
+                        window.set_visible(false);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !matches!(*control_flow, ControlFlow::Exit) {
+            *control_flow = match scroll.deadline() {
+                Some(deadline) => ControlFlow::WaitUntil(deadline),
+                None => ControlFlow::Wait,
+            };
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coalesced_flush_preserves_total_delta() {
+        let start = Instant::now();
+        let mut scroll = ScrollCoalescer::new();
+        let deltas = [120.0, 120.0, -40.5, 33.25, 120.0];
+        for (index, delta) in deltas.iter().enumerate() {
+            scroll.add(*delta, start + Duration::from_millis(6 * index as u64));
+        }
+        assert_eq!(scroll.take_due(start + Duration::from_millis(31)), None);
+        assert_eq!(
+            scroll.take_due(start + SCROLL_COALESCE_WINDOW),
+            Some(deltas.iter().sum())
+        );
+        assert_eq!(scroll.deadline(), None);
+        assert_eq!(scroll.take_due(start + Duration::from_secs(1)), None);
+
+        // A later gesture opens a fresh window and sums independently.
+        let later = start + Duration::from_secs(2);
+        scroll.add(80.0, later);
+        scroll.add(80.0, later + Duration::from_millis(20));
+        assert_eq!(
+            scroll.take_due(later + SCROLL_COALESCE_WINDOW),
+            Some(160.0)
+        );
+    }
+
+    #[test]
+    fn overlay_cache_can_be_dropped_when_a_child_changes() {
+        // Child create/show/hide changes z-order under the cached
+        // overlay region; dropping the cache is safe at any point,
+        // including before any region was applied and repeatedly.
+        crate::shell::overlay::invalidate_overlay_region();
+        crate::shell::overlay::invalidate_overlay_region();
+
+        let overlay = include_str!("overlay.rs").to_lowercase();
+        assert!(overlay.contains(concat!("inval", "idate_overlay_region")));
+        assert!(
+            overlay.contains("setwindowrgn(main_hwnd, std::ptr::null_mut()"),
+            "empty overlay region must clear the window region"
+        );
+    }
+
+    #[test]
+    fn non_finite_delta_never_poisons_the_sum() {
+        let start = Instant::now();
+        let mut scroll = ScrollCoalescer::new();
+        scroll.add(f64::NAN, start);
+        scroll.add(f64::INFINITY, start);
+        assert_eq!(scroll.deadline(), None);
+        scroll.add(50.0, start);
+        assert_eq!(
+            scroll.take_due(start + SCROLL_COALESCE_WINDOW),
+            Some(50.0)
+        );
+    }
+}

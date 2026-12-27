@@ -1,0 +1,39 @@
+<AEliteEstrangeiraWeb.SiteLayout.site_shell>
+  <main class="w-full px-0">
+    <section class="module wide">
+      <form id="muse-opener" phx-submit="load_url" phx-hook="BrowserOpener">
+        <input type="hidden" name="url" value={@url} />
+      </form>
+      <div id="muse-internal" data-visible="true"></div>
+      <form id="monitor-config" phx-change="monitor_update" phx-submit="auto_arm_and_send">
+        <label>
+          Mode
+          <select name="monitor_mode">
+            <%= for mode <- @monitor_modes do %>
+              <option value={mode} selected={mode == @monitor_mode}>{mode}</option>
+            <% end %>
+          </select>
+        </label>
+        <label>
+          Draft
+          <textarea name="monitor_next_draft" rows="4">{@monitor_next_draft}</textarea>
+        </label>
+        <label>
+          Marker
+          <input type="text" name="monitor_marker" value={@monitor_marker} />
+        </label>
+        <label>
+          Max cycles
+          <input type="number" name="monitor_max_cycles" value={@monitor_max_cycles} min="1" max="50" />
+        </label>
+        <label>
+          End message
+          <input type="text" name="monitor_end_message" value={@monitor_end_message} />
+        </label>
+        <p>{@monitor_status}</p>
+        <button type="submit">Arm and send</button>
+        <button type="button" phx-click="monitor_cancel">Stop</button>
+      </form>
+    </section>
+  </main>
+</AEliteEstrangeiraWeb.SiteLayout.site_shell>
