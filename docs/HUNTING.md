@@ -2,7 +2,7 @@
 
 Scheduled hunts over the catalog and registry, ending in owned outcomes.
 
-Cadence: scheduled hunts over the catalog and registry, redacted data only.
+Cadence: continuous incremental hunts over what entered or changed since the last checkpoint, redacted data only; the schedule is only the safety net.
 Leads: rare names, rare domains, rare path patterns, new families.
 Competing hypotheses are recorded before pivoting.
 Every hunt ends in a rule, use case, procedure or posture fix with owner and deadline.

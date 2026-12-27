@@ -58,6 +58,36 @@ trusts the previous one without verifying it.
    with verified analysis. A new question starts the cycle again
    at Planning and Direction.
 
+## Continuous Advance
+
+The five phases run as a continuous advance, not as batches
+that stop to assemble. The machine never stops to build the
+ring: one piston retracts, the segment seats in that spot, and
+the push resumes against the segment just placed. The verified
+ring is the support for the next advance.
+
+- Collect one branch, process it, act on it, verify it, and
+  let that verification support the next collection. A scan
+  processes each file as it is read; a surface run emits each
+  verified step as it seats, with a checkpoint that resumes
+  from the last verified step instead of re-running the batch.
+- Face pressure is the control: collecting without processing
+  sinks the surface, acting without collecting heaves it. The
+  check between phases is the valve, and the valve itself must
+  not become the bottleneck: pressure is regulated atomically,
+  never serialized through a single gatekeeper.
+- Zero people in the tunnel: the operator stands outside the
+  surface, control is cheap and replaceable, the machine stops
+  itself outside normal bounds, and a cut wire does not kill
+  the advance: a dead server respawns, a failed delivery stays
+  queued, a stale surface is dropped instead of served, and a
+  step that gets no answer is re-sent as the same step, never
+  restarted from zero.
+- Shrinking the bore is the other lever: collect only the
+  relevant branch, render only what changed, wake only on the
+  mutation that matters. Half the diameter is a quarter of
+  the material.
+
 Checks and balances: direction is checked against the allowlist
 before collection, collection completeness is checked before
 processing, processed totals are checked against the analysis, and
