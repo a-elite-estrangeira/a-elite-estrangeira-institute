@@ -8,4 +8,4 @@ Scope: live product surface; QR sign-in only through https://web.telegram.org/ ,
 Authority: the owner approves the map before any change is applied.
 Naming: see [NAMING.md](../../NAMING.md).
 Status: live.
-Cycle: a visible direction bar above the surface declares what is known and what is to be discovered before collection inside BhV.
+Cycle: direction (known, to discover, readiness check) lives in the backend and is operated through `GET /api/v1/bhv-telegram` and `POST /api/v1/bhv-telegram/actions` (set_direction, check_session). Nothing of that occupies the screen: the embedded surface fills the whole area below the institute header.

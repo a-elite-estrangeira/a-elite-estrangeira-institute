@@ -10,4 +10,6 @@ SIEM dispatcher simulation: from the scan, simulate dispatch to the simulated us
 
 Authority: the owner approves the map before any change is applied.
 Naming: see [NAMING.md](../../NAMING.md).
+Backend: scan planning, the latest scan state and the simulated dispatch action live in the backend through `GET /api/v1/dwb-monitoring` and `POST /api/v1/dwb-monitoring/actions` (simulate_dispatch). No planning panel occupies the screen; browsing, scanning, reports and export stay on the page because they are the tool itself.
+
 Status: live.

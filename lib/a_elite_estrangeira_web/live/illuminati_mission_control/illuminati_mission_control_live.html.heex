@@ -1,61 +1,29 @@
 <AEliteEstrangeiraWeb.SiteLayout.site_shell>
   <main class="w-full px-0">
-    <section class="module wide">
-      <form id="muse-opener" phx-submit="load_url" phx-hook="BrowserOpener">
-        <input type="hidden" name="url" value={@url} />
-      </form>
-      <div id="muse-internal" data-visible="true"></div>
-      <form id="monitor-config" phx-change="monitor_update" phx-submit="auto_arm_and_send">
-        <label>
-          Mode
-          <select name="monitor_mode">
-            <%= for mode <- @monitor_modes do %>
-              <option value={mode} selected={mode == @monitor_mode}>{mode}</option>
-            <% end %>
-          </select>
-        </label>
-        <label>
-          Draft
-          <textarea name="monitor_next_draft" rows="4">{@monitor_next_draft}</textarea>
-        </label>
-        <label>
-          Marker
-          <input type="text" name="monitor_marker" value={@monitor_marker} />
-        </label>
-        <label>
-          Max cycles
-          <input type="number" name="monitor_max_cycles" value={@monitor_max_cycles} min="1" max="50" />
-        </label>
-        <label>
-          End message
-          <input type="text" name="monitor_end_message" value={@monitor_end_message} />
-        </label>
-        <p>{@monitor_status}</p>
-        <p :if={@error}>Error: {@error}</p>
-        <p>
-          Cycles {@monitor_cycles}/{@monitor_max_cycles} · Step {@monitor_step} · checkpoints {@monitor_checkpoints} · retries {@monitor_consecutive_retries}
-        </p>
-        <p :if={@monitor_mission_id}>
-          Mission {@monitor_mission_id} · checkpoints {@monitor_checkpoints} · stage {@analytics.hunt_stage} · host {@analytics.host_tag} {@analytics.host_score}
-        </p>
-        <p :if={@monitor_last_browser_action}>Browser: {@monitor_last_browser_action}</p>
-        <div :if={@monitor_ui_snapshot}>
-          <p>UI snapshot</p>
-          <pre>{@monitor_ui_snapshot}</pre>
-        </div>
-        <button type="submit">Arm and send</button>
-        <button type="button" phx-click="monitor_cancel">Stop</button>
-      </form>
-      <form :if={@monitor_closed} id="monitor-next-question" phx-submit="monitor_next_question">
-        <p>
-          Run closed: {@monitor_status}. Cycles {@monitor_cycles}/{@monitor_max_cycles}, checkpoints {@monitor_checkpoints}.
-        </p>
-        <label>
-          Next question
-          <input type="text" name="monitor_next_question" />
-        </label>
-        <button type="submit">Set direction</button>
-      </form>
-    </section>
+    <form id="muse-opener" phx-submit="load_url" phx-hook="BrowserOpener">
+      <input type="hidden" name="url" value={@url} />
+    </form>
+    <div
+      id="muse-internal"
+      data-visible="true"
+      style="height:calc(100vh - 105px);min-height:0"
+      data-monitor-status={@monitor_status}
+      data-monitor-mode={@monitor_mode}
+      data-monitor-marker={@monitor_marker}
+      data-monitor-draft={@monitor_next_draft}
+      data-monitor-cycles={"#{@monitor_cycles}/#{@monitor_max_cycles}"}
+      data-monitor-step={@monitor_step}
+      data-monitor-checkpoints={"checkpoints #{@monitor_checkpoints}"}
+      data-monitor-retries={@monitor_consecutive_retries}
+      data-monitor-armed={to_string(@monitor_armed)}
+      data-monitor-closed={to_string(@monitor_closed)}
+      data-monitor-mission={if @monitor_mission_id, do: "Mission #{@monitor_mission_id} · checkpoints #{@monitor_checkpoints} · stage #{@analytics.hunt_stage} · host #{@analytics.host_tag} #{@analytics.host_score}"}
+      data-monitor-browser={if @monitor_last_browser_action, do: "Browser: #{@monitor_last_browser_action}"}
+      data-monitor-ui-snapshot={@monitor_ui_snapshot}
+      data-monitor-error={if @error, do: "Error: #{@error}"}
+      data-monitor-closed-summary={if @monitor_closed, do: "Run closed: #{@monitor_status}. Cycles #{@monitor_cycles}/#{@monitor_max_cycles}, checkpoints #{@monitor_checkpoints}."}
+      aria-label={"Mission Control. Status: #{@monitor_status}."}
+    >
+    </div>
   </main>
 </AEliteEstrangeiraWeb.SiteLayout.site_shell>

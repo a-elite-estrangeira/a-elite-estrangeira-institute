@@ -48,11 +48,14 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLiveTest do
 
   test "GET /illuminati-dwb-monitoring renders the explorer", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/illuminati-dwb-monitoring")
-    assert html =~ "Illuminati DwB Monitoring"
-    assert html =~ "Browse to a folder or disk"
-    assert html =~ "Planning"
-    assert html =~ "Seeking: .log and .txt files"
-    assert html =~ "contents are not inspected"
+    refute html =~ ~s(id="scan-planning")
+    refute html =~ "Browse to a folder or disk"
+
+    body = build_conn() |> get("/api/v1/dwb-monitoring") |> json_response(200)
+    planning = Enum.join(body["planning"], "\n")
+    assert planning =~ "Seeking: .log and .txt files"
+    assert planning =~ "contents are not inspected"
+    assert body["actions"] == ["simulate_dispatch"]
   end
 
   test "navigate lists the subfolders and parent goes back", %{

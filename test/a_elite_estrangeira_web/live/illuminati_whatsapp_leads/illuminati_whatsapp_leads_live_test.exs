@@ -22,8 +22,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
 
   test "renders simulation workspace with preview", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/illuminati-whatsapp-leads")
-    assert html =~ "Illuminati WhatsApp Leads"
-    assert html =~ "No real account is connected"
+    refute html =~ "<h1>Illuminati WhatsApp Leads</h1>"
+    refute html =~ "No real account is connected"
     assert html =~ "Security Alerts"
     assert html =~ "Incident Response"
     assert html =~ "SIEM dispatcher simulation"
@@ -75,7 +75,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
 
   test "users and automation survive a reload and reach the api", %{conn: conn, state_path: path} do
     {:ok, view, html} = live(conn, ~p"/illuminati-whatsapp-leads")
-    assert html =~ "stored in a local file"
+    refute html =~ "stored in a local file"
+    body = build_conn() |> get("/api/v1/whatsapp") |> json_response(200)
+    assert body["storage"] == "local_file"
+    assert body["connected"] == false
 
     view
     |> form("form[phx-submit=add_user]", %{name: "Operator Four"})
@@ -94,5 +97,33 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
     assert Enum.any?(body["users"], &(&1["name"] == "Operator Four"))
     assert hd(body["channels"])["automation"] == false
     refute inspect(body) =~ ~r/\+\d{10,}/
+  end
+
+  test "backend actions add user, toggle automation and simulate", %{conn: conn} do
+    body =
+      conn
+      |> post("/api/v1/whatsapp/actions", %{"action" => "add_user", "name" => "Backend Four"})
+      |> json_response(200)
+
+    assert Enum.any?(body["overview"]["users"], &(&1["name"] == "Backend Four"))
+
+    body =
+      build_conn()
+      |> post("/api/v1/whatsapp/actions", %{
+        "action" => "toggle_automation",
+        "kind" => "channels",
+        "id" => "channel-alerts"
+      })
+      |> json_response(200)
+
+    channel = Enum.find(body["overview"]["channels"], &(&1["id"] == "channel-alerts"))
+    assert channel["automation"] == false
+
+    body =
+      build_conn()
+      |> post("/api/v1/whatsapp/actions", %{"action" => "simulate"})
+      |> json_response(200)
+
+    assert body["preview"]["message"] =~ "Cookies: critical"
   end
 end

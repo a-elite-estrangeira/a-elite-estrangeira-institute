@@ -100,32 +100,32 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
       |> html_response(200)
 
     assert html =~ ~s(data-direction-to-discover="who needs a reply?")
-    assert html =~ "<span class=\"strong font-semibold\">To discover:</span> who needs a reply?"
     assert html =~ ~s(data-direction-check="ready to collect")
     refute html =~ "default direction"
   end
 
-  test "direction bar is visible above the placeholder and honest about what is live" do
+  test "direction lives in the backend, no information bar on screen" do
     html = build_conn() |> get(~p"/illuminati-bhv-telegram") |> html_response(200)
 
-    assert html =~ ~s(id="bhv-direction")
-    assert html =~ ~s(data-direction-bar="bhv-telegram")
-    assert html =~ ~s(aria-labelledby="bhv-direction-heading")
-    assert html =~ "BhV Telegram direction"
-    assert html =~
-             "Placeholder surface below. Direction only: no collection or sending is live on this page."
-
-    assert html =~
-             "<span class=\"strong font-semibold\">Known:</span> Telegram surface opens inside BhV"
-    assert html =~
-             "<span class=\"strong font-semibold\">To discover:</span> Which conversations need a reply or follow-up today?"
-
-    assert html =~
-             "<span class=\"strong font-semibold\">Readiness check:</span> ready to collect, default direction"
-
-    {bar_at, _} = :binary.match(html, ~s(id="bhv-direction"))
-    {placeholder_at, _} = :binary.match(html, ~s(id="telegram-internal"))
-    assert bar_at < placeholder_at
+    refute html =~ ~s(id="bhv-direction")
+    refute html =~ ~s(data-direction-bar="bhv-telegram")
+    refute html =~ "BhV Telegram direction"
+    assert html =~ ~s(id="telegram-internal")
     assert html =~ ~s(phx-hook="BrowserOpener")
+
+    body = build_conn() |> get("/api/v1/bhv-telegram") |> json_response(200)
+    assert body["direction"]["known"] == "Telegram surface opens inside BhV"
+    assert body["direction"]["check"] == "ready to collect, default direction"
+    assert body["surface"] == "embedded"
+
+    body =
+      build_conn()
+      |> post("/api/v1/bhv-telegram/actions", %{
+        "action" => "set_direction",
+        "objective" => "who needs a reply?"
+      })
+      |> json_response(200)
+
+    assert body["overview"]["direction"]["to_discover"] == "who needs a reply?"
   end
 end

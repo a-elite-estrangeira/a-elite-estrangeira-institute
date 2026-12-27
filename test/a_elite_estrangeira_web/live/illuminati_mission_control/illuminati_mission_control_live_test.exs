@@ -3,11 +3,20 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
 
   import Phoenix.LiveViewTest
 
-  test "interface exposes only the monitor form, with no dead mission assigns", %{conn: conn} do
+  test "monitor lives in the backend, no form on screen and no dead mission assigns", %{
+    conn: conn
+  } do
     {:ok, view, html} = live(conn, ~p"/illuminati-mission-control")
-    assert html =~ ~s(id="monitor-config")
-    assert html =~ "Arm and send"
+    refute html =~ ~s(id="monitor-config")
+    refute html =~ "Arm and send"
+    assert html =~ ~s(id="muse-internal")
     assert html =~ "[CONTINUE]"
+
+    body = build_conn() |> get("/api/v1/mission-control") |> json_response(200)
+    assert body["surface_open"] == true
+    assert body["monitor"]["status"] == "Idle"
+    assert body["monitor"]["marker"] == "[CONTINUE]"
+    assert "arm" in body["actions"]
     refute html =~ "missionText"
     refute html =~ "Detonation"
     refute html =~ "Confirmo"
@@ -643,7 +652,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
       })
 
     assert html =~ "Step 1 received, sending Step 2"
-    assert html =~ "UI snapshot"
+    assert html =~ "data-monitor-ui-snapshot"
     assert html =~ "button: New chat"
     assert_push_event(view, "monitor_send", %{text: text})
     assert text =~ "[UI]\nbutton: New chat\nbutton: Toggle sidebar\n[/UI]"
@@ -685,7 +694,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
 
     html = render_hook(view, "monitor_response", %{"text" => "done [COMPLETE]"})
     assert html =~ "Run closed: Completed, sending end message"
-    assert html =~ "Next question"
+    assert html =~ ~s(data-monitor-closed="true")
     assert_push_event(view, "monitor_send", %{text: "2164 checkpoints closed."})
 
     html =
@@ -695,7 +704,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
 
     assert html =~ "Direction set. Arm and send to collect."
     assert html =~ "what changed since the last run?"
-    refute html =~ "Next question"
+    assert html =~ ~s(data-monitor-closed="false")
   end
 
   test "next question is rejected while a run is armed", %{conn: conn} do
@@ -710,5 +719,33 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
       render_hook(view, "monitor_next_question", %{"monitor_next_question" => "new direction?"})
 
     assert html =~ "Stop the current run first"
+  end
+
+  test "backend actions configure and stop the open surface", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
+    assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
+
+    body =
+      build_conn()
+      |> post("/api/v1/mission-control/actions", %{
+        "action" => "configure",
+        "monitor_next_draft" => "backend draft",
+        "monitor_marker" => "[GO]"
+      })
+      |> json_response(202)
+
+    assert body["state"] == "accepted"
+    html = render(view)
+    assert html =~ "backend draft"
+    assert html =~ "[GO]"
+
+    build_conn()
+    |> post("/api/v1/mission-control/actions", %{"action" => "stop"})
+    |> json_response(202)
+
+    assert render(view) =~ "Stopped, cancelled"
+
+    body = build_conn() |> get("/api/v1/mission-control") |> json_response(200)
+    assert body["monitor"]["status"] == "Stopped, cancelled"
   end
 end

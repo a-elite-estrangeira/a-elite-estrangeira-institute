@@ -1,34 +1,9 @@
 <AEliteEstrangeiraWeb.SiteLayout.site_shell>
   <main class="w-full px-0">
-    <section
-      id="bhv-direction"
-      class="panel border-b border-(--ds-gray-400) px-4 py-3 md:px-8"
-      aria-labelledby="bhv-direction-heading"
-      data-direction-bar="bhv-telegram"
-    >
-      <div class="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-        <h1 id="bhv-direction-heading" class="text-sm font-semibold uppercase tracking-wide">
-          BhV Telegram direction
-        </h1>
-        <p class="muted text-sm text-muted-foreground">
-          Placeholder surface below. Direction only: no collection or sending is live on this page.
-        </p>
-      </div>
-      <ul class="entries list-none m-0 mt-2 p-0 grid grid-cols-1 gap-3 md:grid-cols-3">
-        <li class="min-w-0 text-sm">
-          <span class="strong font-semibold">Known:</span> {@direction_known}
-        </li>
-        <li class="min-w-0 text-sm">
-          <span class="strong font-semibold">To discover:</span> {@direction_to_discover}
-        </li>
-        <li class="min-w-0 text-sm">
-          <span class="strong font-semibold">Readiness check:</span> {@direction_check}
-        </li>
-      </ul>
-    </section>
     <div
       id="telegram-internal"
       data-visible="true"
+      style="height:calc(100vh - 105px);min-height:0"
       phx-hook="BrowserOpener"
       data-direction-known={@direction_known}
       data-direction-to-discover={@direction_to_discover}

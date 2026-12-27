@@ -18,6 +18,22 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   @scan_deadline_ms 60_000
 
   def mount(_params, _session, socket) do
+    socket =
+      if connected?(socket) do
+        AEliteEstrangeira.SurfaceBackend.register(:dwb_monitoring)
+
+        attach_hook(socket, :backend_snapshot, :after_render, fn socket ->
+          AEliteEstrangeira.SurfaceBackend.put_snapshot(
+            :dwb_monitoring,
+            scan_snapshot(socket.assigns)
+          )
+
+          socket
+        end)
+      else
+        socket
+      end
+
     {:ok,
      assign(socket,
        current_path: nil,
@@ -242,6 +258,23 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
     save_detection(socket.assigns.folder, detection)
     {:noreply, reverify(socket, detection)}
+  end
+
+  defp scan_snapshot(assigns) do
+    %{
+      current_path: assigns.current_path,
+      folder: assigns.folder,
+      files: length(assigns.files),
+      total_lines: assigns.total_lines,
+      detection: assigns.detection,
+      analytics: assigns.analytics,
+      integrity: assigns.integrity,
+      processing: assigns.processing,
+      verification: assigns.verification,
+      assessment: assigns.assessment,
+      dispatch: assigns.dispatch,
+      error: assigns.error
+    }
   end
 
   defp reverify(socket, detection) do

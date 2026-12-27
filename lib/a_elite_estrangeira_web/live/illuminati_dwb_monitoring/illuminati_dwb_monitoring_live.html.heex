@@ -1,15 +1,5 @@
 <AEliteEstrangeiraWeb.SiteLayout.site_shell>
 <main class="module">
-  <h1>Illuminati DwB Monitoring</h1>
-  <p class="muted">Browse to a folder or disk and scan the logs.</p>
-  <div class="panel" id="scan-planning">
-    <h2>Planning</h2>
-    <ul>
-      <%= for line <- @planning do %>
-        <li>{line}</li>
-      <% end %>
-    </ul>
-  </div>
   <div class="panel">
     <p class="strong">
       <%= if @current_path do %>

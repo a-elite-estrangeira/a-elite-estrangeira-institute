@@ -58,9 +58,48 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       )
 
     socket =
-      if connected?(socket), do: push_event(socket, "open_browser", %{url: url}), else: socket
+      if connected?(socket) do
+        Phoenix.PubSub.subscribe(AEliteEstrangeira.PubSub, "mission-control-backend")
+        AEliteEstrangeira.SurfaceBackend.register(:mission_control)
+
+        socket
+        |> push_event("open_browser", %{url: url})
+        |> attach_hook(:backend_snapshot, :after_render, fn socket ->
+          AEliteEstrangeira.SurfaceBackend.put_snapshot(
+            :mission_control,
+            monitor_snapshot(socket.assigns)
+          )
+
+          socket
+        end)
+      else
+        socket
+      end
 
     {:ok, socket}
+  end
+
+  defp monitor_snapshot(assigns) do
+    %{
+      status: assigns.monitor_status,
+      mode: assigns.monitor_mode,
+      modes: assigns.monitor_modes,
+      draft: assigns.monitor_next_draft,
+      marker: assigns.monitor_marker,
+      end_message: assigns.monitor_end_message,
+      max_cycles: assigns.monitor_max_cycles,
+      cycles: assigns.monitor_cycles,
+      step: assigns.monitor_step,
+      checkpoints: assigns.monitor_checkpoints,
+      retries: assigns.monitor_consecutive_retries,
+      armed: assigns.monitor_armed,
+      closed: assigns.monitor_closed,
+      mission_id: assigns.monitor_mission_id,
+      last_browser_action: assigns.monitor_last_browser_action,
+      ui_snapshot: assigns.monitor_ui_snapshot,
+      error: assigns.error,
+      analytics: assigns.analytics
+    }
   end
 
   def handle_event("load_url", %{"url" => url}, socket) do
@@ -290,6 +329,26 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
         end
       end
     end
+  end
+
+  def handle_info({:mission_backend_action, "configure", params}, socket) do
+    handle_event("monitor_update", params, socket)
+  end
+
+  def handle_info({:mission_backend_action, "arm", _params}, socket) do
+    handle_event("auto_arm_and_send", %{}, socket)
+  end
+
+  def handle_info({:mission_backend_action, "stop", _params}, socket) do
+    handle_event("monitor_cancel", %{}, socket)
+  end
+
+  def handle_info({:mission_backend_action, "next_question", params}, socket) do
+    handle_event(
+      "monitor_next_question",
+      %{"monitor_next_question" => params["question"] || params["monitor_next_question"] || ""},
+      socket
+    )
   end
 
   def handle_info({:monitor_timeout, id}, socket) do
