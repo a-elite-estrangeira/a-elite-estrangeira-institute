@@ -774,7 +774,7 @@ def _run_desktop_ps(mode, arg=""):
     if not out:
         return {"ok": False, "error": _cap_str(result.stderr or "", 500)}
     try:
-        return json.loads(out.splitlines()[-1], strict=False)
+        return json.loads(out[out.index("{"):], strict=False)
     except ValueError:
         return {"ok": False, "error": _cap_str(out, 500)}
 
@@ -1486,7 +1486,7 @@ def surface_run(steps, runner=None):
             return {"ok": False, "error": _cap_str(proc.stderr, 800),
                     "phases": phases.as_list()}
         try:
-            result = json.loads(out.splitlines()[-1], strict=False)
+            result = json.loads(out[out.index("{"):], strict=False)
         except ValueError:
             phases.record("Collection", False, "surface output is not JSON")
             phases.skip_remaining("Collection", "collection failed")
