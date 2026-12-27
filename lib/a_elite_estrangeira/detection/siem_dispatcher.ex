@@ -50,6 +50,9 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
         timestamp_or_nil(Map.get(alert, :detected_at)) ||
           DateTime.utc_now() |> DateTime.to_iso8601(),
       value: "[REDACTED_PRIVACY_BY_DESIGN]",
+      collection_complete: evidence?(alert, :collection_complete),
+      analysis_verified: evidence?(alert, :analysis_verified),
+      assessment: payload_assessment(alert),
       analytics: AEliteEstrangeira.Detection.Analytics.alert_summary(alert)
     })
   end
@@ -77,6 +80,10 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
     token = Keyword.get(config, :token) || System.get_env("SIEM_TOKEN")
 
     cond do
+      not (evidence?(alert, :collection_complete) and evidence?(alert, :analysis_verified)) ->
+        Logger.warning("siem dispatch refused incomplete collection or unverified analysis")
+        {:error, :phase_gate}
+
       url in [nil, ""] ->
         {:error, :not_configured}
 
@@ -134,7 +141,10 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
           alert.state not in @closed_states and
           not (alert.acknowledged_at != nil and alert.severity != "critical")
       end)
-      |> Enum.uniq_by(fn alert -> {alert.type, alert.severity, alert.state} end)
+      |> Enum.uniq_by(fn alert ->
+        {AEliteEstrangeira.Detection.DetectionLifecycle.normalize_type(alert.type),
+         alert.severity, alert.state}
+      end)
       |> Enum.sort_by(fn alert -> -Map.get(@severity_rank, alert.severity, 0) end)
 
     recipients =
@@ -142,10 +152,43 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
       |> Enum.filter(fn user -> Map.get(user, :status, "active") == "active" end)
       |> Enum.uniq_by(fn user -> Map.get(user, :id) end)
 
-    message = message(alerts)
+    integrity = Keyword.get(opts, :integrity)
+    verification = Keyword.get(opts, :verification)
+    basis = Keyword.get(opts, :basis, :input)
+
+    blocked =
+      if Keyword.get(opts, :gate, false) do
+        case AEliteEstrangeira.Detection.Phases.gate(integrity, verification) do
+          :ok -> nil
+          {:error, reasons} -> reasons
+        end
+      end
+
+    assessment =
+      AEliteEstrangeira.Detection.Phases.scan_assessment(
+        detection,
+        integrity,
+        verification,
+        basis
+      )
+
+    message =
+      if blocked do
+        Enum.join(
+          [
+            "Illuminati DwB Monitoring: no alert dispatched.",
+            "Dispatch is blocked until the collection is complete and the analysis is verified."
+          ] ++
+            Enum.map(blocked, &"Gap: #{&1}") ++
+            assessment.lines ++ ["Source details are withheld by design."],
+          "\n"
+        )
+      else
+        message(alerts, assessment.lines)
+      end
 
     deliveries =
-      if alerts == [] do
+      if alerts == [] or blocked do
         []
       else
         Enum.map(recipients, fn user ->
@@ -164,13 +207,23 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
       alerts: alerts,
       recipients: length(recipients),
       deliveries: deliveries,
-      message: message
+      message: message,
+      blocked: blocked,
+      assessment: assessment
     }
   end
 
-  def message([]), do: "Illuminati DwB Monitoring: no alert above the dispatch threshold."
+  def message(alerts, assessment_lines \\ [])
 
-  def message(alerts) when is_list(alerts) do
+  def message([], assessment_lines) do
+    Enum.join(
+      ["Illuminati DwB Monitoring: no alert above the dispatch threshold."] ++
+        assessment_lines ++ ["Source details are withheld by design."],
+      "\n"
+    )
+  end
+
+  def message(alerts, assessment_lines) when is_list(alerts) do
     lines =
       Enum.map(alerts, fn alert ->
         "- #{alert.type}: #{alert.severity}, #{alert.files} files, #{alert.lines} lines, " <>
@@ -179,29 +232,56 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
 
     Enum.join(
       ["Illuminati DwB Monitoring alert (simulation)"] ++
-        lines ++ ["Source details are withheld by design."],
+        lines ++ assessment_lines ++ ["Source details are withheld by design."],
       "\n"
     )
   end
 
   defp normalize_alert(alert) when is_map(alert) do
-    type = alert |> Map.get(:type, "Other log") |> to_string()
+    type = alert |> Map.get(:type, "Other log") |> to_string() |> String.trim()
+    type = if type == "", do: "Other log", else: type
     %{severity: severity, sla: sla, action: action} =
       AEliteEstrangeira.Detection.DetectionLifecycle.for_type(type)
 
     %{
       type: type,
-      severity: Map.get(alert, :severity) || severity,
+      severity: severity,
       files: count(Map.get(alert, :files)),
       lines: count(Map.get(alert, :lines)),
-      sla: Map.get(alert, :sla) || sla,
-      action: Map.get(alert, :action) || action,
+      sla: sla,
+      action: action,
       state:
         AEliteEstrangeira.Detection.DetectionLifecycle.normalize_state(Map.get(alert, :state)),
       acknowledged_at: timestamp_or_nil(Map.get(alert, :acknowledged_at))
     }
   end
 
+
+  defp evidence?(alert, key) do
+    Map.get(alert, key) == true or Map.get(alert, Atom.to_string(key)) == true
+  end
+
+  defp payload_assessment(alert) do
+    complete = evidence?(alert, :collection_complete)
+    verified = evidence?(alert, :analysis_verified)
+
+    AEliteEstrangeira.Detection.Phases.assessment(%{
+      complete: complete,
+      verified: verified,
+      subject: "the listed type is present in the collected material",
+      timeframe: "at the time of this dispatch",
+      known: ["one detection row is listed in this payload."],
+      unknown: ["file contents were not inspected; classification is by file name only."],
+      gaps:
+        []
+        |> then(fn gaps ->
+          if complete, do: gaps, else: gaps ++ ["collection integrity was not proven."]
+        end)
+        |> then(fn gaps ->
+          if verified, do: gaps, else: gaps ++ ["analysis was not verified."]
+        end)
+    }).lines
+  end
 
   defp loopback_url?(url) do
     case URI.parse(url) do

@@ -95,7 +95,7 @@ defmodule AEliteEstrangeira.Whatsapp.Workspace do
     ]
   end
 
-  def preview(detection \\ sample_detection(), users \\ @users) do
-    SiemDispatcher.simulate(detection, users, min_severity: "high")
+  def preview(detection \\ sample_detection(), users \\ @users, basis \\ :sample) do
+    SiemDispatcher.simulate(detection, users, min_severity: "high", basis: basis)
   end
 end

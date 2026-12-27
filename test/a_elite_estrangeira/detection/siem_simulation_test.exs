@@ -93,4 +93,47 @@ defmodule AEliteEstrangeira.Detection.SiemSimulationTest do
 
     assert Enum.map(result.alerts, & &1.severity) == ["critical", "high", "low"]
   end
+
+  test "gated dispatch is blocked by incomplete collection or unverified analysis" do
+    alias AEliteEstrangeira.Detection.Phases
+
+    blocked =
+      SiemDispatcher.simulate([row("Cookies", "critical")], @users,
+        gate: true,
+        integrity: Phases.collection(2, %{large: 1}),
+        verification: %{verified: true, mismatches: []},
+        basis: :scan
+      )
+
+    assert blocked.deliveries == []
+    assert blocked.blocked != nil
+    assert blocked.message =~ "no alert dispatched"
+    assert blocked.message =~ "size limit"
+
+    allowed =
+      SiemDispatcher.simulate([row("Cookies", "critical")], @users,
+        gate: true,
+        integrity: Phases.collection(2, %{}),
+        verification: %{verified: true, mismatches: []},
+        basis: :scan
+      )
+
+    assert allowed.blocked == nil
+    assert length(allowed.deliveries) == 2
+    assert allowed.message =~ "probable (75%"
+    assert allowed.message =~ "Confidence: moderate"
+  end
+
+  test "supplied severity cannot downgrade a type below its catalog severity" do
+    result = SiemDispatcher.simulate([row("Cookies", "low")], @users)
+    assert [%{severity: "critical", sla: "15 min"}] = result.alerts
+    assert length(result.deliveries) == 2
+  end
+
+  test "ungated preview declares unverified input" do
+    result = SiemDispatcher.simulate([row("Cookies", "critical")], @users)
+    assert result.assessment.confidence == "low"
+    assert result.message =~ "chances about even (50%"
+    assert result.message =~ "not checked against a collection"
+  end
 end

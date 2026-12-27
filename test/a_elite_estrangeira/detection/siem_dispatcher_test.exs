@@ -93,6 +93,39 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcherTest do
       token: ""
     )
 
-    assert {:error, :not_configured} = SiemDispatcher.dispatch(%{type: "cookies"})
+    assert {:error, :not_configured} =
+             SiemDispatcher.dispatch(%{
+               type: "cookies",
+               collection_complete: true,
+               analysis_verified: true
+             })
+  end
+
+  test "dispatch is blocked without complete collection and verified analysis" do
+    assert {:error, :phase_gate} = SiemDispatcher.dispatch(%{type: "cookies"})
+
+    assert {:error, :phase_gate} =
+             SiemDispatcher.dispatch(%{type: "cookies", collection_complete: true})
+
+    assert {:error, :phase_gate} =
+             SiemDispatcher.dispatch(%{type: "cookies", analysis_verified: true})
+  end
+
+  test "payload declares phase evidence and uncertainty" do
+    payload = SiemDispatcher.payload(%{type: "cookies"})
+    assert payload.collection_complete == false
+    assert payload.analysis_verified == false
+    assert Enum.join(payload.assessment, "\n") =~ "chances about even (50%"
+    assert Enum.join(payload.assessment, "\n") =~ "Confidence: low"
+
+    verified =
+      SiemDispatcher.payload(%{
+        type: "cookies",
+        collection_complete: true,
+        analysis_verified: true
+      })
+
+    assert Enum.join(verified.assessment, "\n") =~ "probable (75%"
+    assert Enum.join(verified.assessment, "\n") =~ "Confidence: moderate"
   end
 end

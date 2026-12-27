@@ -2,6 +2,14 @@
 <main class="module">
   <h1>Illuminati DwB Monitoring</h1>
   <p class="muted">Browse to a folder or disk and scan the logs.</p>
+  <div class="panel" id="scan-planning">
+    <h2>Planning</h2>
+    <ul>
+      <%= for line <- @planning do %>
+        <li>{line}</li>
+      <% end %>
+    </ul>
+  </div>
   <div class="panel">
     <p class="strong">
       <%= if @current_path do %>
@@ -38,6 +46,19 @@
         {@files |> length()} log files — {@total_lines} lines
       </p>
       <%= if @analytics do %><p class="muted">Analytics: {@analytics.types} types, {@analytics.critical_types} critical, host {@analytics.host_tag} score {@analytics.host_score}</p><% end %>
+      <%= if @integrity do %>
+        <p class="muted">Collection: {if @integrity.complete, do: "complete", else: "incomplete"} - {@integrity.collected} collected, {@integrity.skipped_total} skipped</p>
+        <%= for gap <- @integrity.gaps do %><p class="error">Gap: {gap}</p><% end %>
+      <% end %>
+      <%= if @processing do %><p class="muted">Processing: {@processing.input} collected record(s) normalized, {@processing.duplicates} duplicate(s) removed, {@processing.invalid} invalid dropped</p><% end %>
+      <%= if @verification do %><p class="muted">Analysis verification: {if @verification.verified, do: "verified", else: "not verified"}</p><% end %>
+      <%= if @assessment do %>
+        <ul>
+          <%= for line <- @assessment.lines do %>
+            <li>{line}</li>
+          <% end %>
+        </ul>
+      <% end %>
       <ul class="files">
         <%= for file <- @files do %>
           <li>

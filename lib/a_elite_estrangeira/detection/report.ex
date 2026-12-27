@@ -3,7 +3,8 @@ defmodule AEliteEstrangeira.Detection.Report do
 
   @max_rows 200
 
-  def html(detection, analytics \\ nil) when is_list(detection) do
+  def html(detection, analytics \\ nil, opts \\ []) when is_list(detection) do
+    assessment = assessment(detection, opts)
     rows =
       detection
       |> Enum.take(@max_rows)
@@ -30,6 +31,7 @@ defmodule AEliteEstrangeira.Detection.Report do
     <h1>Illuminati DwB Monitoring Report</h1>
     <p>Generated #{DateTime.utc_now() |> DateTime.to_iso8601()}. Source details are withheld by design.</p>
     #{summary}
+    #{assessment_html(assessment)}
     <table><thead><tr><th>Type</th><th>Severity</th><th>Files</th><th>Lines</th><th>SLA</th><th>Action</th><th>State</th><th>Owner</th></tr></thead>
     <tbody>
     #{rows}
@@ -38,7 +40,9 @@ defmodule AEliteEstrangeira.Detection.Report do
     """
   end
 
-  def pdf(detection, analytics \\ nil) when is_list(detection) do
+  def pdf(detection, analytics \\ nil, opts \\ []) when is_list(detection) do
+    assessment = assessment(detection, opts)
+
     lines =
       [
         "Illuminati DwB Monitoring Report",
@@ -48,14 +52,45 @@ defmodule AEliteEstrangeira.Detection.Report do
           do: "Types: #{analytics.types}  Critical: #{analytics.critical_types}  Host score: #{analytics.host_score} (#{analytics.host_tag})",
           else: ""
         ),
-        "",
-        "Type | Severity | Files | Lines | SLA | Action | State | Owner"
+        ""
       ] ++
+        Enum.flat_map(assessment.lines, &wrap/1) ++
+        [
+          "",
+          "Type | Severity | Files | Lines | SLA | Action | State | Owner"
+        ] ++
         Enum.map(Enum.take(detection, @max_rows), fn row ->
           "#{row.type} | #{row.severity} | #{row.files} | #{row.lines} | #{row.sla} | #{row.action} | #{row.state} | #{row.owner}"
         end)
 
     build_pdf(lines)
+  end
+
+  defp assessment(detection, opts) do
+    AEliteEstrangeira.Detection.Phases.scan_assessment(
+      detection,
+      Keyword.get(opts, :integrity),
+      Keyword.get(opts, :verification),
+      Keyword.get(opts, :basis, :unverified)
+    )
+  end
+
+  defp assessment_html(assessment) do
+    items = Enum.map_join(assessment.lines, "\n", fn line -> "<li>#{esc(line)}</li>" end)
+    "<h2>Assessment</h2><ul>\n#{items}\n</ul>"
+  end
+
+  defp wrap(line) do
+    line
+    |> String.split(" ")
+    |> Enum.reduce([""], fn word, [current | rest] ->
+      if String.length(current) + String.length(word) + 1 > 95 and current != "" do
+        [word, current | rest]
+      else
+        [String.trim(current <> " " <> word) | rest]
+      end
+    end)
+    |> Enum.reverse()
   end
 
   defp build_pdf(lines) do

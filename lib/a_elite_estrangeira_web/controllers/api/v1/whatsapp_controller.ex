@@ -10,13 +10,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.WhatsappController do
   end
 
   def preview(conn, params) do
-    detection =
+    {detection, basis} =
       case Map.get(params, "detection") do
-        rows when is_list(rows) -> Enum.map(rows, &atomize_row/1)
-        _ -> Workspace.sample_detection()
+        rows when is_list(rows) -> {Enum.map(rows, &atomize_row/1), :input}
+        _ -> {Workspace.sample_detection(), :sample}
       end
 
-    json(conn, Workspace.preview(detection))
+    json(conn, Workspace.preview(detection, Workspace.users(), basis))
   end
 
   defp atomize_row(row) when is_map(row) do

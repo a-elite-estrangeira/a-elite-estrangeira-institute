@@ -349,6 +349,23 @@ defmodule AEliteEstrangeira.Detection.CourseTechniquesTest do
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :javascript}, %{process_hash: "p", source: :oledump}]) == []
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :shellcode}, %{process_hash: "p", source: :procmon}]) == []
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :upx}, %{process_hash: "p", source: :unpacking}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :virtualallocex}, %{process_hash: "p", source: "WriteProcessMemory"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :createremotethread}, %{process_hash: "p", source: :x64dbg}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :process_injection}, %{process_hash: "p", source: :procmon}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :isdebuggerpresent}, %{process_hash: "p", source: "NtQueryInformationProcess"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :floss}, %{process_hash: "p", source: :ida}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :anti_debug}, %{process_hash: "p", source: :peinfo}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :powershell}, %{process_hash: "p", source: "Script Deobfuscation"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :virtualalloc}, %{process_hash: "p", source: :floss}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :powershell}, %{process_hash: "p", source: :procmon}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :virtualprotect}, %{process_hash: "p", source: "VirtualProtectEx"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :process_explorer}, %{process_hash: "p", source: :procmon}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :hardware_breakpoint}, %{process_hash: "p", source: :x64dbg}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :exception_handler}, %{process_hash: "p", source: :seh}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :injected_process}, %{process_hash: "p", source: :dll_injection}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :process_hollowing}, %{process_hash: "p", source: :memory_region}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :virtualprotect}, %{process_hash: "p", source: :wireshark}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :process_explorer}, %{process_hash: "p", source: :ida}]) == []
     assert PhaseScore.score(:lateral, true) == 10
   end
 end

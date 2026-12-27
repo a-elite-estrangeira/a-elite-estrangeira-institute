@@ -38,6 +38,28 @@ defmodule AEliteEstrangeira.Detection.ReportTest do
     assert pdf =~ "xref"
   end
 
+  test "report declares uncertainty instead of presenting unverified rows as settled" do
+    html = Report.html(@detection, @analytics)
+    assert html =~ "Assessment"
+    assert html =~ "chances about even (50%, give or take about 10%)"
+    assert html =~ "Confidence: low"
+    assert html =~ "Unknown: file contents were not inspected"
+    assert html =~ "Not impacted: not assessed"
+  end
+
+  test "verified complete report is probable with moderate confidence" do
+    opts = [
+      integrity: AEliteEstrangeira.Detection.Phases.collection(3, %{}),
+      verification: %{verified: true, mismatches: []},
+      basis: :scan
+    ]
+
+    html = Report.html(@detection, @analytics, opts)
+    assert html =~ "probable (75%, give or take about 12%)"
+    assert html =~ "Confidence: moderate"
+    assert Report.pdf(@detection, @analytics, opts) =~ "Judgment"
+  end
+
   test "empty detection still reports" do
     assert Report.html([], nil) =~ "Illuminati DwB Monitoring Report"
     assert String.starts_with?(Report.pdf([], nil), "%PDF-")

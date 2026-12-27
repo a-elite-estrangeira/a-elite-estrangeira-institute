@@ -847,17 +847,151 @@ defmodule AEliteEstrangeira.Detection.CrossCheck do
     "unpacking" => :malware_dynamic_analysis,
     "unpacked" => :malware_dynamic_analysis,
     "unpacked_specimen" => :malware_dynamic_analysis,
-    "memory_unpacking" => :malware_dynamic_analysis
+    "memory_unpacking" => :malware_dynamic_analysis,
+    "virtualalloc" => :malware_dynamic_analysis,
+    "virtualallocex" => :malware_dynamic_analysis,
+    "writeprocessmemory" => :malware_dynamic_analysis,
+    "readprocessmemory" => :malware_dynamic_analysis,
+    "createremotethread" => :malware_dynamic_analysis,
+    "openprocess" => :malware_dynamic_analysis,
+    "process_injection" => :malware_dynamic_analysis,
+    "code_injection" => :malware_dynamic_analysis,
+    "remote_thread" => :malware_dynamic_analysis,
+    "isdebuggerpresent" => :pe_static_analysis,
+    "ntqueryinformationprocess" => :pe_static_analysis,
+    "anti_debug" => :pe_static_analysis,
+    "anti_debugging" => :pe_static_analysis,
+    "debugger_check" => :pe_static_analysis,
+    "floss" => :pe_static_analysis,
+    "floss_strings" => :pe_static_analysis,
+    "decoded_strings" => :pe_static_analysis,
+    "stack_strings" => :pe_static_analysis,
+    "powershell" => :script_analysis,
+    "powershell_script" => :script_analysis,
+    "ps_script" => :script_analysis,
+    "script_block" => :script_analysis,
+    "virtualprotect" => :malware_dynamic_analysis,
+    "virtualprotectex" => :malware_dynamic_analysis,
+    "process_explorer" => :malware_dynamic_analysis,
+    "procexp" => :malware_dynamic_analysis,
+    "hardware_breakpoint" => :malware_dynamic_analysis,
+    "exception_handler" => :malware_dynamic_analysis,
+    "seh" => :malware_dynamic_analysis,
+    "memory_region" => :malware_dynamic_analysis,
+    "injected_process" => :malware_dynamic_analysis,
+    "dll_injection" => :malware_dynamic_analysis,
+    "process_hollowing" => :malware_dynamic_analysis
   }
 
-  def blind_spots(executions) do
-    executions
-    |> Enum.group_by(& &1.process_hash, &family(&1.source))
+  def process(executions) when is_list(executions) do
+    {kept, _seen, duplicates, invalid, unmapped} =
+      Enum.reduce(executions, {[], MapSet.new(), 0, 0, 0}, fn execution,
+                                                              {kept, seen, duplicates, invalid,
+                                                               unmapped} ->
+        case normalize_execution(execution) do
+          {:ok, normalized} ->
+            key = {normalized.process_hash, normalized.family}
+
+            cond do
+              MapSet.member?(seen, key) ->
+                {kept, seen, duplicates + 1, invalid, unmapped}
+
+              normalized.mapped ->
+                {[normalized | kept], MapSet.put(seen, key), duplicates, invalid, unmapped}
+
+              true ->
+                {[normalized | kept], MapSet.put(seen, key), duplicates, invalid, unmapped + 1}
+            end
+
+          :error ->
+            {kept, seen, duplicates, invalid + 1, unmapped}
+        end
+      end)
+
+    %{
+      executions: Enum.reverse(kept),
+      input: length(executions),
+      duplicates: duplicates,
+      invalid: invalid,
+      unmapped: unmapped
+    }
+  end
+
+  def blind_spots(executions) when is_list(executions) do
+    executions |> process() |> blind_spots_from()
+  end
+
+  def assess(executions) when is_list(executions) do
+    processed = process(executions)
+    blind_spots = blind_spots_from(processed)
+    processes = processed.executions |> Enum.map(& &1.process_hash) |> Enum.uniq() |> length()
+    complete = processed.invalid == 0
+    verified = processed.unmapped == 0
+
+    gaps =
+      []
+      |> then(fn gaps ->
+        if processed.invalid > 0,
+          do: gaps ++ ["#{processed.invalid} execution record(s) had no usable process hash and were dropped; collect them again with the hash."],
+          else: gaps
+      end)
+      |> then(fn gaps ->
+        if processed.unmapped > 0,
+          do: gaps ++ ["#{processed.unmapped} source value(s) could not be mapped to a known family; map them before treating corroboration as settled."],
+          else: gaps
+      end)
+
+    assessment =
+      AEliteEstrangeira.Detection.Phases.assessment(%{
+        complete: complete,
+        verified: verified,
+        subject: "the blind-spot list is complete for the collected executions",
+        timeframe: "at the time of this check",
+        known: [
+          "#{processes} process(es) and #{length(processed.executions)} normalized execution record(s) were checked.",
+          "#{length(blind_spots)} process(es) rest on fewer than two source families."
+        ],
+        unknown: ["executions that were never collected cannot appear in this check."],
+        gaps: gaps
+      })
+
+    %{
+      blind_spots: blind_spots,
+      processes: processes,
+      processing: Map.delete(processed, :executions),
+      assessment: assessment
+    }
+  end
+
+  defp blind_spots_from(processed) do
+    processed.executions
+    |> Enum.group_by(& &1.process_hash, & &1.family)
     |> Enum.filter(fn {_, families} ->
       families |> Enum.reject(&is_nil/1) |> Enum.uniq() |> length() < 2
     end)
     |> Enum.map(fn {hash, _} -> hash end)
+    |> Enum.sort()
   end
+
+  defp normalize_execution(execution) when is_map(execution) do
+    hash = Map.get(execution, :process_hash) || Map.get(execution, "process_hash")
+    source = Map.get(execution, :source) || Map.get(execution, "source")
+
+    if is_binary(hash) and String.trim(hash) != "" do
+      family = family(source)
+
+      {:ok,
+       %{
+         process_hash: hash |> String.trim() |> String.downcase(),
+         family: family,
+         mapped: is_atom(family) and not is_nil(family)
+       }}
+    else
+      :error
+    end
+  end
+
+  defp normalize_execution(_execution), do: :error
 
   defp family(nil), do: nil
 

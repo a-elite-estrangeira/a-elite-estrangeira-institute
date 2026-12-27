@@ -32,5 +32,8 @@ defmodule AEliteEstrangeira.Whatsapp.WorkspaceTest do
     assert preview.deliveries != []
     assert preview.message =~ "Cookies: critical"
     refute preview.message =~ "History: low"
+    assert preview.assessment.confidence == "low"
+    assert preview.message =~ "the listed rows are a sample, not a collection"
+    assert preview.message =~ "chances about even (50%"
   end
 end

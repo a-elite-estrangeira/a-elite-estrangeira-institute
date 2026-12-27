@@ -9,6 +9,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   alias AEliteEstrangeira.Alerts
   alias AEliteEstrangeira.EtsRegistry
   alias AEliteEstrangeira.Detection.DetectionLifecycle
+  alias AEliteEstrangeira.Detection.Phases
 
   @max_scan_files 10_000
   @max_scan_depth 10
@@ -32,6 +33,11 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
        report_href: nil,
        report_filename: nil,
        dispatch: nil,
+       planning: Phases.planning_lines(),
+       integrity: nil,
+       processing: nil,
+       verification: nil,
+       assessment: nil,
        last_scan_at: nil
      )}
   end
@@ -109,21 +115,24 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
       last_scan_at && now - last_scan_at < @scan_cooldown_ms ->
         Logger.warning("dwb_monitoring scan path=#{Alerts.sanitize(path)} cooldown")
 
-        {:noreply,
-         assign(socket,
-           folder: nil,
-           files: [],
-           total_lines: 0,
-           error: "Wait a few seconds before scanning again"
-         )}
+        {:noreply, clear_scan(socket, "Wait a few seconds before scanning again")}
 
       allowed_path?(path) ->
         deadline = System.monotonic_time(:millisecond) + @scan_deadline_ms
-        {files, skipped_large, skipped_deadline} = scan_path(path, deadline)
+        {collected, skipped} = scan_path(path, deadline)
+        processing = Phases.process_files(collected)
+        files = processing.files
+
+        integrity =
+          Phases.collection(length(files), Map.put(skipped, :invalid, processing.invalid))
+
+        detection = detection_summary(files)
+        analytics = AEliteEstrangeira.Detection.Analytics.detection_summary(detection)
+        verification = Phases.verify_analysis(files, detection, analytics)
         total_lines = Enum.reduce(files, 0, fn file, acc -> acc + file.lines end)
 
         Logger.info(
-          "dwb_monitoring scan path=#{Alerts.sanitize(path)} files=#{length(files)} lines=#{total_lines} skipped_large=#{skipped_large} skipped_deadline=#{skipped_deadline}"
+          "dwb_monitoring scan path=#{Alerts.sanitize(path)} files=#{length(files)} lines=#{total_lines} skipped=#{integrity.skipped_total} complete=#{integrity.complete} verified=#{verification.verified}"
         )
 
         Alerts.record("scan", "completed", path, "ok")
@@ -132,9 +141,18 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
          assign(socket,
            folder: path,
            files: files,
-           detection: detection_summary(files),
-           analytics: AEliteEstrangeira.Detection.Analytics.detection_summary(detection_summary(files)),
+           detection: detection,
+           analytics: analytics,
+           integrity: integrity,
+           processing: Map.delete(processing, :files),
+           verification: verification,
+           assessment: Phases.scan_assessment(detection, integrity, verification, :scan),
            total_lines: total_lines,
+           download_href: nil,
+           download_filename: nil,
+           report_href: nil,
+           report_filename: nil,
+           dispatch: nil,
            error: nil,
            last_scan_at: now
          )}
@@ -143,26 +161,29 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         Logger.warning("dwb_monitoring scan path=#{Alerts.sanitize(path)} rejected")
         Alerts.record("path", "rejected", path, "denied")
 
-        {:noreply,
-         assign(socket,
-           folder: nil,
-           files: [],
-           total_lines: 0,
-           error: "Cannot open the selected folder"
-         )}
+        {:noreply, clear_scan(socket, "Cannot open the selected folder")}
     end
   end
 
   def handle_event("export", _params, socket) do
-    case socket.assigns.folder do
-      nil ->
-        {:noreply, assign(socket, error: "Scan a folder first")}
+    case dissemination_gate(socket) do
+      {:error, message} ->
+        {:noreply, assign(socket, error: message, download_href: nil, download_filename: nil)}
 
-      folder ->
+      :ok ->
+        folder = socket.assigns.folder
+
         data = %{
           folder: folder,
-          files: socket.assigns.files, detection: socket.assigns.detection,
-          total_lines: socket.assigns.total_lines, analytics: socket.assigns.analytics
+          files: socket.assigns.files,
+          detection: socket.assigns.detection,
+          total_lines: socket.assigns.total_lines,
+          analytics: socket.assigns.analytics,
+          planning: socket.assigns.planning,
+          integrity: socket.assigns.integrity,
+          processing: socket.assigns.processing,
+          verification: socket.assigns.verification,
+          assessment: socket.assigns.assessment
         }
 
         Logger.info(
@@ -183,7 +204,11 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
       AEliteEstrangeira.Detection.SiemDispatcher.simulate(
         socket.assigns.detection,
         AEliteEstrangeira.Whatsapp.Workspace.users(),
-        min_severity: "medium"
+        min_severity: "medium",
+        gate: true,
+        integrity: socket.assigns.integrity,
+        verification: socket.assigns.verification,
+        basis: :scan
       )
 
     {:noreply, assign(socket, dispatch: dispatch)}
@@ -205,7 +230,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         if row.type == type, do: DetectionLifecycle.transition(row), else: row
       end)
 
-    save_detection(socket.assigns.folder, detection); {:noreply, assign(socket, detection: detection)}
+    save_detection(socket.assigns.folder, detection)
+    {:noreply, reverify(socket, detection)}
   end
 
   def handle_event("ack", %{"type" => type}, socket) do
@@ -215,7 +241,52 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
       end)
 
     save_detection(socket.assigns.folder, detection)
-    {:noreply, assign(socket, detection: detection)}
+    {:noreply, reverify(socket, detection)}
+  end
+
+  defp reverify(socket, detection) do
+    verification =
+      Phases.verify_analysis(socket.assigns.files, detection, socket.assigns.analytics)
+
+    assign(socket,
+      detection: detection,
+      verification: verification,
+      assessment:
+        Phases.scan_assessment(detection, socket.assigns.integrity, verification, :scan)
+    )
+  end
+
+  defp clear_scan(socket, error) do
+    assign(socket,
+      folder: nil,
+      files: [],
+      detection: [],
+      analytics: nil,
+      integrity: nil,
+      processing: nil,
+      verification: nil,
+      assessment: nil,
+      total_lines: 0,
+      download_href: nil,
+      download_filename: nil,
+      report_href: nil,
+      report_filename: nil,
+      dispatch: nil,
+      error: error
+    )
+  end
+
+  defp dissemination_gate(socket) do
+    cond do
+      socket.assigns.folder == nil ->
+        {:error, "Scan a folder first"}
+
+      true ->
+        case Phases.gate(socket.assigns.integrity, socket.assigns.verification) do
+          :ok -> :ok
+          {:error, reasons} -> {:error, "Blocked: " <> Enum.join(reasons, " ")}
+        end
+    end
   end
 
     defp save_detection(nil, _detection), do: :ok
@@ -226,20 +297,36 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   end
 
   defp report(socket, kind) do
-    if socket.assigns.folder == nil do
-      {:noreply, assign(socket, error: "Scan a folder first")}
-    else
-      filename = "dwb-monitoring-report.#{kind}"
+    case dissemination_gate(socket) do
+      {:error, message} ->
+        {:noreply, assign(socket, error: message, report_href: nil, report_filename: nil)}
 
-      content =
-        if kind == "html" do
-          AEliteEstrangeira.Detection.Report.html(socket.assigns.detection, socket.assigns.analytics)
-        else
-          AEliteEstrangeira.Detection.Report.pdf(socket.assigns.detection, socket.assigns.analytics)
-        end
+      :ok ->
+        filename = "dwb-monitoring-report.#{kind}"
 
-      href = AEliteEstrangeiraWeb.Downloader.data_uri(filename, content)
-      {:noreply, assign(socket, report_href: href, report_filename: filename, error: nil)}
+        opts = [
+          integrity: socket.assigns.integrity,
+          verification: socket.assigns.verification,
+          basis: :scan
+        ]
+
+        content =
+          if kind == "html" do
+            AEliteEstrangeira.Detection.Report.html(
+              socket.assigns.detection,
+              socket.assigns.analytics,
+              opts
+            )
+          else
+            AEliteEstrangeira.Detection.Report.pdf(
+              socket.assigns.detection,
+              socket.assigns.analytics,
+              opts
+            )
+          end
+
+        href = AEliteEstrangeiraWeb.Downloader.data_uri(filename, content)
+        {:noreply, assign(socket, report_href: href, report_filename: filename, error: nil)}
     end
   end
 
@@ -363,71 +450,73 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   end
 
   defp scan_path(path, deadline) do
-    {files, skipped_large, skipped_deadline} =
-      path
-      |> collect_log_files(deadline)
+    {paths, collect_skipped} = collect_log_files(path, deadline)
+
+    {files, skipped} =
+      paths
       |> Task.async_stream(&read_file(&1, path, deadline),
         max_concurrency: System.schedulers_online()
       )
-      |> Enum.reduce({[], 0, 0}, fn
-        {:ok, {:ok, file}}, {files, large, deadline_skips} ->
-          {[file | files], large, deadline_skips}
+      |> Enum.reduce({[], collect_skipped}, fn
+        {:ok, {:ok, file}}, {files, skipped} ->
+          {[file | files], skipped}
 
-        {:ok, {:skip, :large}}, {files, large, deadline_skips} ->
-          {files, large + 1, deadline_skips}
+        {:ok, {:skip, reason}}, {files, skipped} ->
+          {files, bump(skipped, reason)}
 
-        {:ok, {:skip, :deadline}}, {files, large, deadline_skips} ->
-          {files, large, deadline_skips + 1}
-
-        {:ok, nil}, acc ->
-          acc
-
-        {:exit, _reason}, acc ->
-          acc
+        {:exit, _reason}, {files, skipped} ->
+          {files, bump(skipped, :unreadable)}
       end)
 
-    {Enum.sort_by(files, & &1.path), skipped_large, skipped_deadline}
+    {Enum.sort_by(files, & &1.path), skipped}
   end
+
+  defp bump(skipped, reason), do: Map.update(skipped, reason, 1, &(&1 + 1))
+
+  defp bump_once(skipped, reason), do: Map.put_new(skipped, reason, 1)
 
   defp collect_log_files(path, deadline) do
-    {files, _count} = collect_log_files(path, 0, {[], 0}, deadline)
-    Enum.reverse(files)
+    {files, _count, skipped} = collect_log_files(path, 0, {[], 0, %{}}, deadline)
+    {Enum.reverse(files), skipped}
   end
 
-  defp collect_log_files(_path, _depth, {acc, count}, _deadline) when count >= @max_scan_files do
-    {acc, count}
-  end
+  defp collect_log_files(path, depth, {acc, count, skipped}, deadline) do
+    cond do
+      System.monotonic_time(:millisecond) > deadline ->
+        {acc, count, bump_once(skipped, :deadline)}
 
-  defp collect_log_files(path, depth, {acc, count}, deadline) do
-    if System.monotonic_time(:millisecond) > deadline do
-      {acc, count}
-    else
-      throttle()
+      true ->
+        throttle()
 
-      case File.ls(path) do
-        {:ok, names} ->
-          Enum.reduce(names, {acc, count}, fn name, {acc, count} ->
-            if count >= @max_scan_files do
-              {acc, count}
-            else
+        case File.ls(path) do
+          {:ok, names} ->
+            Enum.reduce(names, {acc, count, skipped}, fn name, {acc, count, skipped} ->
               full = Path.join(path, name)
 
               cond do
+                count >= @max_scan_files ->
+                  {acc, count, bump_once(skipped, :truncated_files)}
+
+                entry_type(full) == :symlink ->
+                  {acc, count, bump(skipped, :skipped_links)}
+
                 entry_type(full) == :directory and depth < @max_scan_depth ->
-                  collect_log_files(full, depth + 1, {acc, count}, deadline)
+                  collect_log_files(full, depth + 1, {acc, count, skipped}, deadline)
+
+                entry_type(full) == :directory ->
+                  {acc, count, bump(skipped, :truncated_depth)}
 
                 entry_type(full) == :regular and log_file?(full) ->
-                  {[full | acc], count + 1}
+                  {[full | acc], count + 1, skipped}
 
                 true ->
-                  {acc, count}
+                  {acc, count, skipped}
               end
-            end
-          end)
+            end)
 
-        {:error, _reason} ->
-          {acc, count}
-      end
+          {:error, _reason} ->
+            {acc, count, bump(skipped, :unreadable_dirs)}
+        end
     end
   end
 
@@ -471,11 +560,11 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
                  }}
 
               {:error, _reason} ->
-                nil
+                {:skip, :unreadable}
             end
 
           {:error, _reason} ->
-            nil
+            {:skip, :unreadable}
         end
     end
   end
@@ -505,7 +594,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
   defp detection_summary(files) do
     files
-    |> Enum.group_by(&detect_type(&1.path))
+    |> Enum.group_by(& &1.type)
     |> Enum.map(fn {type, group} ->
       %{severity: severity, sla: sla, action: action} = DetectionLifecycle.for_type(type)
       detected_at = DateTime.utc_now() |> DateTime.to_iso8601()
@@ -528,23 +617,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
       }
     end)
     |> Enum.sort_by(& &1.files, :desc)
-  end
-
-  defp detect_type(path) do
-    down = String.downcase(path)
-
-    cond do
-      String.contains?(down, "cookie") -> "Cookies"
-      String.contains?(down, "password") -> "Passwords"
-      String.contains?(down, "autofill") -> "Autofill"
-      String.contains?(down, "information") -> "Information"
-      String.contains?(down, "domain") -> "Domain detect"
-      String.contains?(down, "google") -> "Google accounts"
-      String.contains?(down, "notice") -> "Notice"
-      String.contains?(down, "history") -> "History"
-      String.contains?(down, "login") -> "Logins"
-      true -> "Other log"
-    end
   end
 
   defp folder_name(path) do
