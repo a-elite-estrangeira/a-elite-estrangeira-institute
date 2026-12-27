@@ -338,6 +338,17 @@ defmodule AEliteEstrangeira.Detection.CourseTechniquesTest do
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :burp_suite}, %{process_hash: "p", source: "HTTP Proxy"}]) == ["p"]
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :ida}, %{process_hash: "p", source: :windbg}]) == []
     assert CrossCheck.blind_spots([%{process_hash: "p", source: :fiddler}, %{process_hash: "p", source: :procmon}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :javascript}, %{process_hash: "p", source: "SpiderMonkey"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :vbscript}, %{process_hash: "p", source: "Script Deobfuscation"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :oledump}, %{process_hash: "p", source: "vbaProject.bin"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :olevba}, %{process_hash: "p", source: "Embedded Object"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :shellcode}, %{process_hash: "p", source: :scdbg}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :upx}, %{process_hash: "p", source: "Bytehist"}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :packed_file}, %{process_hash: "p", source: :peinfo}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :unpacking}, %{process_hash: "p", source: :x64dbg}]) == ["p"]
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :javascript}, %{process_hash: "p", source: :oledump}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :shellcode}, %{process_hash: "p", source: :procmon}]) == []
+    assert CrossCheck.blind_spots([%{process_hash: "p", source: :upx}, %{process_hash: "p", source: :unpacking}]) == []
     assert PhaseScore.score(:lateral, true) == 10
   end
 end
