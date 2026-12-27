@@ -21,6 +21,7 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.Backpressure,
       AEliteEstrangeira.Alerts,
       AEliteEstrangeira.SessionState,
+      AEliteEstrangeira.SurfaceBackend,
       AEliteEstrangeiraWeb.Endpoint
     ]
 

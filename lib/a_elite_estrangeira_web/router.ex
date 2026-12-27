@@ -42,6 +42,13 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/v1/career-control/actions", Api.V1.CareerControlController, :run_action
     get "/v1/whatsapp", Api.V1.WhatsappController, :index
     post "/v1/whatsapp/preview", Api.V1.WhatsappController, :preview
+    post "/v1/whatsapp/actions", Api.V1.WhatsappController, :run_action
+    get "/v1/bhv-telegram", Api.V1.BhvTelegramController, :index
+    post "/v1/bhv-telegram/actions", Api.V1.BhvTelegramController, :run_action
+    get "/v1/mission-control", Api.V1.MissionControlController, :index
+    post "/v1/mission-control/actions", Api.V1.MissionControlController, :run_action
+    get "/v1/dwb-monitoring", Api.V1.DwbMonitoringController, :index
+    post "/v1/dwb-monitoring/actions", Api.V1.DwbMonitoringController, :run_action
   end
 
   scope "/api/v1/admin/access", AEliteEstrangeiraWeb do

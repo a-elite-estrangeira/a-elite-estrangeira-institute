@@ -9,6 +9,41 @@ defmodule AEliteEstrangeiraWeb.Api.V1.WhatsappController do
     json(conn, Workspace.overview())
   end
 
+  def run_action(conn, %{"action" => "add_user", "name" => name}) do
+    state = Workspace.state()
+
+    case Workspace.add_user(state.users, name) do
+      {:ok, users} ->
+        :ok = Workspace.save_state(%{state | users: users})
+        json(conn, %{action: "add_user", state: "added", overview: Workspace.overview()})
+
+      {:error, reason} ->
+        conn
+        |> put_status(422)
+        |> json(%{action: "add_user", state: "error", error: to_string(reason)})
+    end
+  end
+
+  def run_action(conn, %{"action" => "toggle_automation", "kind" => kind, "id" => id})
+      when kind in ["channels", "communities", "groups"] do
+    state = Workspace.state()
+    key = String.to_existing_atom(kind)
+    items = Workspace.toggle_automation(Map.fetch!(state, key), id)
+    :ok = Workspace.save_state(Map.put(state, key, items))
+    json(conn, %{action: "toggle_automation", state: "toggled", overview: Workspace.overview()})
+  end
+
+  def run_action(conn, %{"action" => "simulate"}) do
+    preview = Workspace.preview(Workspace.sample_detection(), Workspace.users())
+    json(conn, %{action: "simulate", preview: preview, overview: Workspace.overview()})
+  end
+
+  def run_action(conn, _params) do
+    conn
+    |> put_status(422)
+    |> json(%{error: "unknown action", actions: ["add_user", "toggle_automation", "simulate"]})
+  end
+
   def preview(conn, params) do
     {detection, basis} =
       case Map.get(params, "detection") do
