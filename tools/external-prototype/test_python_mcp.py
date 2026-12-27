@@ -156,6 +156,19 @@ class SelectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog.parse_selector("//bogus-axis::button")
 
+    def test_shadow_tree_branch_update_keeps_other_rings(self):
+        shadow = catalog.ShadowTree(self.tree())
+        button = "//button[name='Rename']"
+        self.assertEqual(len(shadow.query(button)), 1)
+        shadow.update_branch([0, 1], {"type": "listitem", "name": "c.txt",
+                                      "children": [{"type": "text",
+                                                    "name": "c.txt"}]})
+        self.assertEqual(shadow.query("//listitem[name='b.txt']"), [])
+        self.assertEqual(
+            len(shadow.query("//listitem[name='c.txt']")), 1)
+        self.assertEqual(len(shadow.query(button)), 1)
+        self.assertEqual(shadow.hits, 1)
+
     def test_shadow_tree_cache_and_invalidation(self):
         shadow = catalog.ShadowTree(self.tree())
         selector = "//button[name='Rename']"

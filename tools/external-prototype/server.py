@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -275,10 +276,14 @@ def handle(message: dict) -> dict | None:
     return _error(mid, -32601, "method not found")
 
 
+_SEND_LOCK = threading.Lock()
+
+
 def _send(response: dict) -> None:
     data = json.dumps(response, ensure_ascii=False).encode("utf-8")
-    sys.stdout.buffer.write(data + b"\n")
-    sys.stdout.buffer.flush()
+    with _SEND_LOCK:
+        sys.stdout.buffer.write(data + b"\n")
+        sys.stdout.buffer.flush()
 
 
 def main() -> None:
@@ -296,16 +301,22 @@ def main() -> None:
         except ValueError:
             _send(_error(None, -32700, "parse error"))
             continue
-        try:
-            response = handle(message)
-        except Exception as exc:
-            mid = message.get("id") if isinstance(message, dict) else None
-            response = _error(mid, -32603, "internal error: %s" % exc)
-        if response is not None:
+        def dispatch(msg=message):
             try:
-                _send(response)
-            except BrokenPipeError:
-                return
+                response = handle(msg)
+            except Exception as exc:
+                mid = msg.get("id") if isinstance(msg, dict) else None
+                response = _error(mid, -32603, "internal error: %s" % exc)
+            if response is not None:
+                try:
+                    _send(response)
+                except BrokenPipeError:
+                    pass
+
+        if isinstance(message, dict) and message.get("method") == "tools/call":
+            threading.Thread(target=dispatch, daemon=True).start()
+        else:
+            dispatch()
 
 
 if __name__ == "__main__":

@@ -827,6 +827,34 @@ class ShadowTree:
         self._version += 1
         self._reindex()
 
+    def update_branch(self, path: list[int], subtree: dict[str, Any]) -> None:
+        if not path:
+            self.update(subtree)
+            return
+        parent = self._root
+        for index in path[:-1]:
+            parent = _node_children(parent)[index]
+        children = parent.get("children") or []
+        old = children[path[-1]]
+        children[path[-1]] = subtree
+        parent["children"] = children
+        removed = {id(node) for node, _ in _walk(old)}
+        touched_types = {_node_type(node) for node, _ in _walk(old)}
+        touched_types |= {_node_type(node) for node, _ in _walk(subtree)}
+        for node_type in touched_types:
+            kept = [n for n in self._by_type.get(node_type, [])
+                    if id(n) not in removed]
+            self._by_type[node_type] = kept
+        for node, _ in _walk(subtree):
+            self._by_type.setdefault(_node_type(node), []).append(node)
+        self._cache = {
+            selector: result
+            for selector, result in self._cache.items()
+            if not any(id(node) in removed for node in result)
+            and not any(t in selector for t in touched_types)
+        }
+        self._version += 1
+
     def query(self, selector: str) -> list[dict[str, Any]]:
         cached = self._cache.get(selector)
         if cached is not None:

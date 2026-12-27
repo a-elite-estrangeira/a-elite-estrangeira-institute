@@ -1853,9 +1853,13 @@ foreach ($step in $steps) {
     $ok = $false
   }
   $sw.Stop()
-  $results += @{ action = $step.action; ok = $ok; ms = [int]$sw.ElapsedMilliseconds;
-                 detail = $detail; attempts = $script:StepAttempts;
-                 recoveries = @($script:StepRecoveries) }
+  $ring = @{ action = $step.action; ok = $ok; ms = [int]$sw.ElapsedMilliseconds;
+             detail = $detail; attempts = $script:StepAttempts;
+             recoveries = @($script:StepRecoveries);
+             current = $script:CurrentName; folder = $script:FolderPath }
+  $results += $ring
+  Write-Output ("RING " + ($ring | ConvertTo-Json -Depth 5 -Compress))
+  [Console]::Out.Flush()
   if (-not $ok) { break }
 }
 $total.Stop()
@@ -1927,30 +1931,54 @@ def surface_run(steps, runner=None):
         import subprocess
         encoded = base64.b64encode(
             json.dumps(steps).encode("utf-8")).decode("ascii")
+        rings = []
+        final_line = ""
         try:
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                  "-Command", "& {\n" + SURFACE_PS + "\n} " + encoded],
-                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=140)
-        except (OSError, subprocess.TimeoutExpired) as exc:
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace")
+            try:
+                for line in proc.stdout:
+                    line = line.strip()
+                    if line.startswith("RING "):
+                        try:
+                            rings.append(json.loads(line[5:], strict=False))
+                        except ValueError:
+                            pass
+                    elif line:
+                        final_line = line
+                proc.wait(timeout=140)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                phases.record("Collection", False, "surface run timed out")
+                phases.skip_remaining("Collection", "collection failed")
+                return {"ok": False, "error": "surface run timed out",
+                        "rings": rings,
+                        "completed_steps": len([r for r in rings if r.get("ok")]),
+                        "phases": phases.as_list()}
+        except OSError as exc:
             phases.record("Collection", False, str(exc))
             phases.skip_remaining("Collection", "collection failed")
             return {"ok": False, "error": _cap_str(exc, 500),
                     "phases": phases.as_list()}
-        out = proc.stdout.strip()
-        if not out:
-            phases.record("Collection", False,
-                          _cap_str(proc.stderr, 500) or "no output")
+        if not final_line:
+            phases.record("Collection", False, "no output")
             phases.skip_remaining("Collection", "collection failed")
-            return {"ok": False, "error": _cap_str(proc.stderr, 800),
+            return {"ok": False, "error": "no output", "rings": rings,
+                    "completed_steps": len([r for r in rings if r.get("ok")]),
                     "phases": phases.as_list()}
         try:
-            result = json.loads(out[out.index("{"):], strict=False)
+            result = json.loads(final_line[final_line.index("{"):], strict=False)
         except ValueError:
             phases.record("Collection", False, "surface output is not JSON")
             phases.skip_remaining("Collection", "collection failed")
-            return {"ok": False, "error": _cap_str(out, 800),
-                    "phases": phases.as_list()}
+            return {"ok": False, "error": _cap_str(final_line, 800),
+                    "rings": rings, "phases": phases.as_list()}
+        result["rings"] = rings
+        result["completed_steps"] = len(
+            [r for r in rings if isinstance(r, dict) and r.get("ok")])
         phases.record("Collection", True, "surface result collected")
     if not isinstance(result, dict) \
             or not isinstance(result.get("steps"), list):

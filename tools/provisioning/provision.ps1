@@ -9,6 +9,7 @@
 $ErrorActionPreference = 'Continue'
 $script:Changed = 0
 $script:Ok = 0
+$script:Failed = 0
 
 function Set-RegValue($Path, $Name, $Value, $Type = 'DWord') {
     $current = $null
@@ -24,10 +25,20 @@ function Set-RegValue($Path, $Name, $Value, $Type = 'DWord') {
         $script:Ok++
         return
     }
-    if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
-    New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
-    Write-Output "CHANGED $Path\$Name : $current -> $Value"
-    $script:Changed++
+    try {
+        if (-not (Test-Path $Path)) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
+        New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
+        $verify = (Get-ItemProperty -Path $Path -Name $Name -ErrorAction Stop).$Name
+        $verified = if ($verify -is [byte[]] -and $Value -is [byte[]]) {
+            (($verify -join ',') -eq ($Value -join ','))
+        } else { ("$verify" -eq "$Value") }
+        if (-not $verified) { throw "read-back mismatch: $verify" }
+        Write-Output "CHANGED $Path\$Name : $current -> $Value (verified)"
+        $script:Changed++
+    } catch {
+        Write-Output "FAILED  $Path\$Name : $($_.Exception.Message)"
+        $script:Failed++
+    }
 }
 
 function Set-UserEnv($Name, $Value) {
@@ -38,8 +49,14 @@ function Set-UserEnv($Name, $Value) {
         return
     }
     [Environment]::SetEnvironmentVariable($Name, $Value, 'User')
-    Write-Output "CHANGED env $Name : $current -> $Value"
-    $script:Changed++
+    $verify = [Environment]::GetEnvironmentVariable($Name, 'User')
+    if ($verify -eq $Value) {
+        Write-Output "CHANGED env $Name : $current -> $Value (verified)"
+        $script:Changed++
+    } else {
+        Write-Output "FAILED  env $Name : read-back $verify"
+        $script:Failed++
+    }
 }
 
 $advanced = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
@@ -87,4 +104,5 @@ Set-RegValue $desktop 'MenuShowDelay' '0' 'String'
 Set-RegValue $push 'ToastEnabled' 0
 Set-RegValue $quiet 'NOC_GLOBAL_SETTING_ALLOW_TOASTS_ABOVE_LOCK' 0
 
-Write-Output "RESULT changed=$script:Changed ok=$script:Ok"
+Write-Output "RESULT changed=$script:Changed ok=$script:Ok failed=$script:Failed"
+if ($script:Failed -gt 0) { exit 1 }
