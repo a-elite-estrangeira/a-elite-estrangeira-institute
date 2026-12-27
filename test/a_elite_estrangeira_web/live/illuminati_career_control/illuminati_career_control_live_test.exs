@@ -98,4 +98,23 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
     assert css =~ "#linkedin-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
     assert css =~ "body:has(#linkedin-internal) footer{display:none!important}"
   end
+
+  test "direction is declared and checked before collection" do
+    html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
+
+    assert html =~ ~s(data-direction-known="Career surface opens inside Career Control")
+    assert html =~ ~s(data-direction-to-discover="Which roles, people or signals need action today?")
+    assert html =~ ~s(data-direction-check="ready to collect, default direction")
+  end
+
+  test "declared objective is processed into the direction" do
+    html =
+      build_conn()
+      |> get("/illuminati-career-control?objective=" <> URI.encode_www_form("  who   needs a reply? "))
+      |> html_response(200)
+
+    assert html =~ ~s(data-direction-to-discover="who needs a reply?")
+    assert html =~ ~s(data-direction-check="ready to collect")
+    refute html =~ "default direction"
+  end
 end

@@ -39,6 +39,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
         monitor_cycles: 0,
         monitor_step: 0,
         monitor_armed: false,
+        monitor_closed: false,
         monitor_status: "Idle",
         monitor_modes: @monitor_modes,
         monitor_mode: "Mission Mode",
@@ -227,9 +228,30 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     socket =
       socket
       |> cancel_timeout()
-      |> assign(monitor_armed: false, monitor_status: "Stopped, cancelled")
+      |> assign(monitor_armed: false, monitor_closed: true, monitor_status: "Stopped, cancelled")
+      |> refresh_analytics()
 
     {:noreply, socket}
+  end
+
+  def handle_event("monitor_next_question", %{"monitor_next_question" => question}, socket) do
+    question = question |> String.split() |> Enum.join(" ") |> String.slice(0, 500)
+
+    cond do
+      socket.assigns.monitor_armed ->
+        {:noreply, assign(socket, monitor_status: "Stop the current run first")}
+
+      question == "" ->
+        {:noreply, assign(socket, monitor_status: "Write the next question first")}
+
+      true ->
+        {:noreply,
+         assign(socket,
+           monitor_next_draft: question,
+           monitor_closed: false,
+           monitor_status: "Direction set. Arm and send to collect."
+         )}
+    end
   end
 
   def handle_event("monitor_response", %{"text" => text}, socket) do
@@ -288,7 +310,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
         if cmd.cancel do
           socket =
             socket
-            |> assign(monitor_armed: false, monitor_status: "Stopped, cancelled")
+            |> assign(monitor_armed: false, monitor_closed: true, monitor_status: "Stopped, cancelled")
+            |> refresh_analytics()
 
           {:noreply, socket}
         else
@@ -319,8 +342,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
                 socket
                 |> assign(
                   monitor_armed: false,
+                  monitor_closed: true,
                   monitor_status: "Completed, sending end message"
                 )
+                |> refresh_analytics()
                 |> push_event("monitor_send", %{text: socket.assigns.monitor_end_message})
 
               {:noreply, socket}
@@ -356,9 +381,11 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       {:noreply,
        assign(socket,
          monitor_armed: false,
+         monitor_closed: true,
          monitor_timeout_ref: nil,
          monitor_status: "Stopped, timeout"
-       )}
+       )
+       |> refresh_analytics()}
     else
       {:noreply, socket}
     end
@@ -369,6 +396,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       socket
       |> assign(
         monitor_armed: true,
+        monitor_closed: false,
         monitor_cycles: 0,
         monitor_step: 1,
         monitor_mission_id: new_id("mission"),
@@ -533,7 +561,23 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   end
 
   defp stop(socket, status) do
-    {:noreply, assign(socket, monitor_armed: false, monitor_status: status)}
+    socket =
+      socket
+      |> assign(monitor_armed: false, monitor_closed: true, monitor_status: status)
+      |> refresh_analytics()
+
+    {:noreply, socket}
+  end
+
+  defp refresh_analytics(socket) do
+    assign(socket,
+      analytics:
+        AEliteEstrangeira.Detection.Analytics.mission_summary(
+          socket.assigns.monitor_checkpoints,
+          socket.assigns.monitor_cycles,
+          socket.assigns.monitor_consecutive_retries
+        )
+    )
   end
 
   defp advance_step(socket, snapshot) do
@@ -554,6 +598,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
           monitor_consecutive_retries: 0,
           monitor_status: "Step #{step - 1} received, sending Step #{step}"
         )
+        |> refresh_analytics()
         |> schedule_timeout()
         |> push_event("monitor_send", %{text: step_text(step, mode, draft, snapshot)})
 
@@ -577,6 +622,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
           monitor_cycles: cycles,
           monitor_status: "Step #{step} received, retrying Step #{step}"
         )
+        |> refresh_analytics()
         |> schedule_timeout()
         |> push_event("monitor_send", %{text: step_text(step, mode, draft, snapshot)})
 
@@ -590,8 +636,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       |> assign(
         monitor_cycles: cycles,
         monitor_armed: false,
+        monitor_closed: true,
         monitor_status: "Max cycles reached, sending end message"
       )
+      |> refresh_analytics()
       |> push_event("monitor_send", %{text: socket.assigns.monitor_end_message})
 
     {:noreply, socket}

@@ -31,8 +31,30 @@
           <input type="text" name="monitor_end_message" value={@monitor_end_message} />
         </label>
         <p>{@monitor_status}</p>
+        <p :if={@error}>Error: {@error}</p>
+        <p>
+          Cycles {@monitor_cycles}/{@monitor_max_cycles} · Step {@monitor_step} · checkpoints {@monitor_checkpoints} · retries {@monitor_consecutive_retries}
+        </p>
+        <p :if={@monitor_mission_id}>
+          Mission {@monitor_mission_id} · checkpoints {@monitor_checkpoints} · stage {@analytics.hunt_stage} · host {@analytics.host_tag} {@analytics.host_score}
+        </p>
+        <p :if={@monitor_last_browser_action}>Browser: {@monitor_last_browser_action}</p>
+        <div :if={@monitor_ui_snapshot}>
+          <p>UI snapshot</p>
+          <pre>{@monitor_ui_snapshot}</pre>
+        </div>
         <button type="submit">Arm and send</button>
         <button type="button" phx-click="monitor_cancel">Stop</button>
+      </form>
+      <form :if={@monitor_closed} id="monitor-next-question" phx-submit="monitor_next_question">
+        <p>
+          Run closed: {@monitor_status}. Cycles {@monitor_cycles}/{@monitor_max_cycles}, checkpoints {@monitor_checkpoints}.
+        </p>
+        <label>
+          Next question
+          <input type="text" name="monitor_next_question" />
+        </label>
+        <button type="submit">Set direction</button>
       </form>
     </section>
   </main>

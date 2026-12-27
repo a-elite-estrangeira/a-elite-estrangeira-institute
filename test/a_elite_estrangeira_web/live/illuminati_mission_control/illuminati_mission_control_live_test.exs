@@ -86,7 +86,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
 
     html = render_hook(view, "monitor_response", %{"text" => "done [COMPLETE]"})
     assert html =~ "Completed, sending end message"
-    assert_push_event(view, "monitor_send", %{text: "Monitor steps completed."})
+    assert_push_event(view, "monitor_send", %{text: "2164 checkpoints closed."})
   end
 
   test "monitor_response retries the same step on the retry marker", %{conn: conn} do
@@ -457,7 +457,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
       render_hook(view, "monitor_response", %{"text" => "done again [CONTINUE]"})
 
     assert html =~ "Max cycles reached, sending end message"
-    assert_push_event(view, "monitor_send", %{text: "Monitor steps completed."})
+    assert_push_event(view, "monitor_send", %{text: "2164 checkpoints closed."})
   end
 
   test "monitor_response clamps the max cycles Muse sets to 50", %{conn: conn} do
@@ -640,4 +640,40 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
     assert html =~ "Stopped, cancelled"
   end
 
+  test "closed run disseminates a summary and the next question restarts direction", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
+    assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
+
+    render_change(view, "monitor_update", %{"monitor_next_draft" => "do the thing"})
+    render_click(view, "auto_arm_and_send", %{})
+    assert_push_event(view, "monitor_send", %{text: "Step 1 [Mission Mode]: do the thing"})
+
+    html = render_hook(view, "monitor_response", %{"text" => "done [COMPLETE]"})
+    assert html =~ "Run closed: Completed, sending end message"
+    assert html =~ "Next question"
+    assert_push_event(view, "monitor_send", %{text: "2164 checkpoints closed."})
+
+    html =
+      render_submit(view, "monitor_next_question", %{
+        "monitor_next_question" => "  what   changed since the last run?  "
+      })
+
+    assert html =~ "Direction set. Arm and send to collect."
+    assert html =~ "what changed since the last run?"
+    refute html =~ "Next question"
+  end
+
+  test "next question is rejected while a run is armed", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
+    assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
+
+    render_change(view, "monitor_update", %{"monitor_next_draft" => "do the thing"})
+    render_click(view, "auto_arm_and_send", %{})
+    assert_push_event(view, "monitor_send", %{text: "Step 1 [Mission Mode]: do the thing"})
+
+    html =
+      render_hook(view, "monitor_next_question", %{"monitor_next_question" => "new direction?"})
+
+    assert html =~ "Stop the current run first"
+  end
 end

@@ -84,4 +84,23 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
     assert css =~ "#telegram-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
     assert css =~ "body:has(#telegram-internal) footer{display:none!important}"
   end
+
+  test "direction is declared and checked before collection" do
+    html = build_conn() |> get(~p"/illuminati-bhv-telegram") |> html_response(200)
+
+    assert html =~ ~s(data-direction-known="Telegram surface opens inside BhV")
+    assert html =~ ~s(data-direction-to-discover="Which conversations need a reply or follow-up today?")
+    assert html =~ ~s(data-direction-check="ready to collect, default direction")
+  end
+
+  test "declared objective is processed into the direction" do
+    html =
+      build_conn()
+      |> get("/illuminati-bhv-telegram?objective=" <> URI.encode_www_form("  who   needs a reply? "))
+      |> html_response(200)
+
+    assert html =~ ~s(data-direction-to-discover="who needs a reply?")
+    assert html =~ ~s(data-direction-check="ready to collect")
+    refute html =~ "default direction"
+  end
 end

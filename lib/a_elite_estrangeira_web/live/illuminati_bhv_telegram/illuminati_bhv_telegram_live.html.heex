@@ -1,5 +1,14 @@
 <AEliteEstrangeiraWeb.SiteLayout.site_shell>
   <main class="w-full px-0">
-    <div id="telegram-internal" data-visible="true" phx-hook="BrowserOpener"></div>
+    <div
+      id="telegram-internal"
+      data-visible="true"
+      phx-hook="BrowserOpener"
+      data-direction-known={@direction_known}
+      data-direction-to-discover={@direction_to_discover}
+      data-direction-check={@direction_check}
+      aria-label={"BhV Telegram. Known: #{@direction_known}. To discover: #{@direction_to_discover}. Check: #{@direction_check}."}
+    >
+    </div>
   </main>
 </AEliteEstrangeiraWeb.SiteLayout.site_shell>

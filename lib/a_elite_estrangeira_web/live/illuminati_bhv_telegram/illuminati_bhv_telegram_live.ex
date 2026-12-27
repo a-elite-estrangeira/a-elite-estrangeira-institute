@@ -2,5 +2,31 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLive do
 
   use AEliteEstrangeiraWeb, :live_view
 
-  def mount(_params, _session, socket), do: {:ok, socket}
+  @known "Telegram surface opens inside BhV"
+  @default_to_discover "Which conversations need a reply or follow-up today?"
+
+  def mount(params, _session, socket) do
+    {to_discover, check} = direction(params["objective"])
+
+    socket =
+      assign(socket,
+        direction_known: @known,
+        direction_to_discover: to_discover,
+        direction_check: check
+      )
+
+    {:ok, socket}
+  end
+
+  defp direction(objective) do
+    objective
+    |> to_string()
+    |> String.split()
+    |> Enum.join(" ")
+    |> String.slice(0, 160)
+    |> case do
+      "" -> {@default_to_discover, "ready to collect, default direction"}
+      value -> {value, "ready to collect"}
+    end
+  end
 end
