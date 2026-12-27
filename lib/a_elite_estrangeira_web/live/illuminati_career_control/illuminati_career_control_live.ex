@@ -4,18 +4,17 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   alias AEliteEstrangeira.BrowserProfileImport
   alias AEliteEstrangeira.CareerSession
 
-  @known "Brave Personal profile data imports into Career Control; the signed-in session opens in the original Personal profile"
-  @default_to_discover "Which roles, people or signals need action today?"
-
   def mount(params, _session, socket) do
-    {to_discover, check} = direction(params["objective"])
+    direction = CareerSession.direction(params["objective"])
+    to_discover = direction.to_discover
+    check = direction.check
     profiles = BrowserProfileImport.detect()
     personal = Enum.find(profiles, &(&1.name == BrowserProfileImport.profile_name()))
     import_status = BrowserProfileImport.import_status()
 
     socket =
       assign(socket,
-        direction_known: @known,
+        direction_known: direction.known,
         direction_to_discover: to_discover,
         direction_check: check,
         session_state: :unknown,
@@ -155,17 +154,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   def format_bytes(bytes) when is_integer(bytes), do: "#{bytes} B"
   def format_bytes(_bytes), do: "unknown size"
 
-  defp direction(objective) do
-    objective
-    |> to_string()
-    |> String.split()
-    |> Enum.join(" ")
-    |> String.slice(0, 160)
-    |> case do
-      "" -> {@default_to_discover, "ready to collect, default direction"}
-      value -> {value, "ready to collect"}
-    end
-  end
 
   defp import_message(nil, _status),
     do: "Brave Personal profile was not detected on this machine."

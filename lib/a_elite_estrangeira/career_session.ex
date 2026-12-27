@@ -3,9 +3,26 @@ defmodule AEliteEstrangeira.CareerSession do
   @locale "pt-BR"
   @states [:active, :expired, :unknown]
 
+  @known "Brave Personal profile data imports into Career Control; the signed-in session opens in the original Personal profile"
+  @default_to_discover "Which roles, people or signals need action today?"
+
   def profile_name, do: @profile_name
   def locale, do: @locale
   def states, do: @states
+  def known, do: @known
+  def default_to_discover, do: @default_to_discover
+
+  def direction(objective) do
+    objective
+    |> to_string()
+    |> String.split()
+    |> Enum.join(" ")
+    |> String.slice(0, 160)
+    |> case do
+      "" -> %{known: @known, to_discover: @default_to_discover, check: "ready to collect, default direction"}
+      value -> %{known: @known, to_discover: value, check: "ready to collect"}
+    end
+  end
 
   def classify(url, markers \\ %{})
 

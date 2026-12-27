@@ -101,6 +101,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
     assert css =~
              "#linkedin-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
 
+    refute css =~ "#linkedin-internal{height:calc(100vh - 500px)"
+
     assert css =~ "body:has(#linkedin-internal) footer{display:none!important}"
   end
 
@@ -125,61 +127,57 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
       |> html_response(200)
 
     assert html =~ ~s(data-direction-to-discover="who needs a reply?")
-    assert html =~ "<span class=\"strong font-semibold\">To discover:</span> who needs a reply?"
+    assert html =~ ~s(data-direction-to-discover="who needs a reply?")
     assert html =~ ~s(data-direction-check="ready to collect")
     refute html =~ "default direction"
   end
 
-  test "direction bar is visible above the placeholder and honest about what is live" do
+  test "direction lives in the backend, no information bar on screen" do
     html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
 
-    assert html =~ ~s(id="career-direction")
-    assert html =~ ~s(data-direction-bar="career-control")
-    assert html =~ ~s(aria-labelledby="career-direction-heading")
-    assert html =~ "Career Control direction"
-
-    assert html =~
-             "Brave Personal profile import. Session state is checked from visible markers only; no credential is read or exported."
-
-    assert html =~
-             "<span class=\"strong font-semibold\">Known:</span> Brave Personal profile data imports into Career Control; the signed-in session opens in the original Personal profile"
-
-    assert html =~
-             "<span class=\"strong font-semibold\">To discover:</span> Which roles, people or signals need action today?"
-
-    assert html =~
-             "<span class=\"strong font-semibold\">Readiness check:</span> ready to collect, default direction"
-
-    {bar_at, _} = :binary.match(html, ~s(id="career-direction"))
-    {placeholder_at, _} = :binary.match(html, ~s(id="linkedin-internal"))
-    assert bar_at < placeholder_at
+    refute html =~ ~s(id="career-direction")
+    refute html =~ "Career Control direction"
+    refute html =~ ">Known:<"
+    refute html =~ ">Readiness check:<"
+    refute html =~ ~s(data-direction-bar="career-control")
+    assert html =~ ~s(id="linkedin-internal")
+    assert html =~ ~s|style="height:calc(100vh - 105px);min-height:0"|
     assert html =~ ~s(phx-hook="BrowserOpener")
   end
 
-  test "session health starts unknown with persistent profile metadata only" do
+  test "session health is backend state, not screen content" do
     html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
 
-    assert html =~ ~s(id="career-session")
-    assert html =~ ~s(data-session-state="unknown")
-    assert html =~ ~s(data-session-profile="Personal")
-    assert html =~ ~s(data-session-locale="pt-BR")
-    assert html =~ "Session unknown"
-    assert html =~ "last checked"
-    assert html =~ "not checked yet"
-    assert html =~ "Import Brave Personal"
+    refute html =~ ~s(id="career-session")
+    refute html =~ "Session unknown"
+    refute html =~ "Import Brave Personal"
     refute html =~ "document.cookie"
   end
 
-  test "browser profile import section is visible with Personal-only scope" do
+  test "no old surface section or import controls on screen" do
     html = build_conn() |> get(~p"/illuminati-career-control") |> html_response(200)
 
-    assert html =~ ~s(id="browser-profile-import")
-    assert html =~ "Browser profile import"
-    assert html =~ "Import Brave Personal"
-    assert html =~ "Show embedded Personal surface"
-    assert html =~ "Check session"
-    assert html =~ "opaque copy inside this machine"
-    assert html =~ "original Brave Personal profile"
+    refute html =~ ~s(id="browser-profile-import")
+    refute html =~ "Browser profile import"
+    refute html =~ "Show embedded Personal surface"
+    refute html =~ "Check session"
     refute html =~ "document.cookie"
+  end
+
+  test "career control backend API serves direction, session and actions" do
+    conn = build_conn() |> get("/api/v1/career-control")
+    body = json_response(conn, 200)
+
+    assert body["direction"]["known"] =~ "Brave Personal"
+    assert body["direction"]["to_discover"] == "Which roles, people or signals need action today?"
+    assert body["session"]["profile"] == "Personal"
+    assert body["session"]["state"] in ["active", "expired", "unknown"]
+    assert body["actions"] == ["import", "check_session", "remove_import"]
+
+    conn = build_conn() |> post("/api/v1/career-control/actions", %{"action" => "remove_import"})
+    assert json_response(conn, 422)["state"] == "confirmation_required"
+
+    conn = build_conn() |> post("/api/v1/career-control/actions", %{"action" => "nope"})
+    assert json_response(conn, 422)["error"] == "unknown action"
   end
 end

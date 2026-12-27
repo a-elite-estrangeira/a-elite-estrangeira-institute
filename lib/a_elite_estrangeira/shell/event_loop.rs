@@ -281,9 +281,8 @@ pub(crate) fn run(
                 let mut child_changed = false;
                 if let Some(profile_dir) = imported_profile_dir() {
                     if visible {
-                        if let Some((webview, _)) = &linkedin {
-                            let _ = webview.set_visible(false);
-                        }
+                        drop(linkedin.take());
+                        linkedin_visible = false;
                         let alive = embedded_brave
                             .as_ref()
                             .is_some_and(|embedded| embedded.is_alive());

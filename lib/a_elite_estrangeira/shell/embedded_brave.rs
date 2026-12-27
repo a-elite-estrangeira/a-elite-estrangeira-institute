@@ -78,6 +78,27 @@ mod windows_impl {
         fn ShowWindow(hwnd: Hwnd, command: i32) -> i32;
         fn PostMessageW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> i32;
         fn GetWindowThreadProcessId(hwnd: Hwnd, process_id: *mut u32) -> u32;
+        fn EnumChildWindows(
+            parent: Hwnd,
+            callback: extern "system" fn(Hwnd, isize) -> i32,
+            lparam: isize,
+        ) -> i32;
+        fn GetWindowRect(hwnd: Hwnd, rect: *mut RectWin) -> i32;
+        fn SetWindowRgn(hwnd: Hwnd, region: Hwnd, redraw: i32) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i32) -> Hwnd;
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct RectWin {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
     }
 
     #[link(name = "kernel32")]
@@ -93,6 +114,7 @@ mod windows_impl {
     }
 
     const GWL_STYLE: i32 = -16;
+    const GWL_EXSTYLE: i32 = -20;
     const WS_POPUP: isize = 0x8000_0000u32 as i32 as isize;
     const WS_CHILD: isize = 0x4000_0000;
     const WS_VISIBLE: isize = 0x1000_0000;
@@ -102,6 +124,19 @@ mod windows_impl {
     const WS_MINIMIZEBOX: isize = 0x0002_0000;
     const WS_MAXIMIZEBOX: isize = 0x0001_0000;
     const WS_SYSMENU: isize = 0x0008_0000;
+    const WS_BORDER: isize = 0x0080_0000;
+    const WS_DLGFRAME: isize = 0x0040_0000;
+    const WS_EX_DLGMODALFRAME: isize = 0x0000_0001;
+    const WS_EX_WINDOWEDGE: isize = 0x0000_0100;
+    const WS_EX_CLIENTEDGE: isize = 0x0000_0200;
+    const FRAME_STRIP: isize = WS_POPUP
+        | WS_CAPTION
+        | WS_THICKFRAME
+        | WS_MINIMIZEBOX
+        | WS_MAXIMIZEBOX
+        | WS_SYSMENU
+        | WS_BORDER
+        | WS_DLGFRAME;
     const SWP_FRAMECHANGED: u32 = 0x0020;
     const SWP_SHOWWINDOW: u32 = 0x0040;
     const SW_HIDE: i32 = 0;
@@ -239,24 +274,66 @@ mod windows_impl {
             Ok(embedded)
         }
 
+        fn strip_frame_style(&self) {
+            let child = self.hwnd as Hwnd;
+            unsafe {
+                let style = GetWindowLongPtrW(child, GWL_STYLE);
+                let stripped = (style & !FRAME_STRIP) | WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
+                if stripped != style {
+                    SetWindowLongPtrW(child, GWL_STYLE, stripped);
+                }
+                let ex_style = GetWindowLongPtrW(child, GWL_EXSTYLE);
+                let stripped_ex =
+                    ex_style & !WS_EX_DLGMODALFRAME & !WS_EX_WINDOWEDGE & !WS_EX_CLIENTEDGE;
+                if stripped_ex != ex_style {
+                    SetWindowLongPtrW(child, GWL_EXSTYLE, stripped_ex);
+                }
+            }
+        }
+
         fn embed(&self, main_window: &Window) {
             let child = self.hwnd as Hwnd;
             let parent = main_window.hwnd() as Hwnd;
+            self.strip_frame_style();
             unsafe {
-                let style = GetWindowLongPtrW(child, GWL_STYLE);
-                let style = (style
-                    & !WS_POPUP
-                    & !WS_CAPTION
-                    & !WS_THICKFRAME
-                    & !WS_MINIMIZEBOX
-                    & !WS_MAXIMIZEBOX
-                    & !WS_SYSMENU)
-                    | WS_CHILD
-                    | WS_VISIBLE
-                    | WS_CLIPSIBLINGS;
-                SetWindowLongPtrW(child, GWL_STYLE, style);
                 SetParent(child, parent);
             }
+        }
+
+        fn content_insets(&self) -> (i32, i32, i32, i32) {
+            let mut outer = RectWin::default();
+            if unsafe { GetWindowRect(self.hwnd as Hwnd, &mut outer) } == 0 {
+                return (7, 30, 7, 7);
+            }
+            let mut children: Vec<isize> = Vec::new();
+            unsafe {
+                EnumChildWindows(
+                    self.hwnd as Hwnd,
+                    collect_window,
+                    &mut children as *mut Vec<isize> as isize,
+                );
+            }
+            for child in children {
+                if window_class(child) != "Chrome_RenderWidgetHostHWND" {
+                    continue;
+                }
+                let mut inner = RectWin::default();
+                if unsafe { GetWindowRect(child as Hwnd, &mut inner) } == 0 {
+                    continue;
+                }
+                let left = inner.left - outer.left;
+                let top = inner.top - outer.top;
+                let right = outer.right - inner.right;
+                let bottom = outer.bottom - inner.bottom;
+                if (0..=16).contains(&left)
+                    && (0..=64).contains(&top)
+                    && (0..=16).contains(&right)
+                    && (0..=16).contains(&bottom)
+                {
+                    return (left, top, right, bottom);
+                }
+            }
+            (7, 30, 7, 7)
         }
 
         pub(crate) fn position(&self, main_window: &Window, bounds: Rect) {
@@ -266,6 +343,7 @@ mod windows_impl {
             if unsafe { GetParent(self.hwnd as Hwnd) } != main_window.hwnd() as Hwnd {
                 self.embed(main_window);
             }
+            self.strip_frame_style();
             let scale = main_window.scale_factor();
             let position = bounds.position.to_logical::<f64>(scale);
             let size = bounds.size.to_logical::<f64>(scale);
@@ -273,17 +351,27 @@ mod windows_impl {
             let y = (position.y * scale).round() as i32;
             let width = (size.width * scale).round().max(1.0) as i32;
             let height = (size.height * scale).round().max(1.0) as i32;
+            let (inset_left, inset_top, inset_right, inset_bottom) = self.content_insets();
             unsafe {
                 ShowWindow(self.hwnd as Hwnd, SW_SHOW);
                 SetWindowPos(
                     self.hwnd as Hwnd,
                     std::ptr::null_mut(),
-                    x,
-                    y,
-                    width,
-                    height,
+                    x - inset_left,
+                    y - inset_top,
+                    width + inset_left + inset_right,
+                    height + inset_top + inset_bottom,
                     SWP_FRAMECHANGED | SWP_SHOWWINDOW,
                 );
+                let region = CreateRectRgn(
+                    inset_left,
+                    inset_top,
+                    inset_left + width,
+                    inset_top + height,
+                );
+                if !region.is_null() {
+                    SetWindowRgn(self.hwnd as Hwnd, region, 1);
+                }
             }
         }
 

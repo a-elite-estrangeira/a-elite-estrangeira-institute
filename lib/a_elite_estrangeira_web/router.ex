@@ -38,6 +38,8 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/surface-events/run", Api.SurfaceEventController, :run
     get "/v1/session/state", Api.V1.SessionStateController, :show
     post "/v1/session-alerts", Api.V1.SessionAlertController, :create
+    get "/v1/career-control", Api.V1.CareerControlController, :index
+    post "/v1/career-control/actions", Api.V1.CareerControlController, :run_action
     get "/v1/whatsapp", Api.V1.WhatsappController, :index
     post "/v1/whatsapp/preview", Api.V1.WhatsappController, :preview
   end
