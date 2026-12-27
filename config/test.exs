@@ -15,3 +15,5 @@ config :phoenix_live_view,
 config :phoenix,
   plug_init_mode: :runtime,
   sort_verified_routes_query_params: true
+
+config :a_elite_estrangeira, whatsapp_state_path: nil
