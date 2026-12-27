@@ -42,10 +42,10 @@ commands:
   record <secs>                record clicks/keys as event steps (JSON)
   replay64 <base64-json>       replay recorded steps, verify each
   desktop                      native windows via UIA tree (Windows)
-  desktop_find <text>          native element by name via UIA
-  desktop_act <text>           invoke native element by name, verify
+  desktop_find <text|selector> native element by name or 9-axis selector
+  desktop_act <text|selector>  invoke native element, verify, retry if stale
   surface_run <base64-json>    run surface steps, verify each on disk
-  heal_image <template.png>    find template image on screen (pure python)
+  heal_image <template.png> [top_n]  ranked template matches (pure python)
   cursor_on | cursor_off       virtual cursor overlay
   avatar_test | avatar_test2   legacy avatar/menu probes
 
@@ -66,7 +66,7 @@ COMMANDS = {
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
     "surface_run": (1, 1),
-    "heal_image": (1, 1),
+    "heal_image": (1, 2),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
 }
 
@@ -221,6 +221,18 @@ def _validate_args(command: str, args: list) -> dict:
         parsed["size"] = (width, height)
     elif command in ("screenshot", "heal_image"):
         parsed["path"] = _validate_screenshot_path(args[0])
+        if command == "heal_image":
+            parsed["top_n"] = 5
+            if len(args) == 2:
+                try:
+                    top_n = int(args[1], 10)
+                except ValueError:
+                    raise ValueError(
+                        f"heal_image top_n must be an integer: {args[1]!r}")
+                if not 1 <= top_n <= 20:
+                    raise ValueError(
+                        f"heal_image top_n out of range 1-20: {top_n}")
+                parsed["top_n"] = top_n
     elif command == "wait_for":
         seconds = 10.0
         if len(args) == 2:
@@ -296,6 +308,50 @@ def _cap_log_value(value):
         return {_cap_str(k, 100): _cap_log_value(v)
                 for k, v in list(value.items())[:100]}
     return value
+
+
+PHASES = ("Planning", "Collection", "Processing", "Analysis",
+          "Dissemination")
+DESKTOP_ACT_MAX_ATTEMPTS = 3
+DESKTOP_MAX_NODES = 4000
+DESKTOP_MAX_FOUND = 50
+SURFACE_RENAME_MAX_ATTEMPTS = 4
+HEAL_IMAGE_TIE_EPSILON = 0.001
+HEAL_IMAGE_THRESHOLD = 0.9
+
+
+class PhaseLog:
+    def __init__(self):
+        self.entries = []
+
+    def record(self, phase, ok, detail="", **checks):
+        entry = {"phase": phase,
+                 "status": "ok" if ok else "failed",
+                 "detail": _cap_str(detail, 500)}
+        entry.update(checks)
+        self.entries.append(entry)
+        return ok
+
+    def skip_remaining(self, after_phase, reason):
+        start = PHASES.index(after_phase) + 1
+        for phase in PHASES[start:]:
+            if phase not in [entry["phase"] for entry in self.entries]:
+                self.entries.append({"phase": phase, "status": "skipped",
+                                     "detail": _cap_str(reason, 500)})
+
+    def as_list(self):
+        return list(self.entries)
+
+    def all_ok(self):
+        return all(entry["status"] == "ok" for entry in self.entries)
+
+
+def _catalog_module():
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import element_catalog
+    return element_catalog
 
 
 HTML_ROLES = {
@@ -537,6 +593,11 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+$script:NodeCount = 0
+$script:DeadCount = 0
+$script:Truncated = $false
+$script:MaxNodes = 4000
+$script:MaxDepth = 14
 function RoleOf($el) {
   try { return $el.Current.ControlType.ProgrammaticName.Replace('ControlType.','').ToLower() } catch { return 'element' }
 }
@@ -546,6 +607,42 @@ function Info($el) {
             rect = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height);
             enabled = $el.Current.IsEnabled; offscreen = $el.Current.IsOffscreen }
 }
+function ChildrenOf($el) {
+  $children = New-Object System.Collections.ArrayList
+  try {
+    $child = $walker.GetFirstChild($el)
+    while ($null -ne $child) {
+      [void]$children.Add($child)
+      try { $child = $walker.GetNextSibling($child) } catch { $script:DeadCount++; break }
+    }
+  } catch { $script:DeadCount++ }
+  return ,$children
+}
+function BuildNode($el, $path, $depth) {
+  if ($script:NodeCount -ge $script:MaxNodes) { $script:Truncated = $true; return $null }
+  try {
+    $info = Info $el
+  } catch { $script:DeadCount++; return $null }
+  $script:NodeCount++
+  $runtimeId = ''
+  try { $runtimeId = ($el.GetRuntimeId() -join '.') } catch { }
+  $childNodes = New-Object System.Collections.ArrayList
+  if ($depth -lt $script:MaxDepth) {
+    $children = ChildrenOf $el
+    for ($i = 0; $i -lt $children.Count; $i++) {
+      $childPath = if ($path -eq '') { "$i" } else { "$path/$i" }
+      $node = BuildNode $children[$i] $childPath ($depth + 1)
+      if ($null -ne $node) { [void]$childNodes.Add($node) }
+      if ($script:Truncated) { break }
+    }
+  } elseif ((ChildrenOf $el).Count -gt 0) {
+    $script:Truncated = $true
+  }
+  $info['path'] = $path
+  $info['runtimeId'] = $runtimeId
+  $info['children'] = @($childNodes)
+  return $info
+}
 $mode = $args[0]
 $text = $args[1]
 if ($mode -eq 'list') {
@@ -553,9 +650,54 @@ if ($mode -eq 'list') {
   $children = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
     [System.Windows.Automation.Condition]::TrueCondition)
   foreach ($child in $children) {
-    if ($child.Current.Name) { $windows += (Info $child) }
+    try {
+      if ($child.Current.Name) { $windows += (Info $child) }
+    } catch { $script:DeadCount++ }
   }
-  @{ windows = $windows } | ConvertTo-Json -Depth 4 -Compress
+  @{ windows = $windows; dead = $script:DeadCount } | ConvertTo-Json -Depth 4 -Compress
+} elseif ($mode -eq 'tree') {
+  $tree = BuildNode $root '' 0
+  @{ tree = $tree; nodes = $script:NodeCount; dead = $script:DeadCount;
+     truncated = $script:Truncated } | ConvertTo-Json -Depth 40 -Compress
+} elseif ($mode -eq 'act_path') {
+  $request = ConvertFrom-Json $text
+  $el = $root
+  $dead = $false
+  $stale = $false
+  if ($request.path -ne '') {
+    foreach ($segment in ($request.path -split '/')) {
+      $children = ChildrenOf $el
+      $index = [int]$segment
+      if ($index -ge $children.Count) { $dead = $true; break }
+      $el = $children[$index]
+    }
+  }
+  if (-not $dead -and $request.name -and $el.Current.Name -ne $request.name) {
+    $stale = $true
+  }
+  if ($dead -or $stale) {
+    @{ ok = $false; acted = $false; dead = $dead; stale = $stale;
+       error = $(if ($dead) { 'element died before act' } else { 'element changed before act' }) } |
+      ConvertTo-Json -Depth 4 -Compress
+  } else {
+    $before = $null
+    try { $before = Info $el } catch { $dead = $true }
+    $acted = $false
+    $patternName = 'none'
+    $pattern = $null
+    try {
+      if ($el.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Invoke(); $acted = $true; $patternName = 'invoke'
+      } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+        $pattern.Select(); $acted = $true; $patternName = 'select'
+      } elseif ($el.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$pattern)) {
+        $pattern.Toggle(); $acted = $true; $patternName = 'toggle'
+      }
+    } catch { $dead = $true }
+    Start-Sleep -Milliseconds 600
+    @{ ok = $acted; acted = $acted; dead = $dead; stale = $false;
+       pattern = $patternName; before = $before } | ConvertTo-Json -Depth 4 -Compress
+  }
 } else {
   $cond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::NameProperty, $text,
@@ -566,15 +708,19 @@ if ($mode -eq 'list') {
       [System.Windows.Automation.Condition]::TrueCondition)
     $matches = @()
     foreach ($el in $all) {
-      if ($el.Current.Name -and $el.Current.Name.ToLower().Contains($text.ToLower())) {
-        $matches += (Info $el)
-        if ($matches.Count -ge 5) { break }
-      }
+      try {
+        if ($el.Current.Name -and $el.Current.Name.ToLower().Contains($text.ToLower())) {
+          $matches += (Info $el)
+          if ($matches.Count -ge 5) { break }
+        }
+      } catch { $script:DeadCount++ }
     }
     @{ found = $matches } | ConvertTo-Json -Depth 4 -Compress
   } elseif ($mode -eq 'find') {
     $matches = @()
-    foreach ($el in $found) { $matches += (Info $el) }
+    foreach ($el in $found) {
+      try { $matches += (Info $el) } catch { $script:DeadCount++ }
+    }
     @{ found = $matches } | ConvertTo-Json -Depth 4 -Compress
   } else {
     $el = $found[0]
@@ -595,21 +741,339 @@ if ($mode -eq 'list') {
 }
 """
 
+DESKTOP_ROLE_MAP = {
+    "button": "button", "calendar": "datetime", "checkbox": "checkbox",
+    "combobox": "combobox", "custom": "element", "datagrid": "table",
+    "dataitem": "row", "document": "text", "edit": "text",
+    "group": "container", "header": "container", "headeritem": "column",
+    "hyperlink": "link", "image": "picture", "list": "list",
+    "listitem": "listitem", "menu": "contextmenu", "menubar": "menubar",
+    "menuitem": "menuitem", "pane": "container",
+    "progressbar": "progressbar", "radiobutton": "radiobutton",
+    "scrollbar": "scrollbar", "separator": "separator",
+    "slider": "slider", "spinner": "numberpicker",
+    "splitbutton": "button", "statusbar": "statusbar",
+    "tab": "tabpagelist", "tabitem": "tabpage", "table": "table",
+    "text": "text", "thumb": "grip", "titlebar": "tittlebar",
+    "toolbar": "toolbar", "tooltip": "tooltip", "tree": "tree",
+    "treeitem": "treeiem", "window": "form",
+}
 
-def desktop(mode, text=""):
+
+def _run_desktop_ps(mode, arg=""):
     import subprocess
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-         "-Command", "& {\n" + DESKTOP_PS + "\n} " + mode + " "
-         + json.dumps(text)],
-        capture_output=True, text=True, timeout=60)
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-Command", "& {\n" + DESKTOP_PS + "\n} " + mode + " "
+             + json.dumps(arg)],
+            capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": _cap_str(exc, 500)}
     out = result.stdout.strip()
     if not out:
         return {"ok": False, "error": _cap_str(result.stderr, 500)}
     try:
-        return json.loads(out)
+        return json.loads(out.splitlines()[-1])
     except ValueError:
         return {"ok": False, "error": _cap_str(out, 500)}
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _normalize_desktop_node(raw, stats):
+    if not isinstance(raw, dict):
+        return None
+    stats["nodes"] += 1
+    raw_type = str(raw.get("role") or raw.get("type") or "element").lower()
+    role = DESKTOP_ROLE_MAP.get(raw_type, raw_type)
+    if raw.get("path") == "" and raw_type == "element":
+        role = "desktop"
+    enabled = bool(raw.get("enabled"))
+    offscreen = bool(raw.get("offscreen"))
+    children = []
+    for child in _as_list(raw.get("children")):
+        node = _normalize_desktop_node(child, stats)
+        if node is not None:
+            children.append(node)
+    return {
+        "type": role,
+        "role": role,
+        "rawType": raw_type,
+        "name": _cap_str(raw.get("name") or "", 500),
+        "class": _cap_str(raw.get("class") or "", 200),
+        "rect": raw.get("rect") if isinstance(raw.get("rect"), list)
+        else [0, 0, 0, 0],
+        "enabled": enabled,
+        "offscreen": offscreen,
+        "path": str(raw.get("path") or ""),
+        "runtimeId": str(raw.get("runtimeId") or ""),
+        "attributes": {
+            "class": _cap_str(raw.get("class") or "", 200),
+            "rawType": raw_type,
+            "enabled": "true" if enabled else "false",
+            "offscreen": "true" if offscreen else "false",
+            "path": str(raw.get("path") or ""),
+        },
+        "children": children,
+    }
+
+
+def _public_desktop_node(node):
+    return {key: node.get(key) for key in
+            ("role", "type", "rawType", "name", "class", "rect",
+             "enabled", "offscreen", "path")}
+
+
+def _walk_desktop_nodes(node):
+    yield node
+    for child in node.get("children") or []:
+        yield from _walk_desktop_nodes(child)
+
+
+def _looks_like_desktop_selector(text):
+    stripped = (text or "").strip()
+    return bool(
+        stripped.startswith(("/", "."))
+        or "::" in stripped
+        or re.match(r"^[A-Za-z][\w .-]*\[", stripped))
+
+
+def _desktop_plan(text, catalog):
+    if _looks_like_desktop_selector(text):
+        steps = catalog.parse_selector(text)
+        return {"mode": "selector", "selector": text,
+                "axes": [step.axis for step in steps]}
+    return {"mode": "name", "selector": None, "axes": ["descendant-or-self"]}
+
+
+def _desktop_matches(shadow, root, plan, text):
+    if plan["mode"] == "selector":
+        matches = shadow.query(plan["selector"])
+        repeat = shadow.query(plan["selector"])
+        if [node.get("path") for node in matches] != \
+                [node.get("path") for node in repeat]:
+            raise ValueError("shadow cache returned a different result")
+        return matches
+    lowered = text.lower()
+    if "'" not in text:
+        candidates = shadow.query(f"//*[name*='{text}']")
+    elif '"' not in text:
+        candidates = shadow.query(f'//*[name*="{text}"]')
+    else:
+        candidates = [node for node in _walk_desktop_nodes(root)
+                      if lowered in str(node.get("name") or "").lower()]
+    exact = [node for node in candidates
+             if str(node.get("name") or "").lower() == lowered]
+    return exact if exact else candidates[:5]
+
+
+def _collect_desktop_shadow(runner, catalog, shadow, phases, label):
+    collected = runner("tree", "")
+    if not isinstance(collected, dict) or not collected.get("tree"):
+        error = (collected or {}).get("error", "no desktop tree collected")
+        phases.record("Collection", False, f"{label}: {error}")
+        return None, None, {"error": _cap_str(error, 500)}
+    phases.record(
+        "Collection", True,
+        f"{label}: {collected.get('nodes', '?')} nodes, "
+        f"{collected.get('dead', 0)} dead skipped",
+        truncated=bool(collected.get("truncated")),
+        dead=int(collected.get("dead") or 0))
+    stats = {"nodes": 0}
+    root = _normalize_desktop_node(collected["tree"], stats)
+    if root is None or stats["nodes"] == 0:
+        phases.record("Processing", False, f"{label}: empty tree")
+        return None, None, {"error": "empty desktop tree"}
+    if shadow is None:
+        shadow = catalog.ShadowTree(root)
+    else:
+        shadow.update(root)
+    phases.record(
+        "Processing", True,
+        f"{label}: normalized {stats['nodes']} nodes into shadow tree "
+        f"v{shadow.version}",
+        nodes=stats["nodes"], shadowVersion=shadow.version,
+        truncated=bool(collected.get("truncated")))
+    info = {"nodes": stats["nodes"],
+            "dead": int(collected.get("dead") or 0),
+            "truncated": bool(collected.get("truncated"))}
+    return shadow, root, info
+
+
+def _shadow_stats(shadow, info):
+    if shadow is None:
+        return {"nodes": 0, "hits": 0, "misses": 0, "version": 0}
+    return {"nodes": info.get("nodes", 0), "dead": info.get("dead", 0),
+            "truncated": info.get("truncated", False),
+            "hits": shadow.hits, "misses": shadow.misses,
+            "version": shadow.version}
+
+
+def desktop(mode, text="", runner=None):
+    runner = runner or _run_desktop_ps
+    phases = PhaseLog()
+    if mode == "list":
+        phases.record("Planning", True, "list top-level windows")
+        result = runner("list", "")
+        ok = isinstance(result, dict) and "windows" in result
+        phases.record("Collection", ok,
+                      f"{len(_as_list(result.get('windows')))} windows"
+                      if ok else str(result.get("error", "collection failed")))
+        if ok:
+            phases.record("Processing", True, "window list as collected")
+            phases.record("Analysis", True, "no selection requested")
+            phases.record("Dissemination", True, "legacy windows payload")
+        else:
+            phases.skip_remaining("Collection", "collection failed")
+        payload = dict(result) if isinstance(result, dict) else {"ok": False}
+        payload["phases"] = phases.as_list()
+        return payload
+    try:
+        catalog = _catalog_module()
+    except ImportError as exc:
+        phases.record("Planning", True,
+                      f"catalog unavailable ({exc}); legacy name search",
+                      degraded=True)
+        result = runner(mode, text)
+        phases.record("Collection", isinstance(result, dict),
+                      "legacy desktop search")
+        phases.record("Processing", True, "no shadow tree", degraded=True)
+        phases.record("Analysis", True, "first exact or substring match")
+        phases.record("Dissemination", True, "legacy payload")
+        payload = dict(result) if isinstance(result, dict) else {"ok": False}
+        payload["phases"] = phases.as_list()
+        payload["degraded"] = True
+        return payload
+    try:
+        plan = _desktop_plan(text, catalog)
+    except ValueError as exc:
+        phases.record("Planning", False, f"invalid selector: {exc}")
+        phases.skip_remaining("Planning", "planning check failed")
+        payload = {"ok": False, "error": _cap_str(exc, 500),
+                   "phases": phases.as_list()}
+        if mode == "find":
+            payload["found"] = []
+        return payload
+    phases.record(
+        "Planning", True,
+        f"{plan['mode']} plan via axes {','.join(plan['axes'])}",
+        mode=plan["mode"], selector=plan["selector"])
+    attempts = DESKTOP_ACT_MAX_ATTEMPTS if mode == "act" else 1
+    shadow = None
+    info = {}
+    last_error = ""
+    for attempt in range(1, attempts + 1):
+        label = f"attempt {attempt}/{attempts}"
+        shadow, root, info = _collect_desktop_shadow(
+            runner, catalog, shadow, phases, label)
+        if shadow is None:
+            last_error = info.get("error", "collection failed")
+            if attempt < attempts:
+                continue
+            phases.skip_remaining("Collection", last_error)
+            payload = {"ok": False, "error": last_error,
+                       "attempts": attempt, "phases": phases.as_list()}
+            if mode == "find":
+                payload["found"] = []
+            return payload
+        try:
+            matches = _desktop_matches(shadow, root, plan, text)
+        except ValueError as exc:
+            phases.record("Analysis", False, f"{label}: {exc}")
+            phases.skip_remaining("Analysis", "analysis check failed")
+            return {"ok": False, "error": _cap_str(exc, 500),
+                    "found": [] if mode == "find" else None,
+                    "phases": phases.as_list()}
+        if mode == "act":
+            matches = sorted(
+                matches,
+                key=lambda node: (not node.get("enabled"),
+                                  bool(node.get("offscreen"))))
+        ambiguous = len(matches) > 1
+        phases.record(
+            "Analysis", True,
+            f"{label}: {len(matches)} match(es)"
+            + ("; ambiguous, first actionable wins" if ambiguous else ""),
+            matches=len(matches), ambiguous=ambiguous)
+        if mode == "find":
+            found = [_public_desktop_node(node)
+                     for node in matches[:DESKTOP_MAX_FOUND]]
+            phases.record("Dissemination", True,
+                          f"{len(found)} of {len(matches)} match(es) reported")
+            return {"ok": True, "found": found, "total": len(matches),
+                    "ambiguous": ambiguous, "mode": plan["mode"],
+                    "selector": plan["selector"],
+                    "shadow": _shadow_stats(shadow, info),
+                    "phases": phases.as_list()}
+        if not matches:
+            phases.record("Dissemination", True, "no match to act on")
+            return {"ok": False, "acted": None, "remaining": 0,
+                    "attempts": attempt, "ambiguous": False,
+                    "mode": plan["mode"], "selector": plan["selector"],
+                    "shadow": _shadow_stats(shadow, info),
+                    "phases": phases.as_list()}
+        target = matches[0]
+        request = json.dumps({"path": target.get("path", ""),
+                              "name": target.get("name", "")})
+        acted_result = runner("act_path", request)
+        if not isinstance(acted_result, dict):
+            acted_result = {"ok": False, "error": "act returned no result"}
+        if acted_result.get("acted"):
+            remaining = None
+            shadow, root, info = _collect_desktop_shadow(
+                runner, catalog, shadow, phases, "post-act verification")
+            if shadow is not None:
+                try:
+                    remaining = len(_desktop_matches(
+                        shadow, root, plan, text))
+                except ValueError:
+                    remaining = None
+            phases.record(
+                "Analysis", remaining is not None,
+                f"post-act remaining matches: {remaining}",
+                remaining=remaining)
+            phases.record("Dissemination", True,
+                          "acted element and remaining count reported")
+            return {"ok": True, "acted": _public_desktop_node(target),
+                    "remaining": remaining, "attempts": attempt,
+                    "recovered": attempt > 1, "ambiguous": ambiguous,
+                    "pattern": acted_result.get("pattern"),
+                    "mode": plan["mode"], "selector": plan["selector"],
+                    "shadow": _shadow_stats(shadow, info),
+                    "phases": phases.as_list()}
+        last_error = _cap_str(
+            acted_result.get("error")
+            or ("element died before act" if acted_result.get("dead")
+                else "element changed before act"
+                if acted_result.get("stale")
+                else "no invoke/select/toggle pattern"),
+            500)
+        recoverable = bool(acted_result.get("dead")
+                           or acted_result.get("stale"))
+        phases.record(
+            "Analysis", False,
+            f"{label}: act failed ({last_error})"
+            + ("; recollecting" if recoverable and attempt < attempts
+               else ""),
+            recoverable=recoverable)
+        if not recoverable or attempt == attempts:
+            phases.record("Dissemination", True,
+                          "act failure reported with attempt count")
+            return {"ok": False, "acted": _public_desktop_node(target),
+                    "remaining": None, "attempts": attempt,
+                    "recovered": False, "ambiguous": ambiguous,
+                    "error": last_error, "mode": plan["mode"],
+                    "selector": plan["selector"],
+                    "shadow": _shadow_stats(shadow, info),
+                    "phases": phases.as_list()}
+    phases.record("Dissemination", True, "attempt limit reached")
+    return {"ok": False, "error": last_error, "attempts": attempts,
+            "phases": phases.as_list()}
 
 
 SURFACE_PS = r"""
@@ -622,7 +1086,13 @@ $steps = ConvertFrom-Json $stepsJson
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $script:Win = $null
 $script:Hwnd = 0
+$script:OwnedWindow = $false
 $script:FolderPath = $null
+$script:FolderName = $null
+$script:CurrentName = $null
+$script:StepAttempts = 1
+$script:StepRecoveries = @()
+$MaxRenameAttempts = 4
 $results = @()
 $total = [Diagnostics.Stopwatch]::StartNew()
 
@@ -635,30 +1105,49 @@ function FolderPathOf($name) {
   }
 }
 function ExplorerWindows {
-  $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
-    [System.Windows.Automation.Condition]::TrueCondition)
-  $found = @()
-  foreach ($w in $wins) {
-    if ($w.Current.ClassName -eq 'CabinetWClass') { $found += $w }
-  }
-  return $found
+  $found = New-Object System.Collections.ArrayList
+  try {
+    $wins = $root.FindAll([System.Windows.Automation.TreeScope]::Children,
+      [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($w in $wins) {
+      try {
+        if ($w.Current.ClassName -eq 'CabinetWClass') { [void]$found.Add($w) }
+      } catch { }
+    }
+  } catch { }
+  return ,$found
+}
+function WindowAlive($win) {
+  if (-not $win) { return $false }
+  try {
+    if ($win.Current.ClassName -ne 'CabinetWClass') { return $false }
+    if ($script:FolderName -eq 'Downloads' -and $win.Current.Name -and
+        -not $win.Current.Name.Contains('Downloads')) { return $false }
+    return $true
+  } catch { return $false }
 }
 function FindItem($name) {
-  if (-not $script:Win) { return $null }
+  if (-not (WindowAlive $script:Win)) { return $null }
   $base = [IO.Path]::GetFileNameWithoutExtension($name)
-  $all = $script:Win.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-    [System.Windows.Automation.Condition]::TrueCondition)
+  try {
+    $all = $script:Win.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+      [System.Windows.Automation.Condition]::TrueCondition)
+  } catch { return $null }
   foreach ($el in $all) {
-    if ($el.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and
-        ($el.Current.Name -eq $name -or $el.Current.Name -eq $base)) { return $el }
+    try {
+      if ($el.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem -and
+          ($el.Current.Name -eq $name -or $el.Current.Name -eq $base)) { return $el }
+    } catch { }
   }
   return $null
 }
 function WaitUntil($block, $timeoutMs) {
   $deadline = [DateTime]::UtcNow.AddMilliseconds($timeoutMs)
   while ([DateTime]::UtcNow -lt $deadline) {
-    $value = & $block
-    if ($value) { return $value }
+    try {
+      $value = & $block
+      if ($value) { return $value }
+    } catch { }
     Start-Sleep -Milliseconds 200
   }
   return $null
@@ -666,30 +1155,136 @@ function WaitUntil($block, $timeoutMs) {
 function EscapeSendKeys($text) {
   return ($text -replace '([+^%~(){}[\]])', '{$1}')
 }
+function FocusWindow {
+  try { $script:Win.SetFocus() } catch { return $false }
+  Start-Sleep -Milliseconds 400
+  return (WindowAlive $script:Win)
+}
+function ExistingFolderWindow {
+  foreach ($w in (ExplorerWindows)) {
+    try {
+      if ($w.Current.Name -and $script:FolderName -and
+          $w.Current.Name.Contains($script:FolderName)) { return $w }
+    } catch { }
+  }
+  return $null
+}
+function OpenFolderWindow($allowExisting) {
+  $win = $null
+  $owned = $true
+  if ($allowExisting) {
+    $win = ExistingFolderWindow
+    if ($win) { $owned = $false }
+  }
+  if (-not $win) {
+    $before = @{}
+    foreach ($w in (ExplorerWindows)) {
+      try { $before[[int]$w.Current.NativeWindowHandle] = $true } catch { }
+    }
+    try {
+      Start-Process explorer.exe -ArgumentList $script:FolderPath
+    } catch { return $false }
+    $win = WaitUntil {
+      foreach ($w in (ExplorerWindows)) {
+        try {
+          if (-not $before.ContainsKey([int]$w.Current.NativeWindowHandle)) { return $w }
+        } catch { }
+      }
+      return $null
+    } 8000
+    if (-not $win -and $allowExisting) {
+      $win = ExistingFolderWindow
+      $owned = $false
+    }
+  }
+  if (-not $win) { return $false }
+  $script:Win = $win
+  try { $script:Hwnd = [int]$win.Current.NativeWindowHandle } catch { $script:Hwnd = 0 }
+  $script:OwnedWindow = $owned
+  [void](FocusWindow)
+  Start-Sleep -Milliseconds 400
+  return (WindowAlive $script:Win)
+}
+function EnsureWindow {
+  try {
+    if (WindowAlive $script:Win) {
+      if (FocusWindow) { return $true }
+    }
+    $script:Win = $null
+    return (OpenFolderWindow $true)
+  } catch { return $false }
+}
+function RenameAttempt($from, $to, $attempt) {
+  if (-not (EnsureWindow)) { throw 'folder window unavailable' }
+  $findMs = if ($attempt -eq 1) { 8000 } else { 4000 }
+  $item = WaitUntil { FindItem $from } $findMs
+  if (-not $item) {
+    if (-not (EnsureWindow)) { throw 'folder window died before rename' }
+    [System.Windows.Forms.SendKeys]::SendWait('{F5}')
+    $item = WaitUntil { FindItem $from } 4000
+  }
+  if (-not $item) { throw "item not in window: $from" }
+  $pattern = $null
+  try {
+    if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
+      $pattern.Select()
+    } else { $item.SetFocus() }
+  } catch { throw 'element died while selecting' }
+  Start-Sleep -Milliseconds 300
+  [System.Windows.Forms.SendKeys]::SendWait('{F2}')
+  Start-Sleep -Milliseconds 500
+  $toBase = [IO.Path]::GetFileNameWithoutExtension($to)
+  $fromBase = [IO.Path]::GetFileNameWithoutExtension($from)
+  try {
+    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if ($focused) {
+      $focusedName = $focused.Current.Name
+      $focusedType = $focused.Current.ControlType.ProgrammaticName
+      if ($focusedName -and
+          -not $focusedName.ToLower().Contains($fromBase.ToLower()) -and
+          -not $focusedName.ToLower().Contains($from.ToLower()) -and
+          $focusedType -ne 'ControlType.Edit' -and
+          $focusedType -ne 'ControlType.Text') {
+        throw "focus disputed before typing: $focusedName"
+      }
+    }
+  } catch {
+    if ($_.Exception.Message -like 'focus disputed*') { throw }
+  }
+  [System.Windows.Forms.SendKeys]::SendWait((EscapeSendKeys $toBase))
+  Start-Sleep -Milliseconds 200
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+  $diskMs = if ($attempt -eq 1) { 8000 } else { 4000 }
+  $renamed = WaitUntil {
+    (Test-Path (Join-Path $script:FolderPath $to)) -and
+    -not (Test-Path (Join-Path $script:FolderPath $from))
+  } $diskMs
+  if (-not $renamed) { throw "rename not verified on disk: $from -> $to" }
+  $itemAfter = WaitUntil { FindItem $to } 5000
+  if (-not $itemAfter -and (EnsureWindow)) {
+    [System.Windows.Forms.SendKeys]::SendWait('{F5}')
+    $itemAfter = WaitUntil { FindItem $to } 4000
+  }
+  return "renamed $from -> $to verified on disk" +
+    $(if ($itemAfter) { ' and in window' } else { ' (window refresh lag)' })
+}
 
 foreach ($step in $steps) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $detail = ''
   $ok = $false
+  $script:StepAttempts = 1
+  $script:StepRecoveries = @()
   try {
     switch ($step.action) {
       'open_folder' {
+        $script:FolderName = $step.folder
         $script:FolderPath = FolderPathOf $step.folder
-        $before = @{}
-        foreach ($w in (ExplorerWindows)) { $before[[int]$w.Current.NativeWindowHandle] = $true }
-        Start-Process explorer.exe -ArgumentList $script:FolderPath
-        $win = WaitUntil {
-          foreach ($w in (ExplorerWindows)) {
-            if (-not $before.ContainsKey([int]$w.Current.NativeWindowHandle)) { return $w }
-          }
-          return $null
-        } 10000
-        if (-not $win) { throw 'explorer window did not appear' }
-        $script:Win = $win
-        $script:Hwnd = [int]$win.Current.NativeWindowHandle
-        $win.SetFocus()
-        Start-Sleep -Milliseconds 600
-        $detail = "opened $($step.folder) window hwnd=$($script:Hwnd)"
+        if (-not (OpenFolderWindow $true)) {
+          throw 'explorer window did not appear'
+        }
+        $detail = "opened $($step.folder) window hwnd=$($script:Hwnd)" +
+          $(if ($script:OwnedWindow) { '' } else { ' (adopted existing)' })
         $ok = $true
       }
       'create_text_document' {
@@ -706,8 +1301,7 @@ foreach ($step in $steps) {
         $onDisk = WaitUntil { Test-Path (Join-Path $script:FolderPath $candidate) } 5000
         if (-not $onDisk) { throw "created file not on disk: $candidate" }
         $item = WaitUntil { FindItem $candidate } 5000
-        if (-not $item) {
-          $script:Win.SetFocus()
+        if (-not $item -and (EnsureWindow)) {
           [System.Windows.Forms.SendKeys]::SendWait('{F5}')
           $item = WaitUntil { FindItem $candidate } 5000
         }
@@ -720,47 +1314,72 @@ foreach ($step in $steps) {
         $from = $step.from
         if ($script:CurrentName -and $from -eq 'current') { $from = $script:CurrentName }
         $to = $step.to
-        if (-not (Test-Path (Join-Path $script:FolderPath $from))) { throw "source not on disk: $from" }
-        if (Test-Path (Join-Path $script:FolderPath $to)) { throw "target already exists: $to" }
-        $script:Win.SetFocus()
-        Start-Sleep -Milliseconds 300
-        $item = WaitUntil { FindItem $from } 8000
-        if (-not $item) { throw "item not in window: $from" }
-        $pattern = $null
-        if ($item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) {
-          $pattern.Select()
-        } else { $item.SetFocus() }
-        Start-Sleep -Milliseconds 300
-        [System.Windows.Forms.SendKeys]::SendWait('{F2}')
-        Start-Sleep -Milliseconds 500
-        $toBase = [IO.Path]::GetFileNameWithoutExtension($to)
-        [System.Windows.Forms.SendKeys]::SendWait((EscapeSendKeys $toBase))
-        Start-Sleep -Milliseconds 200
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-        $renamed = WaitUntil {
-          (Test-Path (Join-Path $script:FolderPath $to)) -and
-          -not (Test-Path (Join-Path $script:FolderPath $from))
-        } 8000
-        if (-not $renamed) { throw "rename not verified on disk: $from -> $to" }
-        $itemAfter = WaitUntil { FindItem $to } 5000
-        $detail = "renamed $from -> $to verified on disk" + $(if ($itemAfter) { ' and in window' } else { ' (window refresh lag)' })
-        $script:CurrentName = $to
-        $ok = $true
+        $attempt = 0
+        $fatal = $null
+        while (-not $ok -and -not $fatal -and $attempt -lt $MaxRenameAttempts) {
+          $attempt++
+          $script:StepAttempts = $attempt
+          $fromOnDisk = Test-Path (Join-Path $script:FolderPath $from)
+          $toOnDisk = Test-Path (Join-Path $script:FolderPath $to)
+          if ($toOnDisk -and -not $fromOnDisk) {
+            $detail = "renamed $from -> $to already verified on disk (attempt $attempt)"
+            $ok = $true
+            break
+          }
+          if ($fromOnDisk -and $toOnDisk) {
+            $fatal = "target already exists: $to"
+            break
+          }
+          if (-not $fromOnDisk -and -not $toOnDisk) {
+            $fatal = "source not on disk: $from"
+            break
+          }
+          try {
+            $detail = RenameAttempt $from $to $attempt
+            if ($attempt -gt 1) { $detail += " after $attempt attempts" }
+            $ok = $true
+          } catch {
+            $script:StepRecoveries += "attempt ${attempt}: $($_.Exception.Message)"
+            if ($attempt -ge $MaxRenameAttempts) {
+              $fatal = "rename failed after $MaxRenameAttempts attempts: $($_.Exception.Message)"
+              break
+            }
+            try {
+              if (EnsureWindow) {
+                [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+              }
+            } catch { }
+            Start-Sleep -Milliseconds (400 * $attempt)
+          }
+        }
+        if ($ok) {
+          $script:CurrentName = $to
+        } elseif ($fatal) {
+          throw $fatal
+        }
       }
       'close_window' {
-        if ($script:Win) {
-          $pattern = $null
-          if ($script:Win.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$pattern)) {
-            $pattern.Close()
-          }
+        if ($script:Win -and $script:OwnedWindow) {
           $hwnd = $script:Hwnd
+          try {
+            $pattern = $null
+            if ($script:Win.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern, [ref]$pattern)) {
+              $pattern.Close()
+            }
+          } catch { }
           $gone = WaitUntil {
             foreach ($w in (ExplorerWindows)) {
-              if ([int]$w.Current.NativeWindowHandle -eq $hwnd) { return $null }
+              try {
+                if ([int]$w.Current.NativeWindowHandle -eq $hwnd) { return $null }
+              } catch { }
             }
             return $true
           } 8000
           $detail = "closed own window hwnd=$hwnd" + $(if ($gone) { '' } else { ' (still listed)' })
+          $script:Win = $null
+          $ok = $true
+        } elseif ($script:Win) {
+          $detail = 'adopted existing window left open'
           $script:Win = $null
           $ok = $true
         } else {
@@ -775,13 +1394,16 @@ foreach ($step in $steps) {
     $ok = $false
   }
   $sw.Stop()
-  $results += @{ action = $step.action; ok = $ok; ms = [int]$sw.ElapsedMilliseconds; detail = $detail }
+  $results += @{ action = $step.action; ok = $ok; ms = [int]$sw.ElapsedMilliseconds;
+                 detail = $detail; attempts = $script:StepAttempts;
+                 recoveries = @($script:StepRecoveries) }
   if (-not $ok) { break }
 }
 $total.Stop()
 $allOk = @($results | Where-Object { -not $_.ok }).Count -eq 0 -and $results.Count -eq $steps.Count
 @{ ok = $allOk; total_ms = [int]$total.ElapsedMilliseconds; steps = $results;
-   final = $script:CurrentName; folder = $script:FolderPath } |
+   final = $script:CurrentName; folder = $script:FolderPath;
+   renameMaxAttempts = $MaxRenameAttempts } |
   ConvertTo-Json -Depth 5 -Compress
 """
 
@@ -794,14 +1416,20 @@ SURFACE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]*\.txt$")
 def _validate_surface_steps(steps):
     if not isinstance(steps, list) or not 1 <= len(steps) <= 50:
         raise ValueError("surface steps must be a list of 1-50")
+    folder_open = False
     for step in steps:
         if not isinstance(step, dict):
             raise ValueError("surface step must be an object")
         action = step.get("action")
         if action not in SURFACE_ACTIONS:
             raise ValueError(f"surface action not allowed: {action!r}")
-        if action == "open_folder" and step.get("folder") not in SURFACE_FOLDERS:
-            raise ValueError(f"surface folder not allowed: {step.get('folder')!r}")
+        if action == "open_folder":
+            if step.get("folder") not in SURFACE_FOLDERS:
+                raise ValueError(
+                    f"surface folder not allowed: {step.get('folder')!r}")
+            folder_open = True
+        if action in ("create_text_document", "rename") and not folder_open:
+            raise ValueError(f"surface {action} before open_folder")
         if action == "create_text_document" and not SURFACE_NAME.match(
                 str(step.get("name", ""))):
             raise ValueError(f"surface name not allowed: {step.get('name')!r}")
@@ -811,28 +1439,92 @@ def _validate_surface_steps(steps):
                 raise ValueError(f"surface name not allowed: {step.get('from')!r}")
             if not SURFACE_NAME.match(str(step.get("to", ""))):
                 raise ValueError(f"surface name not allowed: {step.get('to')!r}")
+            if step.get("from") == step.get("to"):
+                raise ValueError("surface rename target equals source")
     return steps
 
 
-def surface_run(steps):
-    import subprocess
-    _validate_surface_steps(steps)
-    encoded = base64.b64encode(
-        json.dumps(steps).encode("utf-8")).decode("ascii")
+def surface_run(steps, runner=None):
+    phases = PhaseLog()
     try:
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-Command", "& {\n" + SURFACE_PS + "\n} " + encoded],
-            capture_output=True, text=True, timeout=110)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return {"ok": False, "error": _cap_str(exc, 500)}
-    out = result.stdout.strip()
-    if not out:
-        return {"ok": False, "error": _cap_str(result.stderr, 800)}
-    try:
-        return json.loads(out.splitlines()[-1])
-    except ValueError:
-        return {"ok": False, "error": _cap_str(out, 800)}
+        _validate_surface_steps(steps)
+    except ValueError as exc:
+        phases.record("Planning", False, str(exc))
+        phases.skip_remaining("Planning", "planning check failed")
+        return {"ok": False, "error": _cap_str(exc, 500),
+                "phases": phases.as_list()}
+    renames = sum(1 for step in steps if step.get("action") == "rename")
+    phases.record(
+        "Planning", True,
+        f"{len(steps)} step(s), {renames} rename(s) with up to "
+        f"{SURFACE_RENAME_MAX_ATTEMPTS} attempts each",
+        steps=len(steps), renames=renames,
+        renameMaxAttempts=SURFACE_RENAME_MAX_ATTEMPTS)
+    if runner is not None:
+        result = runner(steps)
+        phases.record("Collection", isinstance(result, dict),
+                      "surface result collected")
+    else:
+        import subprocess
+        encoded = base64.b64encode(
+            json.dumps(steps).encode("utf-8")).decode("ascii")
+        try:
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-Command", "& {\n" + SURFACE_PS + "\n} " + encoded],
+                capture_output=True, text=True, timeout=140)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            phases.record("Collection", False, str(exc))
+            phases.skip_remaining("Collection", "collection failed")
+            return {"ok": False, "error": _cap_str(exc, 500),
+                    "phases": phases.as_list()}
+        out = proc.stdout.strip()
+        if not out:
+            phases.record("Collection", False,
+                          _cap_str(proc.stderr, 500) or "no output")
+            phases.skip_remaining("Collection", "collection failed")
+            return {"ok": False, "error": _cap_str(proc.stderr, 800),
+                    "phases": phases.as_list()}
+        try:
+            result = json.loads(out.splitlines()[-1])
+        except ValueError:
+            phases.record("Collection", False, "surface output is not JSON")
+            phases.skip_remaining("Collection", "collection failed")
+            return {"ok": False, "error": _cap_str(out, 800),
+                    "phases": phases.as_list()}
+        phases.record("Collection", True, "surface result collected")
+    if not isinstance(result, dict) \
+            or not isinstance(result.get("steps"), list):
+        phases.record("Processing", False, "result has no step list")
+        phases.skip_remaining("Processing", "processing check failed")
+        return {"ok": False, "error": "surface result malformed",
+                "phases": phases.as_list()}
+    phases.record("Processing", True,
+                  f"{len(result['steps'])} step result(s) normalized")
+    computed_ok = (
+        len(result["steps"]) == len(steps)
+        and all(isinstance(step, dict) and step.get("ok")
+                for step in result["steps"]))
+    consistent = bool(result.get("ok")) == computed_ok
+    rename_attempts = sum(
+        int(step.get("attempts") or 1) for step in result["steps"]
+        if isinstance(step, dict) and step.get("action") == "rename")
+    recoveries = sum(
+        len(step.get("recoveries") or []) for step in result["steps"]
+        if isinstance(step, dict))
+    phases.record(
+        "Analysis", consistent,
+        f"disk/window verification ok={computed_ok}; "
+        f"rename attempts={rename_attempts}, recoveries={recoveries}",
+        renameAttempts=rename_attempts, recoveries=recoveries,
+        consistent=consistent)
+    result = dict(result)
+    result["ok"] = computed_ok
+    phases.record("Dissemination", True,
+                  "step results, final name and folder reported")
+    result["phases"] = phases.as_list()
+    result["renameMaxAttempts"] = SURFACE_RENAME_MAX_ATTEMPTS
+    return result
 
 
 def _read_png(path):
@@ -909,45 +1601,138 @@ def _read_png(path):
     return width, height, pixels
 
 
-def heal_image(template_path):
-    import subprocess
-    import tempfile
-    tw, th, template = _read_png(template_path)
-    shot = os.path.join(tempfile.gettempdir(), "elite-heal-screen.png")
-    ps = (
-        "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
-        "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
-        "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; "
-        "$g=[System.Drawing.Graphics]::FromImage($bmp); "
-        "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); "
-        f"$bmp.Save('{shot}',[System.Drawing.Imaging.ImageFormat]::Png); "
-        "$b.Width.ToString()+'x'+$b.Height.ToString()")
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-         "-Command", ps], capture_output=True, text=True, timeout=60)
-    if result.returncode != 0 or not os.path.exists(shot):
-        return {"ok": False, "error": _cap_str(result.stderr, 500)}
-    sw, sh, screen = _read_png(shot)
-    step = 2
-    best = None
-    for y in range(0, sh - th, step):
-        for x in range(0, sw - tw, step):
+def rank_template_matches(screen, screen_width, screen_height,
+                          template, template_width, template_height,
+                          top_n=5, step=2, sample_step=2):
+    if template_width > screen_width or template_height > screen_height:
+        return []
+    scored = []
+    for y in range(0, screen_height - template_height + 1, step):
+        for x in range(0, screen_width - template_width + 1, step):
             diff = 0
             count = 0
-            for ty in range(0, th, 2):
-                srow = (y + ty) * sw + x
-                trow = ty * tw
-                for tx in range(0, tw, 2):
+            for ty in range(0, template_height, sample_step):
+                srow = (y + ty) * screen_width + x
+                trow = ty * template_width
+                for tx in range(0, template_width, sample_step):
                     diff += abs(screen[srow + tx] - template[trow + tx])
                     count += 1
             score = 1.0 - (diff / max(count, 1)) / 255.0
-            if best is None or score > best[0]:
-                best = (score, x, y)
-    score, x, y = best
-    return {"ok": score >= 0.9, "score": round(score, 4),
-            "rect": [x, y, tw, th],
-            "center": [x + tw // 2, y + th // 2],
-            "screen": [sw, sh]}
+            scored.append((score, x, y))
+            if len(scored) >= 50000:
+                scored.sort(reverse=True)
+                scored = scored[:5000]
+    scored.sort(reverse=True)
+    candidates = []
+    for score, x, y in scored:
+        overlaps = any(
+            abs(x - kept["rect"][0]) < template_width
+            and abs(y - kept["rect"][1]) < template_height
+            for kept in candidates)
+        if overlaps:
+            continue
+        candidates.append({
+            "rank": len(candidates) + 1,
+            "score": round(score, 4),
+            "rect": [x, y, template_width, template_height],
+            "center": [x + template_width // 2,
+                       y + template_height // 2],
+        })
+        if len(candidates) >= top_n:
+            break
+    return candidates
+
+
+def heal_image(template_path, top_n=5, screen_path=None):
+    phases = PhaseLog()
+    if not isinstance(top_n, int) or isinstance(top_n, bool) \
+            or not 1 <= top_n <= 20:
+        phases.record("Planning", False,
+                      f"top_n out of range 1-20: {top_n!r}")
+        phases.skip_remaining("Planning", "planning check failed")
+        return {"ok": False, "error": "top_n out of range 1-20",
+                "candidates": [], "ambiguous": False,
+                "phases": phases.as_list()}
+    try:
+        tw, th, template = _read_png(template_path)
+    except (OSError, CdpError) as exc:
+        phases.record("Planning", False, f"template unreadable: {exc}")
+        phases.skip_remaining("Planning", "planning check failed")
+        return {"ok": False, "error": _cap_str(exc, 500),
+                "candidates": [], "ambiguous": False,
+                "phases": phases.as_list()}
+    phases.record("Planning", True,
+                  f"template {tw}x{th}, top {top_n} candidates",
+                  topN=top_n, threshold=HEAL_IMAGE_THRESHOLD,
+                  tieEpsilon=HEAL_IMAGE_TIE_EPSILON)
+    if screen_path is None:
+        import subprocess
+        import tempfile
+        shot = os.path.join(tempfile.gettempdir(), "elite-heal-screen.png")
+        ps = (
+            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
+            "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+            "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; "
+            "$g=[System.Drawing.Graphics]::FromImage($bmp); "
+            "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); "
+            f"$bmp.Save('{shot}',[System.Drawing.Imaging.ImageFormat]::Png); "
+            "$b.Width.ToString()+'x'+$b.Height.ToString()")
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-Command", ps], capture_output=True, text=True, timeout=60)
+        if result.returncode != 0 or not os.path.exists(shot):
+            phases.record("Collection", False,
+                          _cap_str(result.stderr, 500) or "no screenshot")
+            phases.skip_remaining("Collection", "collection failed")
+            return {"ok": False, "error": _cap_str(result.stderr, 500),
+                    "candidates": [], "ambiguous": False,
+                    "phases": phases.as_list()}
+        screen_path = shot
+    try:
+        sw, sh, screen = _read_png(screen_path)
+    except (OSError, CdpError) as exc:
+        phases.record("Collection", False, f"screen unreadable: {exc}")
+        phases.skip_remaining("Collection", "collection failed")
+        return {"ok": False, "error": _cap_str(exc, 500),
+                "candidates": [], "ambiguous": False,
+                "phases": phases.as_list()}
+    phases.record("Collection", True, f"screen {sw}x{sh} collected",
+                  screen=[sw, sh])
+    candidates = rank_template_matches(screen, sw, sh, template, tw, th,
+                                       top_n=top_n)
+    phases.record("Processing", True,
+                  f"{len(candidates)} non-overlapping candidate(s) scored",
+                  candidates=len(candidates))
+    if not candidates:
+        phases.record("Analysis", False,
+                      "template larger than screen or no position scored")
+        phases.record("Dissemination", True, "empty ranking reported")
+        return {"ok": False, "score": 0.0, "rect": None, "center": None,
+                "screen": [sw, sh], "candidates": [],
+                "ambiguous": False, "confident": False,
+                "tieMargin": None, "phases": phases.as_list()}
+    best = candidates[0]
+    tie_margin = None
+    ambiguous = False
+    if len(candidates) > 1:
+        tie_margin = round(best["score"] - candidates[1]["score"], 4)
+        ambiguous = tie_margin <= HEAL_IMAGE_TIE_EPSILON
+    ok = best["score"] >= HEAL_IMAGE_THRESHOLD
+    phases.record(
+        "Analysis", True,
+        f"best score {best['score']}"
+        + (f"; tie/ambiguity with rank 2 (margin {tie_margin})"
+           if ambiguous else
+           f"; margin over rank 2: {tie_margin}"),
+        ambiguous=ambiguous, tieMargin=tie_margin)
+    phases.record("Dissemination", True,
+                  f"top {len(candidates)} candidate(s) reported")
+    return {"ok": ok, "confident": ok and not ambiguous,
+            "score": best["score"], "rect": best["rect"],
+            "center": best["center"], "screen": [sw, sh],
+            "candidates": candidates, "ambiguous": ambiguous,
+            "tieMargin": tie_margin, "topN": top_n,
+            "phases": phases.as_list()}
 
 
 def surface(cdp):
@@ -1370,7 +2155,7 @@ def _dispatch(cdp, command, parsed, timeout):
     elif command == "surface_run":
         emit(surface_run(parsed["steps"]))
     elif command == "heal_image":
-        emit(heal_image(parsed["path"]))
+        emit(heal_image(parsed["path"], parsed.get("top_n", 5)))
     elif command == "console":
         cdp.call("Runtime.enable")
         cdp.call("Log.enable")

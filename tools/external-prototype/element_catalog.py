@@ -591,6 +591,266 @@ def inspect_element_metadata(
     return payload
 
 
+SELECTOR_SEGMENT_RE = re.compile(
+    r"^(?:(?P<axis>[a-z-]+)::)?(?P<type>\*|[a-zA-Z][\w .-]*?)(?P<preds>(?:\[[^\]]+\])*)$"
+)
+SELECTOR_PREDICATE_RE = re.compile(
+    r"\[(?P<attr>[\w-]+)(?P<op>\*=|=)(?:'(?P<single>[^']*)'|\"(?P<double>[^\"]*)\")\]"
+)
+
+
+SELECTOR_TYPE_ALIASES: dict[str, str] = {
+    "window": "form",
+    "edit": "text",
+    "pane": "container",
+    "group": "container",
+    "header": "container",
+    "headeritem": "column",
+    "hyperlink": "link",
+    "image": "picture",
+    "document": "text",
+    "tab": "tabpagelist",
+    "tabitem": "tabpage",
+    "treeitem": "treeiem",
+    "titlebar": "tittlebar",
+    "menu": "contextmenu",
+    "datagrid": "table",
+    "dataitem": "row",
+    "spinner": "numberpicker",
+    "splitbutton": "button",
+    "thumb": "grip",
+    "custom": "element",
+}
+
+
+def normalize_selector_type(node_type: str) -> str:
+    lowered = (node_type or "").strip().lower()
+    if lowered in SELECTOR_TYPE_ALIASES:
+        return SELECTOR_TYPE_ALIASES[lowered]
+    compact = _normalize(lowered)
+    if compact in SELECTOR_TYPE_ALIASES:
+        return SELECTOR_TYPE_ALIASES[compact]
+    return ALIASES.get(compact, lowered)
+
+
+@dataclass(frozen=True)
+class SelectorStep:
+    axis: str
+    node_type: str
+    predicates: tuple[tuple[str, str, str], ...]
+
+
+def parse_selector(selector: str) -> list[SelectorStep]:
+    text = (selector or "").strip()
+    if not text:
+        raise ValueError("empty selector")
+    steps: list[SelectorStep] = []
+    pending_axis = "descendant-or-self"
+    index = 0
+    while index < len(text):
+        if text.startswith("//", index):
+            pending_axis = "descendant-or-self"
+            index += 2
+            continue
+        if text[index] == "/":
+            pending_axis = "child"
+            index += 1
+            continue
+        end = index
+        depth = 0
+        quote = ""
+        while end < len(text):
+            char = text[end]
+            if quote:
+                if char == quote:
+                    quote = ""
+            elif char in "'\"":
+                quote = char
+            elif char == "[":
+                depth += 1
+            elif char == "]":
+                depth -= 1
+            elif char == "/" and depth == 0:
+                break
+            end += 1
+        segment = text[index:end].strip()
+        index = end
+        match = SELECTOR_SEGMENT_RE.match(segment)
+        if not match:
+            raise ValueError(f"invalid selector segment: {segment}")
+        axis = match.group("axis") or pending_axis
+        if axis not in AXIS:
+            raise ValueError(f"unknown axis: {axis}")
+        predicates = tuple(
+            (
+                pred.group("attr"),
+                pred.group("op"),
+                pred.group("single")
+                if pred.group("single") is not None
+                else pred.group("double"),
+            )
+            for pred in SELECTOR_PREDICATE_RE.finditer(match.group("preds"))
+        )
+        if SELECTOR_PREDICATE_RE.sub("", match.group("preds")):
+            raise ValueError(f"invalid predicate in segment: {segment}")
+        steps.append(
+            SelectorStep(
+                axis,
+                normalize_selector_type(match.group("type")),
+                predicates,
+            )
+        )
+        pending_axis = "child"
+    if not steps:
+        raise ValueError("empty selector")
+    return steps
+
+
+def _node_type(node: dict[str, Any]) -> str:
+    return str(node.get("type") or node.get("role") or "element").lower()
+
+
+def _node_children(node: dict[str, Any]) -> list[dict[str, Any]]:
+    return [child for child in node.get("children") or [] if isinstance(child, dict)]
+
+
+def _walk(
+    node: dict[str, Any], parent: dict[str, Any] | None = None
+) -> Iterable[tuple[dict[str, Any], dict[str, Any] | None]]:
+    yield node, parent
+    for child in _node_children(node):
+        yield from _walk(child, node)
+
+
+def _axis_nodes(
+    node: dict[str, Any],
+    axis: str,
+    parents: dict[int, dict[str, Any] | None],
+    root: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if axis == "self":
+        return [node]
+    if axis == "child":
+        return _node_children(node)
+    if axis == "parent":
+        parent = parents.get(id(node))
+        return [parent] if parent is not None else []
+    if axis == "descendant":
+        return [item for item, _ in _walk(node)][1:]
+    if axis == "descendant-or-self":
+        return [item for item, _ in _walk(node)]
+    ancestors: list[dict[str, Any]] = []
+    current = parents.get(id(node))
+    while current is not None:
+        ancestors.append(current)
+        current = parents.get(id(current))
+    if axis == "ancestor":
+        return ancestors
+    if axis == "ancestor-or-self":
+        return [node, *ancestors]
+    parent = parents.get(id(node))
+    if parent is None:
+        return []
+    siblings = _node_children(parent)
+    position = next(i for i, item in enumerate(siblings) if item is node)
+    if axis == "preceding-sibling":
+        return siblings[:position]
+    if axis == "following-sibling":
+        return siblings[position + 1 :]
+    raise ValueError(f"unknown axis: {axis}")
+
+
+def _matches(node: dict[str, Any], step: SelectorStep) -> bool:
+    if step.node_type != "*" and _node_type(node) != step.node_type:
+        return False
+    for attr, op, expected in step.predicates:
+        actual = node.get(attr)
+        if actual is None:
+            lowered = {str(key).lower(): value for key, value in node.items()}
+            actual = lowered.get(attr.lower())
+        if actual is None and isinstance(node.get("attributes"), dict):
+            actual = node["attributes"].get(attr)
+            if actual is None:
+                lowered_attrs = {
+                    str(key).lower(): value
+                    for key, value in node["attributes"].items()
+                }
+                actual = lowered_attrs.get(attr.lower())
+        if actual is None:
+            return False
+        if op == "=" and str(actual) != expected:
+            return False
+        if op == "*=" and expected.lower() not in str(actual).lower():
+            return False
+    return True
+
+
+def select_elements(
+    root: dict[str, Any], selector: str
+) -> list[dict[str, Any]]:
+    parents = {id(node): parent for node, parent in _walk(root)}
+    current = [root]
+    for step in parse_selector(selector):
+        found: list[dict[str, Any]] = []
+        seen: set[int] = set()
+        for node in current:
+            for candidate in _axis_nodes(node, step.axis, parents, root):
+                if id(candidate) not in seen and _matches(candidate, step):
+                    seen.add(id(candidate))
+                    found.append(candidate)
+        current = found
+    return current
+
+
+class ShadowTree:
+    def __init__(self, root: dict[str, Any]) -> None:
+        self._root = root
+        self._version = 0
+        self._cache: dict[str, list[dict[str, Any]]] = {}
+        self._by_type: dict[str, list[dict[str, Any]]] = {}
+        self.hits = 0
+        self.misses = 0
+        self._reindex()
+
+    def _reindex(self) -> None:
+        self._by_type = {}
+        for node, _ in _walk(self._root):
+            self._by_type.setdefault(_node_type(node), []).append(node)
+        self._cache = {}
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    def update(self, root: dict[str, Any]) -> None:
+        self._root = root
+        self._version += 1
+        self._reindex()
+
+    def query(self, selector: str) -> list[dict[str, Any]]:
+        cached = self._cache.get(selector)
+        if cached is not None:
+            self.hits += 1
+            return list(cached)
+        self.misses += 1
+        steps = parse_selector(selector)
+        first = steps[0]
+        if (
+            len(steps) == 1
+            and first.axis == "descendant-or-self"
+            and first.node_type != "*"
+        ):
+            result = [
+                node
+                for node in self._by_type.get(first.node_type, [])
+                if _matches(node, first)
+            ]
+        else:
+            result = select_elements(self._root, selector)
+        self._cache[selector] = list(result)
+        return list(result)
+
+
 def _build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="element-spy",

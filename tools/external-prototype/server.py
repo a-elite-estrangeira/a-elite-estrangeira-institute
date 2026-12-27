@@ -94,7 +94,8 @@ TOOL_SCHEMAS = {
     "cdp_desktop": _cdp_schema({}),
     "cdp_desktop_find": _cdp_schema({"text": _STR}, ["text"]),
     "cdp_desktop_act": _cdp_schema({"text": _STR}, ["text"]),
-    "cdp_heal_image": _cdp_schema({"path": _STR}, ["path"]),
+    "cdp_heal_image": _cdp_schema(
+        {"path": _STR, "top_n": _INT}, ["path"]),
     "cdp_surface_run": _cdp_schema({"steps": {"type": "array"}}, ["steps"]),
 }
 TOOLS = list(TOOL_SCHEMAS)
@@ -145,6 +146,9 @@ def validate_arguments(name: str, arguments: dict) -> str | None:
         for key in schema["required"]:
             if not arguments[key].strip():
                 return "argument %s must not be empty" % key
+    if name == "cdp_heal_image" and "top_n" in arguments:
+        if not 1 <= arguments["top_n"] <= 20:
+            return "argument top_n must be in range 1-20"
     return None
 
 
@@ -256,6 +260,8 @@ def handle(message: dict) -> dict | None:
                 ).decode("ascii")
             elif sub in ("find", "act", "path", "heal"):
                 extra = arguments.get("text", "")
+            elif sub == "heal_image" and arguments.get("top_n") is not None:
+                extra = str(arguments["top_n"])
             elif sub in ("watch", "record") and arguments.get("seconds") is not None:
                 arg = str(arguments["seconds"])
             command = build_cdp_command(sub, arg, extra)
