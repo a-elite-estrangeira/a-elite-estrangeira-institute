@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.SpaRouter do
+defmodule AEliteEstrangeiraWeb.ShellRouter do
   @moduledoc false
 
   @policy %{

@@ -21,11 +21,11 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
   end
 
   test "spa beforeunload guard never arms on the local shell hosts" do
-    alias AEliteEstrangeiraWeb.SpaRouter
+    alias AEliteEstrangeiraWeb.ShellRouter
 
-    assert SpaRouter.policy().localShellHosts == ["localhost", "127.0.0.1"]
+    assert ShellRouter.policy().localShellHosts == ["localhost", "127.0.0.1"]
 
-    js = SpaRouter.js()
+    js = ShellRouter.js()
     assert js =~ ~s|"localShellHosts":["localhost","127.0.0.1"]|
     assert js =~ "POLICY.localShellHosts.indexOf(window.location.hostname) !== -1"
     assert js =~ "if (localShell || current === POLICY.homeId)"
@@ -35,9 +35,9 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
   end
 
   test "dwb monitoring, mission control, career control, bhv telegram and whatsapp leads navigate as top-level full pages" do
-    alias AEliteEstrangeiraWeb.SpaRouter
+    alias AEliteEstrangeiraWeb.ShellRouter
 
-    assert SpaRouter.policy().topLevelFullPages == [
+    assert ShellRouter.policy().topLevelFullPages == [
              "/illuminati-dwb-monitoring",
              "/illuminati-mission-control",
              "/illuminati-career-control",
@@ -45,7 +45,7 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
              "/illuminati-whatsapp-leads"
            ]
 
-    js = SpaRouter.js()
+    js = ShellRouter.js()
 
     assert js =~
              ~s|"topLevelFullPages":["/illuminati-dwb-monitoring","/illuminati-mission-control","/illuminati-career-control","/illuminati-bhv-telegram","/illuminati-whatsapp-leads"]|
@@ -60,9 +60,9 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
   end
 
   test "top-level pages keep their pathname and mission control header items navigate" do
-    alias AEliteEstrangeiraWeb.SpaRouter
+    alias AEliteEstrangeiraWeb.ShellRouter
 
-    js = SpaRouter.js()
+    js = ShellRouter.js()
 
     assert js =~ "var bootRoute = null;"
     assert js =~ "if (route.fullPage === window.location.pathname) bootRoute = route;"

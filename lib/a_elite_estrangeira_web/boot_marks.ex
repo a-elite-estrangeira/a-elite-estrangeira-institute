@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.SlaMarks do
+defmodule AEliteEstrangeiraWeb.BootMarks do
   @moduledoc false
 
   @config %{

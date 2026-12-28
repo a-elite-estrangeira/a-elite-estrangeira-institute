@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.Sound do
+defmodule AEliteEstrangeiraWeb.SiteSound do
   @moduledoc false
 
   @config %{
