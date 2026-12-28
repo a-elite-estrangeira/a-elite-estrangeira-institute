@@ -2,7 +2,8 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
 
   import Plug.Conn
 
-  @cookie "elite-academy-theme"
+  @cookie "site-theme"
+  @legacy_cookie "elite-academy-theme"
   @preferences ["dark", "light"]
   @default "dark"
 
@@ -10,7 +11,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
 
   def call(conn, _opts) do
     conn = fetch_cookies(conn)
-    preference = preference(conn.cookies[@cookie])
+    preference = preference(conn.cookies[@cookie] || conn.cookies[@legacy_cookie])
 
     conn
     |> assign(:theme_preference, preference)
@@ -29,11 +30,14 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
 (function () {
   "use strict";
   const root = document.documentElement;
-  const storageKey = "elite-academy-theme";
+  const storageKey = "site-theme";
+  const legacyStorageKey = "elite-academy-theme";
   const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   let preference = "dark";
   try {
-    const saved = window.localStorage.getItem("zeit-theme") || window.localStorage.getItem(storageKey);
+    const legacy = window.localStorage.getItem(legacyStorageKey);
+    const saved = window.localStorage.getItem("zeit-theme") || window.localStorage.getItem(storageKey) || legacy;
+    if (legacy) { window.localStorage.setItem(storageKey, legacy); window.localStorage.removeItem(legacyStorageKey); document.cookie = legacyStorageKey + "=; path=/; max-age=0; samesite=lax"; }
     if (saved === "system" || saved === "dark" || saved === "light") preference = saved;
   } catch (_) {}
   function applyTheme() {
@@ -46,7 +50,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
     root.classList.toggle("light", resolved === "light");
     root.style.colorScheme = resolved;
     root.style.backgroundColor = resolved === "dark" ? "#000" : "#fff";
-    document.querySelectorAll(".elite-pricing-scope, .elite-sales-scope, .elite-enterprise-scope").forEach(function (el) {
+    document.querySelectorAll(".pricing-scope, .sales-scope, .enterprise-scope").forEach(function (el) {
       el.classList.toggle("dark-theme", resolved === "dark");
       el.classList.toggle("light-theme", resolved === "light");
       el.classList.toggle("dark", resolved === "dark");
@@ -61,7 +65,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
     const resolved = preference === "system"
       ? (media && media.matches ? "dark" : "light")
       : preference;
-    document.querySelectorAll(".elite-pricing-scope, .elite-sales-scope, .elite-enterprise-scope").forEach(function (el) {
+    document.querySelectorAll(".pricing-scope, .sales-scope, .enterprise-scope").forEach(function (el) {
       if (syncedScopes.has(el)) return;
       syncedScopes.add(el);
       el.classList.toggle("dark-theme", resolved === "dark");
@@ -139,7 +143,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
     if (saved === "system" || saved === "dark" || saved === "light") preference = saved;
     applyTheme();
   }
-  window.EliteThemeResync = resyncFromStorage;
+  window.ThemeResync = resyncFromStorage;
   window.addEventListener("storage", function (event) {
     if (event.key === "zeit-theme" || event.key === storageKey || event.key === null) resyncFromStorage();
   });
@@ -149,7 +153,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
   });
   window.addEventListener("focus", resyncFromStorage);
   window.addEventListener("message", function (event) {
-    if (event.origin === window.location.origin && event.data && event.data.type === "elite-theme-sync") resyncFromStorage();
+    if (event.origin === window.location.origin && event.data && event.data.type === "theme-sync") resyncFromStorage();
   });
   const askAiPanel = () => document.querySelector("[data-ask-ai-panel]");
   let askAiOpenedAt = 0;
@@ -201,17 +205,17 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
   }, true);
 
   if (window.location.pathname === "/" || window.location.pathname === "/index.html") {
-    window.__eliteEarlyNav = window.__eliteEarlyNav || [];
+    window.__earlyNav = window.__earlyNav || [];
     document.addEventListener("click", function (event) {
-      if (window.__eliteRouterReady) return;
+      if (window.__routerReady) return;
       const t = event.target;
-      const link = t instanceof Element && t.closest ? t.closest("a[data-elite-target]") : null;
+      const link = t instanceof Element && t.closest ? t.closest("a[data-target]") : null;
       if (!link) return;
-      const target = link.getAttribute("data-elite-target");
+      const target = link.getAttribute("data-target");
       if (target !== "/pricing" && target !== "/contact/sales" && target !== "/enterprise") return;
       event.preventDefault();
       event.stopPropagation();
-      window.__eliteEarlyNav.push(target);
+      window.__earlyNav.push(target);
     }, true);
   }
 })();

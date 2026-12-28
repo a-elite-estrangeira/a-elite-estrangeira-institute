@@ -1,6 +1,6 @@
 import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
-const BrowserOpener = window.__eliteBrowserOpener
+const BrowserOpener = window.__browserOpener
 
 const csrfMeta = document.querySelector("meta[name='csrf-token']")
 if (!csrfMeta) throw new Error("csrf-token meta tag not found, so LiveSocket has no CSRF token to send")

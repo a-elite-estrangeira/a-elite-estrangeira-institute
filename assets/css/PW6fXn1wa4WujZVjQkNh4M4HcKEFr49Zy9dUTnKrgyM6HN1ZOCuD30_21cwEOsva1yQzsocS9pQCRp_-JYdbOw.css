@@ -20,11 +20,11 @@ html.dark-theme::-webkit-scrollbar-thumb {
 }
 
 
-.elite-logo-sep {
+.logo-sep {
   color: var(--ds-gray-300);
 }
-.dark-theme .elite-logo-sep,
-.dark .elite-logo-sep {
+.dark-theme .logo-sep,
+.dark .logo-sep {
   color: var(--ds-gray-600);
 }
 

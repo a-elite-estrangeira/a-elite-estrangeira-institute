@@ -7,7 +7,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.SharedClock do
   @host_selector "[data-profile-banner], [data-ask-ai-panel], .footer-brand-mark, .hero-brand-mark"
   @paint_animation_names ~w(profile-outline-travel instituteGlassScan brand-fade-scan)
   @excluded_selector "header, nav, [role=\"banner\"], [role=\"navigation\"], [data-profile-banner], [class*=\"banner\"], [class*=\"navigation\"], [class*=\"pill\"]"
-  @meta_name "elite-shared-clock"
+  @meta_name "shared-clock"
 
   def init(opts), do: opts
 

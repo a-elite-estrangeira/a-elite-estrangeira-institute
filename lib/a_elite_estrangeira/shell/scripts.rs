@@ -2161,7 +2161,7 @@ pub(crate) const CANVAS_TEMPLATE: &[u8] = &[
 
 pub(crate) const DRAG_NOTICE_JS: &str = include_str!("scripts/drag_notice.js");
 
-pub(crate) const ELITE_PAGE_JS: &str = concat!(
+pub(crate) const PAGE_JS: &str = concat!(
     include_str!("scripts/shared_clock.js"),
     include_str!("scripts/browser_opener.js"),
     include_str!("scripts/sla_marks.js"),

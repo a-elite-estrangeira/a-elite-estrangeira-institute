@@ -7,12 +7,12 @@ defmodule AEliteEstrangeiraWeb.SpaRouter do
     rootPath: "/",
     internalMarkerId: "muse-internal",
     localShellHosts: ["localhost", "127.0.0.1"],
-    mountId: "elite-spa-mount",
-    frameHostId: "elite-frame-host",
-    accountCssId: "elite-spa-account-css",
-    accountClass: "elite-account-spa-active",
-    accountHostId: "elite-account-spa-host",
-    accountGlobal: "EliteAccountSPA",
+    mountId: "spa-mount",
+    frameHostId: "frame-host",
+    accountCssId: "spa-account-css",
+    accountClass: "account-spa-active",
+    accountHostId: "account-spa-host",
+    accountGlobal: "AccountSPA",
     loginView: "login",
     signupView: "signup",
     accountViews: ["login", "signup"],
@@ -26,14 +26,14 @@ defmodule AEliteEstrangeiraWeb.SpaRouter do
     signupTipos: ["pessoal", "crianca", "empresa"],
     signupTipoParam: "tipo",
     historyKeys: %{
-      route: "eliteRoute",
-      accountView: "eliteAccountView",
-      signupTipo: "eliteSignupTipo"
+      route: "route",
+      accountView: "accountView",
+      signupTipo: "signupTipo"
     },
-    storage: %{signupTipoKey: "eliteSignupTipo"},
+    storage: %{signupTipoKey: "signupTipo"},
     theme: %{
       storageKey: "zeit-theme",
-      resyncGlobal: "EliteThemeResync",
+      resyncGlobal: "ThemeResync",
       setterGlobal: "setSiteTheme"
     },
     topLevelFullPages: ["/illuminati-dwb-monitoring", "/illuminati-mission-control", "/illuminati-career-control", "/illuminati-bhv-telegram", "/illuminati-whatsapp-leads"],
@@ -45,26 +45,26 @@ defmodule AEliteEstrangeiraWeb.SpaRouter do
       "/enterprise" => "enterprise",
       "/enterprise.html" => "enterprise"
     },
-    scopeClasses: ["elite-pricing-scope", "elite-sales-scope"],
+    scopeClasses: ["pricing-scope", "sales-scope"],
     themeClasses: ["dark", "dark-theme", "light-theme"],
     selectors: %{
       main: "main",
       footer: "footer",
-      routeTarget: "a[data-elite-target]",
-      currentRouteTarget: "a[data-elite-target][aria-current]",
+      routeTarget: "a[data-target]",
+      currentRouteTarget: "a[data-target][aria-current]",
       navTrigger: ".navigation-menu_trigger__AmZ48",
       accountMenus: "#profile-menu, [role=\"menu\"]",
       anchorsWithHref: "a[href]",
-      accountTagged: "[data-elite-account-view], [data-elite-account-tipo]",
+      accountTagged: "[data-account-view], [data-account-tipo]",
       highlightNav: "[data-context-highlight-variant='header-nav']",
       highlightActive: "a[aria-current='page']",
       highlightMarked: "[data-context-highlight-active]"
     },
     dataAttributes: %{
-      target: "data-elite-target",
-      accountView: "data-elite-account-view",
-      accountTipo: "data-elite-account-tipo",
-      routeJs: "data-elite-route-js"
+      target: "data-target",
+      accountView: "data-account-view",
+      accountTipo: "data-account-tipo",
+      routeJs: "data-route-js"
     },
     ariaCurrentAttribute: "aria-current",
     ariaCurrentValue: "page",
@@ -84,17 +84,17 @@ defmodule AEliteEstrangeiraWeb.SpaRouter do
     activationKeys: ["Enter", " "],
     dragNotice: %{
       breakpointPx: 1024,
-      selector: "div#elite-original-drag-notice",
+      selector: "div#original-drag-notice",
       zIndex: 2_147_483_001
     },
     frameHostCss: "position:fixed;inset:0;z-index:2147481000;display:none;",
     frameCss: "border:0;width:100%;height:100%;display:none;background:inherit;",
     frameFallbackBackground: "#fff",
-    backoffGlobal: "__eliteBackoff",
-    routeInitGlobal: "ELITE_ROUTE_INIT",
-    routerReadyGlobal: "__eliteRouterReady",
-    earlyNavGlobal: "__eliteEarlyNav",
-    messageTypes: %{nav: "elite-nav", framePath: "elite-frame-path"},
+    backoffGlobal: "__backoff",
+    routeInitGlobal: "ROUTE_INIT",
+    routerReadyGlobal: "__routerReady",
+    earlyNavGlobal: "__earlyNav",
+    messageTypes: %{nav: "nav", framePath: "frame-path"},
     settleFrameMs: [120, 500, 1500],
     warmRoutesIdleTimeoutMs: 3000,
     warmRoutesFallbackMs: 1500,
@@ -106,7 +106,7 @@ defmodule AEliteEstrangeiraWeb.SpaRouter do
   @actuator """
   (() => {
     "use strict";
-    var POLICY = window.ELITE_SPA_POLICY; if (!POLICY) return; var state = window.ELITE_SPA_STATE;
+    var POLICY = window.SPA_POLICY; if (!POLICY) return; var state = window.SPA_STATE;
     if (!state || !state.routes) return;
     if (document.getElementById(POLICY.internalMarkerId)) {
       var internalByPath = {};
@@ -687,7 +687,7 @@ defmodule AEliteEstrangeiraWeb.SpaRouter do
                    |> Enum.reject(&(String.trim(&1) == ""))
                    |> Enum.join("\n")
 
-  @js "window.ELITE_SPA_POLICY=" <> Jason.encode!(@policy) <> ";\n" <> @served_actuator
+  @js "window.SPA_POLICY=" <> Jason.encode!(@policy) <> ";\n" <> @served_actuator
   @data_uri "data:text/javascript;base64," <> Base.encode64(@js)
 
   def policy, do: @policy

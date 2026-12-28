@@ -3,7 +3,7 @@ defmodule AEliteEstrangeiraWeb.SlaMarks do
   @config %{
     "firstFrameGlobal" => "__sla_first_frame",
     "firstHeartbeatGlobal" => "__sla_first_heartbeat",
-    "backoffGlobal" => "__eliteBackoff",
+    "backoffGlobal" => "__backoff",
     "retryStatus" => 429,
     "maxAttempt" => 5,
     "baseDelayMs" => 1000,
@@ -29,7 +29,7 @@ defmodule AEliteEstrangeiraWeb.SlaMarks do
   @template ~S"""
   (() => {
     "use strict";
-    const CONFIG = __ELITE_CONFIG__;
+    const CONFIG = __SITE_CONFIG__;
     if (window[CONFIG.firstFrameGlobal] === undefined) {
       requestAnimationFrame(() => {
         if (window[CONFIG.firstFrameGlobal] === undefined) {
@@ -52,7 +52,7 @@ defmodule AEliteEstrangeiraWeb.SlaMarks do
   })();
   """
 
-  @js String.replace(@template, "__ELITE_CONFIG__", Jason.encode!(@config))
+  @js String.replace(@template, "__SITE_CONFIG__", Jason.encode!(@config))
   @data_uri "data:text/javascript;base64," <> Base.encode64(@js)
 
   def js, do: @js

@@ -3864,7 +3864,7 @@ footer a[data-footer-replace-icon="true"]:focus-visible .illuminati-footer-icon-
 }
 
 
-footer a[data-elite-download-link="true"] .illuminati-arrow-sans svg { transform: rotate(90deg); transform-origin: center; }
+footer a[data-download-link="true"] .illuminati-arrow-sans svg { transform: rotate(90deg); transform-origin: center; }
 
 
 #header-wrapper [data-context-sliding-highlight] {

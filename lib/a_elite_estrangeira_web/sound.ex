@@ -18,8 +18,8 @@ defmodule AEliteEstrangeiraWeb.Sound do
     "cueThrottleMs" => 70,
     "ambientAttemptThrottleMs" => 900,
     "headerHoverSelector" => ".navigation-menu_trigger__AmZ48, .navigation-menu_link__vSiGj",
-    "footerHoverSelector" => "footer a, #profile-menu a, #elite-lang-card .elite-lang-item",
-    "changeEvent" => "aelite:soundchange",
+    "footerHoverSelector" => "footer a, #profile-menu a, #lang-card .lang-item",
+    "changeEvent" => "sound:change",
     "toggleSelector" => "[data-sound-toggle]",
     "hoverVideoSelector" => ".sound-hover",
     "activeVideoSelector" => ".sound-active",
@@ -31,8 +31,8 @@ defmodule AEliteEstrangeiraWeb.Sound do
     "datasetOn" => "on",
     "datasetOff" => "off",
     "loaderEvents" => ["pointerdown", "keydown", "touchstart"],
-    "audioMeta" => "elite-audio-src",
-    "toggleMeta" => "elite-sound-toggle-src"
+    "audioMeta" => "audio-src",
+    "toggleMeta" => "sound-toggle-src"
   }
 
   @audio_config Map.take(@config, ["urls", "storageKey", "storedOn", "storedOff", "masterGain", "ambientVolume", "cueGains", "cueThrottleMs", "ambientAttemptThrottleMs", "headerHoverSelector", "footerHoverSelector", "changeEvent"])
@@ -52,11 +52,11 @@ defmodule AEliteEstrangeiraWeb.Sound do
   @audio_template ~S"""
 (function () {
   "use strict";
-  var CONFIG = __ELITE_CONFIG__;
+  var CONFIG = __SITE_CONFIG__;
 
   var root = document.documentElement;
-  if (root.dataset.eliteAudioReady === "true") return;
-  root.dataset.eliteAudioReady = "true";
+  if (root.dataset.AudioReady === "true") return;
+  root.dataset.AudioReady = "true";
 
   var AUDIO_URLS = CONFIG.urls;
 
@@ -80,7 +80,7 @@ defmodule AEliteEstrangeiraWeb.Sound do
     }).then(function (data) {
       return context.decodeAudioData(data);
     }).catch(function (error) {
-      console.warn("A Elite audio asset could not be decoded:", error);
+      console.warn("Audio asset could not be decoded:", error);
       return null;
     });
   }
@@ -212,7 +212,7 @@ defmodule AEliteEstrangeiraWeb.Sound do
 
       return await runtime.mediaAmbientStartPromise;
     })().catch(function (error) {
-      console.warn("A Elite ambient audio could not start:", error);
+      console.warn("Ambient audio could not start:", error);
       return false;
     }).finally(function () {
       runtime.ambientStartPromise = null;
@@ -309,7 +309,7 @@ defmodule AEliteEstrangeiraWeb.Sound do
       source.start(0);
       return true;
     } catch (error) {
-      console.warn("A Elite hover audio could not play:", error);
+      console.warn("Hover audio could not play:", error);
       return false;
     }
   }
@@ -458,7 +458,7 @@ defmodule AEliteEstrangeiraWeb.Sound do
     window.dispatchEvent(new CustomEvent(CONFIG.changeEvent, { detail: { enabled: next } }));
     return audioEnabled;
   }
-  window.AEliteSound = Object.freeze({
+  window.SiteSound = Object.freeze({
     enabled: function () { return soundAllowed(); },
     setEnabled: setSoundEnabled
   });
@@ -473,13 +473,13 @@ defmodule AEliteEstrangeiraWeb.Sound do
   @toggle_template ~S"""
 (function () {
 "use strict";
-var CONFIG = __ELITE_CONFIG__;
+var CONFIG = __SITE_CONFIG__;
 var button=document.querySelector(CONFIG.toggleSelector);
 if(!button)return;
 var hoverVideo=button.querySelector(CONFIG.hoverVideoSelector);
 var activeVideo=button.querySelector(CONFIG.activeVideoSelector);
 var reducedMotion=window.matchMedia(CONFIG.reducedMotionQuery);
-function enabled(){return window.AEliteSound?window.AEliteSound.enabled():false;}
+function enabled(){return window.SiteSound?window.SiteSound.enabled():false;}
 function startVideo(video){
  if(!video||reducedMotion.matches)return;
  var promise=video.play();
@@ -495,8 +495,8 @@ function render(){
  else {stopVideo(activeVideo);if(button.matches(":hover,:focus-visible"))startVideo(hoverVideo);else stopVideo(hoverVideo);}
 }
 button.addEventListener("click",function(event){
- if(!window.AEliteSound)return;
- window.AEliteSound.setEnabled(!window.AEliteSound.enabled(),event);
+ if(!window.SiteSound)return;
+ window.SiteSound.setEnabled(!window.SiteSound.enabled(),event);
  render();
 });
 button.addEventListener("pointerenter",function(){if(!enabled())startVideo(hoverVideo);});
@@ -512,7 +512,7 @@ window.addEventListener("load",render,{once:true});
   @loader_template ~S"""
 (function () {
   "use strict";
-  var CONFIG = __ELITE_CONFIG__;
+  var CONFIG = __SITE_CONFIG__;
   var loaded = false;
   var nonce = document.currentScript ? document.currentScript.nonce : "";
   function src(name) {
@@ -546,9 +546,9 @@ window.addEventListener("load",render,{once:true});
 })();
 """
 
-  @audio_js String.replace(@audio_template, "__ELITE_CONFIG__", Jason.encode!(@audio_config))
-  @toggle_js String.replace(@toggle_template, "__ELITE_CONFIG__", Jason.encode!(@toggle_config))
-  @loader_js String.replace(@loader_template, "__ELITE_CONFIG__", Jason.encode!(@loader_config))
+  @audio_js String.replace(@audio_template, "__SITE_CONFIG__", Jason.encode!(@audio_config))
+  @toggle_js String.replace(@toggle_template, "__SITE_CONFIG__", Jason.encode!(@toggle_config))
+  @loader_js String.replace(@loader_template, "__SITE_CONFIG__", Jason.encode!(@loader_config))
 
   @audio_data_uri "data:text/javascript;base64," <> Base.encode64(@audio_js)
   @toggle_data_uri "data:text/javascript;base64," <> Base.encode64(@toggle_js)

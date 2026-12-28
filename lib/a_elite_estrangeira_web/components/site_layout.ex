@@ -8,8 +8,8 @@ defmodule AEliteEstrangeiraWeb.SiteLayout do
 
   def site_shell(assigns) do
     ~H"""
-    <div class="flex min-w-0" data-elite-layout="original">
-      <div class="flex-1 min-w-0" data-elite-page-column="original">
+    <div class="flex min-w-0" data-layout="original">
+      <div class="flex-1 min-w-0" data-page-column="original">
         <.site_header />
         {render_slot(@inner_block)}
         <.site_footer />
