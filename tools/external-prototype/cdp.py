@@ -49,6 +49,7 @@ commands:
   desktop_set <text|selector> <value>  set native element value, verify
   resume_swap <base64-json>    swap resume files in rings, JSONL events
   job_search <base64-json>     search jobs and apply in rings, JSONL events
+  dwb_scan_history <base64-json> record scan history counts in the database
   surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png> [top_n]  ranked template matches (pure python)
   cursor_on | cursor_off       virtual cursor overlay
@@ -74,6 +75,7 @@ COMMANDS = {
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
     "desktop_set": (2, 2), "resume_swap": (1, 1), "job_search": (1, 1),
+    "dwb_scan_history": (1, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
@@ -198,6 +200,15 @@ def _validate_args(command: str, args: list) -> dict:
         except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
             raise ValueError(f"job_search argument is not base64 JSON: {exc}")
         parsed["job_search"] = validate_job_search(payload)
+    elif command == "dwb_scan_history":
+        _check_text_arg("dwb_scan_history argument", args[0],
+                        MAX_EXPRESSION_CHARS)
+        try:
+            payload = json.loads(base64.b64decode(
+                args[0], validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(f"dwb_scan_history argument is not base64 JSON: {exc}")
+        parsed["dwb_scan_history"] = validate_dwb_scan_history(payload)
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
         parsed["text"] = (_check_text_arg("text", args[1], 500)
@@ -3984,6 +3995,202 @@ def _database_navigation_sql(event):
         "  COMMIT;\nEND;\n/\n"
         "SELECT 'ELITE_DATABASE_OK' FROM dual;")
 
+
+DWB_SCAN_CATEGORIES = {
+    "cookies", "passwords", "autofill", "information", "domain_detect",
+    "google_accounts", "notice", "history", "logins", "other_log",
+}
+DWB_SCAN_SEVERITIES = {"critical", "high", "medium", "low"}
+DWB_SCAN_SLAS = {"15 min", "1 h", "4 h", "24 h"}
+DWB_SCAN_ACTIONS = {"revoke session", "force reset", "notify owner", "record"}
+DWB_SCAN_STATES = {
+    "observed", "validated", "correlated", "notified",
+    "revocation_requested", "revoked", "swept", "eradicated",
+    "monitored_for_recurrence",
+}
+DWB_SCAN_STATUSES = {"PENDING_REVOCATION", "REVOKED", "CLOSED"}
+
+
+def _dwb_count(payload, name, high=2000000000):
+    value = payload.get(name, 0)
+    if not isinstance(value, int) or isinstance(value, bool) \
+            or not 0 <= value <= high:
+        raise ValueError(f"dwb_scan_history {name} must be an integer 0-{high}")
+    return value
+
+
+def _dwb_hash(payload, name, required=False):
+    value = payload.get(name)
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+        raise ValueError(f"dwb_scan_history {name} must be a sha256 hex hash")
+    return value
+
+
+def _dwb_timestamp(payload, name):
+    value = payload.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.match(
+            r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", value):
+        raise ValueError(f"dwb_scan_history {name} must be an ISO timestamp")
+    return value[:32]
+
+
+def _dwb_detection_rows(payload, full):
+    rows = payload.get("detections")
+    if not isinstance(rows, list) or len(rows) > 32:
+        raise ValueError("dwb_scan_history detections must be a list of at most 32")
+    cleaned = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("dwb_scan_history detection must be an object")
+        category = row.get("category")
+        if category not in DWB_SCAN_CATEGORIES:
+            raise ValueError("dwb_scan_history category not allowed")
+        state = row.get("state", "observed")
+        status = row.get("status", "PENDING_REVOCATION")
+        if state not in DWB_SCAN_STATES or status not in DWB_SCAN_STATUSES:
+            raise ValueError("dwb_scan_history state/status not allowed")
+        item = {"category": category, "state": state, "status": status,
+                "acknowledged_at": _dwb_timestamp(row, "acknowledged_at")}
+        if full:
+            if row.get("severity") not in DWB_SCAN_SEVERITIES \
+                    or row.get("sla") not in DWB_SCAN_SLAS \
+                    or row.get("action") not in DWB_SCAN_ACTIONS:
+                raise ValueError("dwb_scan_history severity/sla/action not allowed")
+            item.update({
+                "severity": row["severity"], "sla": row["sla"],
+                "action": row["action"],
+                "files_count": _dwb_count(row, "files_count", 10000000),
+                "lines_count": _dwb_count(row, "lines_count"),
+                "detected_at": _dwb_timestamp(row, "detected_at"),
+            })
+        cleaned.append(item)
+    return cleaned
+
+
+def validate_dwb_scan_history(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("dwb_scan_history payload must be an object")
+    kind = payload.get("kind")
+    if kind not in ("scan", "report", "detection_state"):
+        raise ValueError("dwb_scan_history kind not allowed")
+    scan_ref = payload.get("scan_ref")
+    if not isinstance(scan_ref, str) \
+            or not re.fullmatch(r"[a-f0-9]{16,64}", scan_ref):
+        raise ValueError("dwb_scan_history scan_ref must be hex")
+    cleaned = {"kind": kind, "scan_ref": scan_ref}
+    if kind == "report":
+        if payload.get("report_kind") not in ("html", "pdf", "json") \
+                or payload.get("gate_result", "approved") not in (
+                    "approved", "denied"):
+            raise ValueError("dwb_scan_history report_kind/gate_result not allowed")
+        cleaned.update({
+            "report_kind": payload["report_kind"],
+            "gate_result": payload.get("gate_result", "approved"),
+            "rows_count": _dwb_count(payload, "rows_count", 10000000),
+        })
+        return cleaned
+    if kind == "detection_state":
+        cleaned["detections"] = _dwb_detection_rows(payload, full=False)
+        return cleaned
+    for name in ("complete", "verified"):
+        if not isinstance(payload.get(name, False), bool):
+            raise ValueError(f"dwb_scan_history {name} must be a boolean")
+    host_tag = payload.get("host_tag")
+    if host_tag is not None and (not isinstance(host_tag, str)
+                                 or not re.fullmatch(r"[A-Za-z0-9_-]{1,30}",
+                                                     host_tag)):
+        raise ValueError("dwb_scan_history host_tag not allowed")
+    cleaned.update({
+        "folder_hash": _dwb_hash(payload, "folder_hash", required=True),
+        "scanned_at": _dwb_timestamp(payload, "scanned_at"),
+        "duration_ms": _dwb_count(payload, "duration_ms", 3600000),
+        "files_collected": _dwb_count(payload, "files_collected", 10000000),
+        "total_lines": _dwb_count(payload, "total_lines"),
+        "types_count": _dwb_count(payload, "types_count", 10000),
+        "critical_types": _dwb_count(payload, "critical_types", 10000),
+        "host_score": _dwb_count(payload, "host_score", 1000000),
+        "host_tag": host_tag,
+        "complete": payload.get("complete", False),
+        "verified": payload.get("verified", False),
+        "skipped_total": _dwb_count(payload, "skipped_total", 10000000),
+        "duplicates_count": _dwb_count(payload, "duplicates_count", 10000000),
+        "invalid_count": _dwb_count(payload, "invalid_count", 10000000),
+        "evidence_sha256": _dwb_hash(payload, "evidence_sha256"),
+        "detections": _dwb_detection_rows(payload, full=True),
+    })
+    return cleaned
+
+
+def _database_dwb_scan_history_sql(payload):
+    ref = _database_literal(payload["scan_ref"], 64)
+    if payload["kind"] == "report":
+        return (
+            "INSERT INTO dwb_report "
+            "(dwb_scan_id, scan_ref, report_kind, gate_result, rows_count) "
+            "VALUES ((SELECT dwb_scan_id FROM dwb_scan "
+            f"WHERE scan_ref = {ref}), {ref}, "
+            f"{_database_literal(payload['report_kind'], 20)}, "
+            f"{_database_literal(payload['gate_result'], 20)}, "
+            f"{payload['rows_count']});\n"
+            "COMMIT;\nSELECT 'ELITE_DATABASE_OK' FROM dual;")
+    if payload["kind"] == "detection_state":
+        updates = "".join(
+            "  UPDATE dwb_detection SET "
+            f"state = {_database_literal(row['state'], 40)}, "
+            f"status = {_database_literal(row['status'], 30)}, "
+            "acknowledged_at = COALESCE("
+            + (_database_timestamp(row["acknowledged_at"])
+               if row.get("acknowledged_at") else "NULL")
+            + ", acknowledged_at), updated_at = SYSTIMESTAMP "
+            "WHERE dwb_scan_id = (SELECT dwb_scan_id FROM dwb_scan "
+            f"WHERE scan_ref = {ref}) AND category = "
+            f"{_database_literal(row['category'], 60)};\n"
+            for row in payload["detections"])
+        return ("BEGIN\n" + updates + "  COMMIT;\nEND;\n/\n"
+                "SELECT 'ELITE_DATABASE_OK' FROM dual;")
+    detections = "".join(
+        "    INSERT INTO dwb_detection "
+        "(dwb_scan_id, category, severity, sla, action, state, status, "
+        "files_count, lines_count, detected_at) VALUES (v_scan, "
+        f"{_database_literal(row['category'], 60)}, "
+        f"{_database_literal(row['severity'], 20)}, "
+        f"{_database_literal(row['sla'], 30)}, "
+        f"{_database_literal(row['action'], 60)}, "
+        f"{_database_literal(row['state'], 40)}, "
+        f"{_database_literal(row['status'], 30)}, "
+        f"{row['files_count']}, {row['lines_count']}, "
+        f"{_database_timestamp(row.get('detected_at'))});\n"
+        for row in payload["detections"])
+    return (
+        "DECLARE\n  v_scan NUMBER;\n  v_exists NUMBER;\nBEGIN\n"
+        f"  SELECT COUNT(*) INTO v_exists FROM dwb_scan WHERE scan_ref = {ref};\n"
+        "  IF v_exists = 0 THEN\n"
+        "    INSERT INTO dwb_scan "
+        "(scan_ref, folder_hash, scanned_at, duration_ms, files_collected, "
+        "total_lines, types_count, critical_types, host_score, host_tag, "
+        "complete, verified, skipped_total, duplicates_count, invalid_count, "
+        "evidence_sha256) VALUES ("
+        f"{ref}, {_database_literal(payload['folder_hash'], 64)}, "
+        f"{_database_timestamp(payload.get('scanned_at'))}, "
+        f"{payload['duration_ms']}, {payload['files_collected']}, "
+        f"{payload['total_lines']}, {payload['types_count']}, "
+        f"{payload['critical_types']}, {payload['host_score']}, "
+        f"{_database_literal(payload.get('host_tag'), 30)}, "
+        f"{1 if payload['complete'] else 0}, "
+        f"{1 if payload['verified'] else 0}, "
+        f"{payload['skipped_total']}, {payload['duplicates_count']}, "
+        f"{payload['invalid_count']}, "
+        f"{_database_literal(payload.get('evidence_sha256'), 64)})"
+        " RETURNING dwb_scan_id INTO v_scan;\n"
+        + detections
+        + "  END IF;\n  COMMIT;\nEND;\n/\n"
+        "SELECT 'ELITE_DATABASE_OK' FROM dual;")
+
+
 def _database_call(action, payload):
     if action == "profile_answers":
         return _database_profile_answers()
@@ -3991,6 +4198,8 @@ def _database_call(action, payload):
         result = _database_run(_database_application_sql(payload))
     elif action == "record_tracker":
         result = _database_run(_database_tracker_sql(payload))
+    elif action == "record_dwb_scan_history":
+        result = _database_run(_database_dwb_scan_history_sql(payload))
     elif action == "record_navigation":
         sql = _database_navigation_sql(payload)
         if not sql:
@@ -6435,7 +6644,8 @@ def main(argv: list | None = None) -> int:
             return 0
         if command in ("catalog", "desktop", "desktop_find",
                        "desktop_act", "desktop_set", "resume_swap",
-                       "job_search", "heal_image", "surface_run"):
+                       "job_search", "dwb_scan_history", "heal_image",
+                       "surface_run"):
             return _dispatch(None, command, parsed, timeout)
         cdp = Cdp(port, timeout, url_match)
         return _dispatch(cdp, command, parsed, timeout)
@@ -6718,6 +6928,11 @@ def _dispatch(cdp, command, parsed, timeout):
         return 0 if result.get("ok") else 1
     elif command == "job_search":
         result = job_search(parsed["job_search"])
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "dwb_scan_history":
+        result = _database_call("record_dwb_scan_history",
+                                parsed["dwb_scan_history"])
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "surface_run":

@@ -1828,6 +1828,45 @@ class JobSearchTests(unittest.TestCase):
                 ["Saved · 1", "Applied · 2", "Interview · 0"]),
             {"saved": 1, "applied": 2, "interview": 0})
 
+    def test_dwb_scan_history_validation_and_sql(self):
+        import hashlib
+        digest = hashlib.sha256(b"folder").hexdigest()
+        payload = {
+            "kind": "scan", "scan_ref": "a" * 32, "folder_hash": digest,
+            "folder": "D:/private/folder", "duration_ms": 120,
+            "files_collected": 3, "total_lines": 42, "types_count": 1,
+            "critical_types": 1, "host_score": 10, "host_tag": "red",
+            "complete": True, "verified": True,
+            "detections": [{
+                "category": "cookies", "severity": "critical",
+                "sla": "15 min", "action": "revoke session",
+                "state": "observed", "status": "PENDING_REVOCATION",
+                "files_count": 2, "lines_count": 30,
+                "path": "D:/private/cookies.log"}]}
+        cleaned = cdp.validate_dwb_scan_history(payload)
+        self.assertNotIn("private", str(cleaned))
+        sql = cdp._database_dwb_scan_history_sql(cleaned)
+        self.assertIn("INSERT INTO dwb_scan", sql)
+        self.assertIn("INSERT INTO dwb_detection", sql)
+        self.assertNotIn("private", sql)
+        for bad in (dict(payload, folder_hash="D:/private"),
+                    dict(payload, scan_ref="not-hex"),
+                    dict(payload, detections=[dict(
+                        payload["detections"][0], category="evil")])):
+            with self.assertRaises(ValueError):
+                cdp.validate_dwb_scan_history(bad)
+        report = cdp._database_dwb_scan_history_sql(
+            cdp.validate_dwb_scan_history({
+                "kind": "report", "scan_ref": "a" * 32,
+                "report_kind": "html", "rows_count": 1}))
+        self.assertIn("INSERT INTO dwb_report", report)
+        state = cdp._database_dwb_scan_history_sql(
+            cdp.validate_dwb_scan_history({
+                "kind": "detection_state", "scan_ref": "a" * 32,
+                "detections": [{"category": "cookies", "state": "validated",
+                                "status": "PENDING_REVOCATION"}]}))
+        self.assertIn("UPDATE dwb_detection", state)
+
     def test_application_cap_respected(self):
         jobs = [{"title": f"Elixir Engineer {position}",
                  "company": f"Company{position}", "easy": True,

@@ -10,6 +10,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   alias AEliteEstrangeira.EtsRegistry
   alias AEliteEstrangeira.Detection.DetectionLifecycle
   alias AEliteEstrangeira.Detection.Phases
+  alias AEliteEstrangeira.Detection.ScanHistory
 
   @max_scan_files 10_000
   @max_scan_depth 10
@@ -55,6 +56,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
        processing: nil,
        verification: nil,
        assessment: nil,
+       scan_ref: nil,
        last_scan_at: nil
      )}
   end
@@ -139,7 +141,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         {:noreply, clear_scan(socket, "Wait a few seconds before scanning again")}
 
       allowed_path?(path) ->
-        deadline = System.monotonic_time(:millisecond) + @scan_deadline_ms
+        scan_started_at = System.monotonic_time(:millisecond)
+        deadline = scan_started_at + @scan_deadline_ms
         {processing, skipped} = scan_path(path, deadline)
         files = processing.files
 
@@ -156,6 +159,22 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         )
 
         Alerts.record("scan", "completed", path, "ok")
+        scan_ref = ScanHistory.new_scan_ref()
+
+        ScanHistory.record_async(
+          ScanHistory.scan_payload(%{
+            scan_ref: scan_ref,
+            folder: path,
+            duration_ms: System.monotonic_time(:millisecond) - scan_started_at,
+            files_collected: length(files),
+            total_lines: total_lines,
+            detection: detection,
+            analytics: analytics,
+            integrity: integrity,
+            verification: verification,
+            processing: processing
+          })
+        )
 
         {:noreply,
          assign(socket,
@@ -167,6 +186,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
            processing: Map.delete(processing, :files),
            verification: verification,
            assessment: Phases.scan_assessment(detection, integrity, verification, :scan),
+           scan_ref: scan_ref,
            total_lines: total_lines,
            download_href: nil,
            download_filename: nil,
@@ -212,6 +232,14 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
         Alerts.record("export", "download", folder, "ok")
 
+        ScanHistory.record_async(
+          ScanHistory.report_payload(
+            socket.assigns.scan_ref,
+            "json",
+            length(socket.assigns.detection)
+          )
+        )
+
         filename = "dwb-monitoring-#{folder_name(folder)}.json"
 
         href =
@@ -250,7 +278,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         if row.type == type, do: DetectionLifecycle.transition(row), else: row
       end)
 
-    save_detection(socket.assigns.folder, detection)
+    save_detection(socket, detection)
     {:noreply, reverify(socket, detection)}
   end
 
@@ -260,7 +288,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         if row.type == type, do: DetectionLifecycle.acknowledge(row), else: row
       end)
 
-    save_detection(socket.assigns.folder, detection)
+    save_detection(socket, detection)
     {:noreply, reverify(socket, detection)}
   end
 
@@ -277,6 +305,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
       verification: assigns.verification,
       assessment: assigns.assessment,
       dispatch: assigns.dispatch,
+      scan_ref: assigns.scan_ref,
       error: assigns.error
     }
   end
@@ -302,6 +331,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
       processing: nil,
       verification: nil,
       assessment: nil,
+      scan_ref: nil,
       total_lines: 0,
       download_href: nil,
       download_filename: nil,
@@ -336,7 +366,15 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
     end
   end
 
-  defp save_detection(_folder, _detection), do: :ok
+  defp save_detection(socket, detection) do
+    if socket.assigns.scan_ref do
+      ScanHistory.record_async(
+        ScanHistory.detection_state_payload(socket.assigns.scan_ref, detection)
+      )
+    end
+
+    :ok
+  end
 
   defp report(socket, kind) do
     case dissemination_gate(socket) do
@@ -368,6 +406,15 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
           end
 
         href = AEliteEstrangeiraWeb.Downloader.data_uri(filename, content)
+
+        ScanHistory.record_async(
+          ScanHistory.report_payload(
+            socket.assigns.scan_ref,
+            kind,
+            length(socket.assigns.detection)
+          )
+        )
+
         {:noreply, assign(socket, report_href: href, report_filename: filename, error: nil)}
     end
   end
