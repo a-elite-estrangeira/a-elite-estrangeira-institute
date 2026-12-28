@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Enrich do
+defmodule AEliteEstrangeira.Detection.EventEnrich do
   @moduledoc false
 
   def classify_ip(ip) do

@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Stack do
+defmodule AEliteEstrangeira.Detection.RareStack do
   @moduledoc false
 
   def rare(observations, max_hosts \\ 3) do

@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Dedupe do
+defmodule AEliteEstrangeira.Detection.LineDedupe do
   @moduledoc false
 
   def collapse(lines) do

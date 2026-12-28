@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Whitelist do
+defmodule AEliteEstrangeira.Detection.Allowlist do
   @moduledoc false
 
   def check(value, allowed) do

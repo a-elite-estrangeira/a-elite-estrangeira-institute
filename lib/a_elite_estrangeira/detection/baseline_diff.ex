@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Baseline do
+defmodule AEliteEstrangeira.Detection.BaselineDiff do
   @moduledoc false
 
   @tracked [:path_hash, :content_hash, :mode]

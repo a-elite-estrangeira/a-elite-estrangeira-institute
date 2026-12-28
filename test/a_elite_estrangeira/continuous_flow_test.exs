@@ -1,7 +1,7 @@
 defmodule AEliteEstrangeira.ContinuousFlowTest do
   use ExUnit.Case, async: false
 
-  alias AEliteEstrangeira.Detection.{Aggregate, SpillQueue}
+  alias AEliteEstrangeira.Detection.{EventAggregate, SpillQueue}
   alias AEliteEstrangeira.SurfaceBackend
 
   test "spill drain keeps the ring when delivery fails and removes it on success" do
@@ -15,9 +15,9 @@ defmodule AEliteEstrangeira.ContinuousFlowTest do
   end
 
   test "repetition window is exact at the boundary" do
-    assert Aggregate.repetition([0, 5, 10], 3, 10).triggered
-    refute Aggregate.repetition([0, 5, 11], 3, 10).triggered
-    refute Aggregate.repetition([], 1, 10).triggered
+    assert EventAggregate.repetition([0, 5, 10], 3, 10).triggered
+    refute EventAggregate.repetition([0, 5, 11], 3, 10).triggered
+    refute EventAggregate.repetition([], 1, 10).triggered
   end
 
   test "surface snapshot dies with its surface" do

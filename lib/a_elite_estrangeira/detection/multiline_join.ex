@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Multiline do
+defmodule AEliteEstrangeira.Detection.MultilineJoin do
   @moduledoc false
 
   @start ~r/^\d{4}-\d{2}-\d{2}[T ]/

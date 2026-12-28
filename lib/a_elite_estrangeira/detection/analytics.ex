@@ -2,7 +2,7 @@ defmodule AEliteEstrangeira.Detection.Analytics do
   @moduledoc false
 
   alias AEliteEstrangeira.Detection.{
-    Aggregate,
+    EventAggregate,
     Event,
     Evidence,
     FrequencyScore,
@@ -32,8 +32,8 @@ defmodule AEliteEstrangeira.Detection.Analytics do
   end
 
   def detection_summary(detection) when is_list(detection) do
-    top = Aggregate.top_keys(detection, & &1.type, 5)
-    tail = Aggregate.long_tail(detection, & &1.type, 1)
+    top = EventAggregate.top_keys(detection, & &1.type, 5)
+    tail = EventAggregate.long_tail(detection, & &1.type, 1)
     critical = Enum.count(detection, &(&1.severity == "critical"))
     signals = %{active_malware: critical, persistence: Enum.count(detection, &(&1.severity == "high"))}
     host = HostScore.score(signals)

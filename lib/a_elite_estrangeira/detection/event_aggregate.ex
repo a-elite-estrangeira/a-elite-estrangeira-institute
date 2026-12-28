@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Detection.Aggregate do
+defmodule AEliteEstrangeira.Detection.EventAggregate do
   @moduledoc false
 
   def window_counts(events, key_fun, window_sec) do
