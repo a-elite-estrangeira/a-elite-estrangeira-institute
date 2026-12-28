@@ -6,11 +6,11 @@ defmodule AEliteEstrangeira.Detection.CrossCheckTest do
   test "processing normalizes hashes, deduplicates and drops invalid records" do
     processed =
       CrossCheck.process([
-        %{process_hash: " ABC ", source: :userassist},
-        %{"process_hash" => "abc", "source" => "RecentDocs"},
-        %{process_hash: "abc", source: :prefetch},
-        %{process_hash: "  ", source: :prefetch},
-        %{source: :prefetch},
+        %{process_hash: " ABC ", source: :cookies},
+        %{"process_hash" => "abc", "source" => "domain_detect"},
+        %{process_hash: "abc", source: :navigation_event},
+        %{process_hash: "  ", source: :navigation_event},
+        %{source: :navigation_event},
         "junk"
       ])
 
@@ -23,22 +23,22 @@ defmodule AEliteEstrangeira.Detection.CrossCheckTest do
 
   test "blind spots use normalized processing before analysis" do
     assert CrossCheck.blind_spots([
-             %{process_hash: " ABC ", source: :userassist},
-             %{process_hash: "abc", source: "RecentDocs"}
+             %{process_hash: " ABC ", source: :cookies},
+             %{process_hash: "abc", source: "domain_detect"}
            ]) == ["abc"]
 
     assert CrossCheck.blind_spots([
-             %{process_hash: " ABC ", source: :userassist},
-             %{process_hash: "abc", source: :prefetch}
+             %{process_hash: " ABC ", source: :cookies},
+             %{process_hash: "abc", source: :navigation_event}
            ]) == []
   end
 
   test "assessment declares gaps from invalid and unmapped records" do
     result =
       CrossCheck.assess([
-        %{process_hash: "p1", source: :userassist},
+        %{process_hash: "p1", source: :cookies},
         %{process_hash: "p1", source: "totally_unknown_source"},
-        %{process_hash: "", source: :prefetch}
+        %{process_hash: "", source: :navigation_event}
       ])
 
     assert result.processes == 1
@@ -52,8 +52,8 @@ defmodule AEliteEstrangeira.Detection.CrossCheckTest do
   test "clean assessment is probable with moderate confidence" do
     result =
       CrossCheck.assess([
-        %{process_hash: "p1", source: :userassist},
-        %{process_hash: "p1", source: :prefetch}
+        %{process_hash: "p1", source: :cookies},
+        %{process_hash: "p1", source: :navigation_event}
       ])
 
     assert result.blind_spots == []
