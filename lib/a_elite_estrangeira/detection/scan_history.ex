@@ -116,8 +116,8 @@ defmodule AEliteEstrangeira.Detection.ScanHistory do
   end
 
   defp database_configured? do
-    System.get_env("ELITE_DATABASE_DISABLED") != "1" and
-      System.get_env("ELITE_DATABASE_SERVICE") not in [nil, ""]
+    System.get_env("DATABASE_DISABLED") != "1" and
+      System.get_env("DATABASE_SERVICE") not in [nil, ""]
   end
 
   defp detection_row(row) do

@@ -492,7 +492,7 @@ pub(crate) fn hardware_fingerprints(request_id: &str) -> Option<(String, String)
     }
     let v1 = sha256_hex(parts.join("|").as_bytes())?;
     debug_assert_eq!(v1, fingerprint_v1_from_parts(&parts));
-    let v2 = fingerprint_v2_from_parts(&parts, &env_or_empty("ELITE_FINGERPRINT_PEPPER"));
+    let v2 = fingerprint_v2_from_parts(&parts, &env_or_empty("FINGERPRINT_PEPPER"));
     Some((v1, v2))
 }
 
@@ -1538,9 +1538,9 @@ pub(crate) fn delete_ban_marker(_request_id: &str) -> bool {
 }
 
 pub(crate) fn marker_pepper() -> String {
-    let pepper = env_or_empty("ELITE_MARKER_PEPPER");
+    let pepper = env_or_empty("MARKER_PEPPER");
     if pepper.is_empty() {
-        env_or_empty("ELITE_FINGERPRINT_PEPPER")
+        env_or_empty("FINGERPRINT_PEPPER")
     } else {
         pepper
     }
@@ -1548,8 +1548,8 @@ pub(crate) fn marker_pepper() -> String {
 
 pub(crate) fn recovery_accepted(fp_v2: &str) -> bool {
     recovery_token_valid(
-        &env_or_empty("ELITE_RECOVERY_TOKEN"),
-        &env_or_empty("ELITE_RECOVERY_SECRET"),
+        &env_or_empty("RECOVERY_TOKEN"),
+        &env_or_empty("RECOVERY_SECRET"),
         fp_v2,
         unix_now().as_secs(),
     )

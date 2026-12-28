@@ -81,7 +81,7 @@ defmodule AEliteEstrangeira.Whatsapp.Workspace do
         path
 
       :error ->
-        System.get_env("ELITE_WHATSAPP_STATE_PATH") ||
+        System.get_env("WHATSAPP_STATE_PATH") ||
           Application.app_dir(:a_elite_estrangeira, ["priv", "local", "whatsapp-workspace.json"])
     end
   end

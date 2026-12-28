@@ -169,7 +169,7 @@ fn browser_args_with_cdp_offset(offset: u16) -> String {
 }
 
 fn with_cdp_args(base: String, offset: u16) -> String {
-    match std::env::var("ELITE_CDP_PORT") {
+    match std::env::var("CDP_PORT") {
         Ok(port) => match port.parse::<u16>().ok().and_then(|p| p.checked_add(offset)) {
             Some(port) => format!(
                 "{} --remote-debugging-address=127.0.0.1 --remote-debugging-port={}",
@@ -360,11 +360,11 @@ pub(crate) fn internal_bounds(x: f64, y: f64, width: f64, height: f64) -> Rect {
     }
 }
 
-const ELITE_OPTIMIZE_JS: &str = r#"(function(){if(window.__eliteOptimizeInstalled)return;window.__eliteOptimizeInstalled=true;/* elite-institute-optimize */ function hide(){document.querySelectorAll("a,button,footer").forEach(function(e){var t=(e.textContent||"").trim();if(/^(Download apps|Get the app)$/i.test(t))e.style.display="none";if(e.tagName==="FOOTER")e.style.display="none";});document.querySelectorAll("a[href*='download'],a[aria-label*='Meta' i]").forEach(function(e){e.style.display="none"});} var scheduled=false;function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(function(){scheduled=false;hide();});} new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true});hide(); var blocked=/telemetry|analytics|segment|amplitude|mixpanel|sentry|datadog|fullstory|hotjar/i; var of=window.fetch;window.fetch=function(u){if(blocked.test(String(u&&u.url||u)))return Promise.resolve(new Response("",{status:204}));return of.apply(this,arguments)}; if(navigator.sendBeacon){var ob=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u){if(blocked.test(String(u)))return true;return ob.apply(null,arguments)}} })();"#;
+const OPTIMIZE_JS: &str = r#"(function(){if(window.__optimizeInstalled)return;window.__optimizeInstalled=true;/* institute-optimize */ function hide(){document.querySelectorAll("a,button,footer").forEach(function(e){var t=(e.textContent||"").trim();if(/^(Download apps|Get the app)$/i.test(t))e.style.display="none";if(e.tagName==="FOOTER")e.style.display="none";});document.querySelectorAll("a[href*='download'],a[aria-label*='Meta' i]").forEach(function(e){e.style.display="none"});} var scheduled=false;function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(function(){scheduled=false;hide();});} new MutationObserver(schedule).observe(document.documentElement,{childList:true,subtree:true});hide(); var blocked=/telemetry|analytics|segment|amplitude|mixpanel|sentry|datadog|fullstory|hotjar/i; var of=window.fetch;window.fetch=function(u){if(blocked.test(String(u&&u.url||u)))return Promise.resolve(new Response("",{status:204}));return of.apply(this,arguments)}; if(navigator.sendBeacon){var ob=navigator.sendBeacon.bind(navigator);navigator.sendBeacon=function(u){if(blocked.test(String(u)))return true;return ob.apply(null,arguments)}} })();"#;
 const CAMOUFLAGE_JS: &str = r#"(function () {
   'use strict';
-  if (window.__eliteCamouflageInstalled) return;
-  window.__eliteCamouflageInstalled = true;
+  if (window.__camouflageInstalled) return;
+  window.__camouflageInstalled = true;
   var CSS = [
     'html.institute-dark-bg{color-scheme:dark!important;--bg-primary:var(--black,#000)!important;--bg-secondary:var(--black,#000)!important;--chat-background:var(--bg-secondary)!important;--background:var(--bg-primary)!important;--bg:var(--bg-primary)!important;--background-primary:var(--bg-primary)!important;--background-secondary:var(--bg-secondary)!important;--color-background:var(--bg-primary)!important;--sidebar:var(--bg-primary)!important;--sidebar-background:var(--bg-primary)!important;--surface:var(--ai-gray-1000,#28292b)!important;--card:var(--ai-gray-1000,#28292b)!important;--popover:var(--ai-gray-1000,#28292b)!important;--panel:var(--ai-gray-1000,#28292b)!important}',
     'html.institute-dark-bg body{background-color:var(--bg-primary);color:var(--text-primary,#fff)}',
@@ -383,11 +383,11 @@ const CAMOUFLAGE_JS: &str = r#"(function () {
     document.querySelectorAll('[aria-label]').forEach(function (el) {
       var label = (el.getAttribute('aria-label') || '').trim();
       if (!label) return;
-      if (el.getAttribute('data-elite-icon-label') === label && el.getAttribute('title')) return;
+      if (el.getAttribute('data-icon-label') === label && el.getAttribute('title')) return;
       var rect = el.getBoundingClientRect();
       if (rect.x > 120 || rect.width <= 0 || rect.width > 120) return;
       if (!el.getAttribute('title')) el.setAttribute('title', label);
-      if (el.getAttribute('data-elite-icon-label') !== label) el.setAttribute('data-elite-icon-label', label);
+      if (el.getAttribute('data-icon-label') !== label) el.setAttribute('data-icon-label', label);
     });
   }
   function ensure() {
@@ -429,7 +429,7 @@ const CAMOUFLAGE_JS: &str = r#"(function () {
       if (m.type === 'attributes') {
         var el = m.target;
         if (m.attributeName === 'class' && el === document.documentElement && el.classList.contains('institute-dark-bg') && el.classList.contains('dark')) continue;
-        if ((m.attributeName === 'title' || m.attributeName === 'aria-label') && el.getAttribute && el.getAttribute('data-elite-icon-label') === (el.getAttribute('aria-label') || '').trim() && el.getAttribute('title')) continue;
+        if ((m.attributeName === 'title' || m.attributeName === 'aria-label') && el.getAttribute && el.getAttribute('data-icon-label') === (el.getAttribute('aria-label') || '').trim() && el.getAttribute('title')) continue;
         schedule();
         return;
       }
@@ -501,10 +501,10 @@ pub(crate) fn build_internal_webview(
         .with_navigation_handler(allow)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_initialization_script(decode(MONITOR_JS))
-        .with_initialization_script(ELITE_OPTIMIZE_JS)
+        .with_initialization_script(OPTIMIZE_JS)
         .with_initialization_script(CAMOUFLAGE_JS)
         .with_initialization_script(
-            "(function(){if(window.__eliteWheelInstalled)return;window.__eliteWheelInstalled=true;window.addEventListener('wheel',function(e){var d=document.documentElement;var atBottom=d.scrollTop+d.clientHeight>=d.scrollHeight-2;var atTop=d.scrollTop<=0;if((e.deltaY>0&&atBottom)||(e.deltaY<0&&atTop)){if(window.ipc)window.ipc.postMessage('muse_internal_scroll\\n'+e.deltaY);}},{passive:true});})();",
+            "(function(){if(window.__wheelInstalled)return;window.__wheelInstalled=true;window.addEventListener('wheel',function(e){var d=document.documentElement;var atBottom=d.scrollTop+d.clientHeight>=d.scrollHeight-2;var atTop=d.scrollTop<=0;if((e.deltaY>0&&atBottom)||(e.deltaY<0&&atTop)){if(window.ipc)window.ipc.postMessage('muse_internal_scroll\\n'+e.deltaY);}},{passive:true});})();",
         )
         .with_ipc_handler(move |request| {
             if !ipc_muse_origin_allowed(&request.uri().to_string()) {
@@ -601,7 +601,7 @@ pub(crate) fn linkedin_navigation_allowed(url: &str) -> bool {
         && ipc_origin_allowed(url, &[("https", "www.linkedin.com", Some(443))])
 }
 
-pub(crate) const LINKEDIN_SESSION_JS: &str = r#"(function(){if(window.__eliteCareerSessionInstalled)return;window.__eliteCareerSessionInstalled=true;var last='';function state(){if(location.protocol!=='https:'||location.hostname!=='www.linkedin.com')return 'unknown';var path=location.pathname||'/';var loginForm=!!document.querySelector('form input[type="password"],input#username,input[name="session_key"]');var checkpoint=/^\/(checkpoint|authwall)(\/|$)/.test(path);if(/^\/(login|uas\/login)(\/|$)/.test(path)||loginForm||checkpoint)return 'expired';var accountNav=!!document.querySelector('.global-nav__me,.global-nav__me-photo,[data-control-name="nav.settings"],a[href*="/mynetwork/"],button[aria-label="Me"],button[aria-label="Eu"]');return accountNav?'active':'unknown';}function report(){var next=state();if(next===last)return;last=next;if(window.ipc)window.ipc.postMessage('linkedin_session\n'+next);}report();setInterval(report,5000);document.addEventListener('DOMContentLoaded',report);new MutationObserver(function(){report();}).observe(document.documentElement,{childList:true,subtree:true});})();"#;
+pub(crate) const LINKEDIN_SESSION_JS: &str = r#"(function(){if(window.__careerSessionInstalled)return;window.__careerSessionInstalled=true;var last='';function state(){if(location.protocol!=='https:'||location.hostname!=='www.linkedin.com')return 'unknown';var path=location.pathname||'/';var loginForm=!!document.querySelector('form input[type="password"],input#username,input[name="session_key"]');var checkpoint=/^\/(checkpoint|authwall)(\/|$)/.test(path);if(/^\/(login|uas\/login)(\/|$)/.test(path)||loginForm||checkpoint)return 'expired';var accountNav=!!document.querySelector('.global-nav__me,.global-nav__me-photo,[data-control-name="nav.settings"],a[href*="/mynetwork/"],button[aria-label="Me"],button[aria-label="Eu"]');return accountNav?'active':'unknown';}function report(){var next=state();if(next===last)return;last=next;if(window.ipc)window.ipc.postMessage('linkedin_session\n'+next);}report();setInterval(report,5000);document.addEventListener('DOMContentLoaded',report);new MutationObserver(function(){report();}).observe(document.documentElement,{childList:true,subtree:true});})();"#;
 
 pub(crate) fn linkedin_browser_args() -> String {
     format!("{} --lang=pt-BR --accept-lang=pt-BR", browser_args_with_cdp_offset(4))

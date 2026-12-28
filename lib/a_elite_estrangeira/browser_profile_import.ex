@@ -22,7 +22,7 @@ defmodule AEliteEstrangeira.BrowserProfileImport do
   def excluded_dirs, do: @excluded_dirs |> MapSet.to_list() |> Enum.sort()
 
   def brave_user_data_dir(opts \\ []) do
-    opts[:source_root] || System.get_env("ELITE_BRAVE_USER_DATA") ||
+    opts[:source_root] || System.get_env("BRAVE_USER_DATA") ||
       case System.get_env("LOCALAPPDATA") do
         nil -> nil
         local -> Path.join([local, "BraveSoftware", "Brave-Browser", "User Data"])
@@ -30,7 +30,7 @@ defmodule AEliteEstrangeira.BrowserProfileImport do
   end
 
   def browser_data_dir(opts \\ []) do
-    opts[:browser_data_dir] || System.get_env("ELITE_BROWSER_DATA_DIR") ||
+    opts[:browser_data_dir] || System.get_env("BROWSER_DATA_DIR") ||
       Path.join(institute_root(), "browser-data")
   end
 
@@ -208,7 +208,7 @@ defmodule AEliteEstrangeira.BrowserProfileImport do
     candidates =
       [
         opts[:brave_exe],
-        System.get_env("ELITE_BRAVE_EXE"),
+        System.get_env("BRAVE_EXE"),
         join_env("ProgramFiles", ["BraveSoftware", "Brave-Browser", "Application", "brave.exe"]),
         join_env("ProgramFiles(x86)", [
           "BraveSoftware",

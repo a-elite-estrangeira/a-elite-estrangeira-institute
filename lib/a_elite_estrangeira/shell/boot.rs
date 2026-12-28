@@ -17,7 +17,7 @@ use crate::shell::classification::CheckVerdict;
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
 use crate::shell::phoenix_process::*;
-use crate::shell::scripts::{DRAG_NOTICE_JS, ELITE_PAGE_JS};
+use crate::shell::scripts::{DRAG_NOTICE_JS, PAGE_JS};
 use crate::shell::security::*;
 use crate::shell::util::{log, request_id};
 use crate::shell::webviews::*;
@@ -190,7 +190,7 @@ pub(crate) fn boot() {
     let phoenix_ready = phoenix_up_quick();
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_initialization_script(local_shell_script(DRAG_NOTICE_JS))
-        .with_initialization_script(local_shell_script(ELITE_PAGE_JS));
+        .with_initialization_script(local_shell_script(PAGE_JS));
     let builder = if phoenix_ready {
         log("info", &decode(EVENT_PHOENIX_UP), &request_id);
         builder.with_url(&decode(PHOENIX_URL))

@@ -47,7 +47,7 @@ defmodule AEliteEstrangeira.OperatorTool do
 
   defp find_tool do
     candidates =
-      [System.get_env("ELITE_OPERATOR_TOOL")] ++
+      [System.get_env("OPERATOR_TOOL")] ++
         ancestor_candidates(File.cwd!()) ++
         ancestor_candidates(priv_dir())
 

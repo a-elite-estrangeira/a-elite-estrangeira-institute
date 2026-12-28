@@ -297,7 +297,7 @@ mod windows_impl {
 
     fn brave_exe() -> Option<PathBuf> {
         let mut candidates = Vec::new();
-        if let Ok(path) = std::env::var("ELITE_BRAVE_EXE") {
+        if let Ok(path) = std::env::var("BRAVE_EXE") {
             candidates.push(PathBuf::from(path));
         }
         for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {

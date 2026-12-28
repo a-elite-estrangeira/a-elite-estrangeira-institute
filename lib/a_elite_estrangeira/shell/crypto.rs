@@ -113,7 +113,7 @@ pub(crate) fn fingerprint_v1_from_parts(parts: &[String]) -> String {
 
 pub(crate) fn fingerprint_v2_from_parts(parts: &[String], pepper: &str) -> String {
     let key: &[u8] = if pepper.is_empty() {
-        b"elite-fingerprint-v2-salt"
+        b"fingerprint-v2-salt"
     } else {
         pepper.as_bytes()
     };

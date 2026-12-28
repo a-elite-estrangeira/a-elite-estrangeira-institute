@@ -74,7 +74,7 @@ fn recovery_token_expiry_and_signature() {
     let expiry = 1_700_003_600u64;
     let mac = hmac_sha256_hex(
         b"offline-secret",
-        format!("elite-recovery-v1|{}|{}", fp, expiry).as_bytes(),
+        format!("recovery-v1|{}|{}", fp, expiry).as_bytes(),
     );
     let token = format!("v1.{}.{}", expiry, mac);
     assert!(recovery_token_valid(&token, "offline-secret", &fp, 1_700_000_000));
@@ -328,7 +328,7 @@ fn tracer_pid_parser_and_verdict() {
 #[test]
 fn marker_file_roundtrip_temp_rename_and_delete() {
     let dir = std::env::temp_dir().join(format!(
-        "elite-marker-test-{}-{}",
+        "marker-test-{}-{}",
         process::id(),
         unix_now().as_nanos()
     ));
@@ -804,7 +804,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
         "TELEGRAM_BALANCE_JS",
         "CAMOUFLAGE_JS",
         "MONITOR_JS",
-        "ELITE_OPTIMIZE_JS",
+        "OPTIMIZE_JS",
         "LINKEDIN_DARK_JS",
     ] {
         assert!(

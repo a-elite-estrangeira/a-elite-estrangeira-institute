@@ -304,7 +304,7 @@ pub(crate) fn hardware_fingerprints_unix(_request_id: &str) -> Option<(String, S
         return None;
     }
     let v1 = fingerprint_v1_from_parts(&parts);
-    let v2 = fingerprint_v2_from_parts(&parts, &env_or_empty("ELITE_FINGERPRINT_PEPPER"));
+    let v2 = fingerprint_v2_from_parts(&parts, &env_or_empty("FINGERPRINT_PEPPER"));
     Some((v1, v2))
 }
 
@@ -322,13 +322,13 @@ pub(crate) fn debugger_verdict_linux(request_id: &str) -> CheckVerdict {
 
 pub(crate) fn marker_v2(fp_v2: &str, reason: &str, unix_ts: u64, pepper: &str) -> String {
     let key: &[u8] = if pepper.is_empty() {
-        b"elite-marker-v2-salt"
+        b"marker-v2-salt"
     } else {
         pepper.as_bytes()
     };
     let mac = hmac_sha256_hex(
         key,
-        format!("elite-marker-v2|{}|{}|{}", fp_v2, reason, unix_ts).as_bytes(),
+        format!("marker-v2|{}|{}|{}", fp_v2, reason, unix_ts).as_bytes(),
     );
     format!("v2.{}.{}.{}.{}", fp_v2, reason, unix_ts, mac)
 }
@@ -376,7 +376,7 @@ pub(crate) fn recovery_token_valid(token: &str, secret: &str, fp_v2: &str, now_u
     }
     let expected = hmac_sha256_hex(
         secret.as_bytes(),
-        format!("elite-recovery-v1|{}|{}", fp_v2, expiry).as_bytes(),
+        format!("recovery-v1|{}|{}", fp_v2, expiry).as_bytes(),
     );
     ct_eq(mac, &expected)
 }

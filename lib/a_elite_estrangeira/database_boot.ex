@@ -32,16 +32,16 @@ defmodule AEliteEstrangeira.DatabaseBoot do
   end
 
   def configured? do
-    System.get_env("ELITE_DATABASE_DISABLED") != "1" and
-      System.get_env("ELITE_DATABASE_SERVICE") not in [nil, ""]
+    System.get_env("DATABASE_DISABLED") != "1" and
+      System.get_env("DATABASE_SERVICE") not in [nil, ""]
   end
 
   @env_names [
-    "ELITE_DATABASE_SERVICE",
-    "ELITE_DATABASE_CLIENT",
-    "ELITE_DATABASE_INSTANCE_SERVICE",
-    "ELITE_DATABASE_LISTENER_SERVICE",
-    "ELITE_DATABASE_DISABLED"
+    "DATABASE_SERVICE",
+    "DATABASE_CLIENT",
+    "DATABASE_INSTANCE_SERVICE",
+    "DATABASE_LISTENER_SERVICE",
+    "DATABASE_DISABLED"
   ]
 
   def hydrate_env do
