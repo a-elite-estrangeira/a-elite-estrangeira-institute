@@ -34,7 +34,6 @@ commands:
   resize <width>x<height>      Emulation.setDeviceMetricsOverride (1-16384)
   screenshot <path.png>        Page.captureScreenshot to a PNG file
   hard_reload [selector]       cache-disabled reload, wait for complete
-  console                      print window.__console buffer
   spy                          map surface elements by catalog role
   find <role> [text]           actionable elements of a role, optional text
   act <role> <text>            click by role+text, verify surface changed
@@ -57,8 +56,6 @@ commands:
   database_start [base64-json]   start local database, wait until ready
   surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png> [top_n]  ranked template matches (pure python)
-  cursor_on | cursor_off       virtual cursor overlay
-  avatar_test | avatar_test2   legacy avatar/menu probes
 
 environment:
   CDP_PORT       loopback CDP port, default 9222 (1-65535)
@@ -73,8 +70,7 @@ COMMANDS = {
     "targets": (0, 0), "eval": (1, 1), "eval64": (1, 1),
     "click": (1, 1), "mouse_click": (1, 1), "text": (1, 1),
     "query": (1, 1), "wait_for": (1, 2), "resize": (1, 1),
-    "screenshot": (1, 1), "hard_reload": (0, 1), "console": (0, 0),
-    "cursor_on": (0, 0), "cursor_off": (0, 0),
+    "screenshot": (1, 1), "hard_reload": (0, 1),
     "spy": (0, 0), "catalog": (0, 0), "find": (1, 2),
     "act": (2, 2), "watch": (0, 1), "path": (2, 2), "heal": (2, 2),
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
@@ -85,7 +81,6 @@ COMMANDS = {
     "database_status": (0, 1), "database_start": (0, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
-    "avatar_test": (0, 0), "avatar_test2": (0, 0),
 }
 
 
@@ -7538,113 +7533,6 @@ def _dispatch(cdp, command, parsed, timeout):
         emit(surface_run(parsed["steps"]))
     elif command == "heal_image":
         emit(heal_image(parsed["path"], parsed.get("top_n", 5)))
-    elif command == "console":
-        cdp.call("Runtime.enable")
-        cdp.call("Log.enable")
-        emit(_cap_log_value(cdp.evaluate(
-            "(()=>{return window.__console||'no buffer'})()")))
-    elif command == "avatar_test":
-        cdp.call("Emulation.setDeviceMetricsOverride", {
-            "width": 1400, "height": 900, "deviceScaleFactor": 1, "mobile": False})
-        time.sleep(1)
-        print("before", cdp.evaluate(
-            "innerWidth+' slot='+getComputedStyle(document.querySelector('.header-profile-slot')).display"))
-        center = cdp.evaluate(
-            "(()=>{const r=document.querySelector('[data-geist-menu-button]')"
-            ".getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
-        print("center", center)
-        for event_type in ("mouseMoved", "mousePressed", "mouseReleased"):
-            cdp.call("Input.dispatchMouseEvent", {
-                "type": event_type, "x": center[0], "y": center[1],
-                "button": "left", "clickCount": 1})
-        time.sleep(2)
-        print("sign", cdp.evaluate(
-            "(()=>{const els=[...document.querySelectorAll('*')]"
-            ".filter(e=>e.children.length===0&&e.textContent.trim()==='Sign in');"
-            "return els.map(e=>{let p=e;const chain=[];"
-            "for(let i=0;i<5&&p;i++){chain.push(p.tagName+'.'+(p.className||'')"
-            ".toString().slice(0,60)+' #'+(p.id||''));p=p.parentElement}"
-            "return chain.join(' < ')}).join(' | ')})()"))
-        print("after", cdp.evaluate(
-            "(()=>{const m=document.querySelector('#lang-menu');"
-            "const c=document.querySelector('#lang-card');"
-            "const r=e=>{const b=e.getBoundingClientRect();"
-            "return [b.x,b.y,b.width,b.height].join(',')};"
-            "return 'display='+getComputedStyle(m).display+' menu='+r(m)+' card='+r(c)})()"))
-        result = cdp.call("Page.captureScreenshot", {"format": "png"})
-        _write_png(r"D:\illuminati-mcp\exe-avatar.png",
-                   (result.get("result") or {}).get("data"))
-        print("screenshot saved")
-    elif command == "avatar_test2":
-        cdp.call("Emulation.setDeviceMetricsOverride", {
-            "width": 1400, "height": 900, "deviceScaleFactor": 1, "mobile": False})
-        time.sleep(1)
-        def query(selector):
-            return cdp.evaluate(
-                "(()=>{const e=document.querySelector(" + json.dumps(selector) + ");"
-                "if(!e)return null;const r=e.getBoundingClientRect();"
-                "return {rect:[r.x,r.y,r.width,r.height],"
-                "display:getComputedStyle(e).display,"
-                "state:e.getAttribute('data-state'),"
-                "text:e.innerText?e.innerText.slice(0,120):''}})()")
-        print("avatar", query("[data-geist-menu-button]"))
-        print("menu_before", query("#profile-menu"))
-        print("lang_before", query("#lang-menu"))
-        center = cdp.evaluate(
-            "(()=>{const r=document.querySelector('[data-geist-menu-button]')"
-            ".getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
-        for event_type in ("mouseMoved", "mousePressed", "mouseReleased"):
-            cdp.call("Input.dispatchMouseEvent", {
-                "type": event_type, "x": center[0], "y": center[1],
-                "button": "left", "clickCount": 1})
-            time.sleep(0.2)
-        time.sleep(1.5)
-        print("menu_after_mouse", query("#profile-menu"))
-        print("menu_attrs", cdp.evaluate(
-            "(()=>{const e=document.querySelector('#profile-menu');"
-            "return e?Object.fromEntries([...e.attributes].map(a=>[a.name,a.value])):null})()"))
-        print("menu_parent", cdp.evaluate(
-            "(()=>{const e=document.querySelector('#profile-menu');"
-            "const p=e&&e.parentElement;return p?{tag:p.tagName,id:p.id,"
-            "class:p.className.toString().slice(0,100),"
-            "attrs:Object.fromEntries([...p.attributes].map(a=>[a.name,a.value]))}:null})()"))
-        print("lang_after_mouse", query("#lang-menu"))
-        print("card_after_mouse", query("#lang-card"))
-        center = cdp.evaluate(
-            "(()=>{const r=document.querySelector('#lang-card button')"
-            ".getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
-        for event_type in ("mouseMoved", "mousePressed", "mouseReleased"):
-            cdp.call("Input.dispatchMouseEvent", {
-                "type": event_type, "x": center[0], "y": center[1],
-                "button": "left", "clickCount": 1})
-            time.sleep(0.2)
-        time.sleep(1.5)
-        print("lang_list_after_click", query("#lang-card ul"))
-        print("menu_still_open", query("#profile-menu"))
-        cdp.evaluate("document.querySelector('[data-geist-menu-button]').click()")
-        time.sleep(1.5)
-        print("menu_after_elclick", query("#profile-menu"))
-        print("lang_after_elclick", query("#lang-menu"))
-
-    elif command == "cursor_on":
-        uri = "/assets/windows-cursor.png"
-        print(json.dumps(cdp.evaluate(
-            "(()=>{document.getElementById('virtual-cursor')?.remove();"
-            "const c=document.createElement('img');c.id='virtual-cursor';"
-            "c.src=" + json.dumps(uri) + ";"
-            "c.style.cssText='position:fixed;left:0;top:0;width:32px;height:32px;"
-            "z-index:2147483647;pointer-events:none';"
-            "document.body.appendChild(c);"
-            "window.__cursorMove=(e)=>{c.style.transform="
-            "`translate(${e.clientX}px,${e.clientY}px)`};"
-            "window.addEventListener('mousemove',window.__cursorMove,true);"
-            "return 'cursor on'})()")))
-    elif command == "cursor_off":
-        print(json.dumps(cdp.evaluate(
-            "(()=>{document.getElementById('virtual-cursor')?.remove();"
-            "if(window.__cursorMove)"
-            "window.removeEventListener('mousemove',window.__cursorMove,true);"
-            "return 'cursor off'})()")))
     else:
         raise SystemExit("unknown command")
 
