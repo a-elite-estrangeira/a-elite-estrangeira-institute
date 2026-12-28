@@ -388,3 +388,36 @@ append-only record remains the supporting ring during migration.
   administration; the second desktop is the client screen that
   can be locked and paused in real time. Data does not cross
   between desktops except through the governed gate.
+- The database is born with the institute. Starting the
+  application starts the local listener and instance services
+  when they are stopped, in the background: the home opens at
+  once, the supporting file ring holds what it can, and database
+  stations light up when the database answers ready. Boot state
+  is backend state at `GET /api/v1/database` (disabled, starting,
+  ready or failed, attempts, measured elapsed time, services
+  started); `POST /api/v1/database/actions` with `start` asks
+  again. A database that fails to rise is declared there and
+  retried a bounded number of times; the application continues
+  degraded and never dies silently because of the database. An
+  already running database is never started again or taken down,
+  and closing the institute leaves the database running, declared
+  in the log. Provisioning declares the machine services and
+  client by user environment only; no password enters code, log
+  or commit.
+- Boot also guarantees the whole schema. After the database
+  answers ready, every declared station table and index is
+  created idempotently when missing and verified present before
+  the boot is declared ready; a partial schema is completed in
+  the same rise, without touching existing data, and the boot
+  state carries tables expected, present, created and missing.
+  No station is left disconnected by an absent table.
+- Catalog actions tunnel to the database. Each operator action
+  (spy, find, act, watch, desktop sense and act, surface run,
+  resume swap, job search) records command, outcome and measured
+  elapsed time as an institute log event through a bounded
+  asynchronous queue: the operation never waits on the database,
+  the queue flushes with a declared bound at exit, and overflow
+  drops are counted, never silent. Element names and text never
+  enter the tunnel. Stations evaluated and kept outside the
+  database, with the reason measured before: saved events,
+  simulated WhatsApp and hot session state.

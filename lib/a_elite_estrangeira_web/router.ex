@@ -50,6 +50,8 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/v1/mission-control/actions", Api.V1.MissionControlController, :run_action
     get "/v1/dwb-monitoring", Api.V1.DwbMonitoringController, :index
     post "/v1/dwb-monitoring/actions", Api.V1.DwbMonitoringController, :run_action
+    get "/v1/database", Api.V1.DatabaseController, :index
+    post "/v1/database/actions", Api.V1.DatabaseController, :run_action
   end
 
   scope "/api/v1/admin/access", AEliteEstrangeiraWeb do

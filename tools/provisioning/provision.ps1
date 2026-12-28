@@ -92,6 +92,38 @@ if ($choice -match 'txtfile|Notepad|notepad') {
 Set-UserEnv 'ELITE_CDP_PORT' '9222'
 Set-UserEnv 'ELITE_CYCLE_STATE' 'D:\A Elite Estrangeira\cycle-state.json'
 
+# Local database born with the institute: the application starts the
+# listener and instance services itself when they are stopped, so the
+# machine only declares which services and client belong to it. No
+# password anywhere: local external authentication only. Absent
+# database = note only, nothing installed, nothing forced.
+$listener = Get-Service -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match 'TNSListener$' } | Select-Object -First 1
+$instance = Get-Service -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match 'Service[A-Z][A-Za-z0-9]*$' } |
+    Select-Object -First 1
+$client = Get-Command sqlplus -ErrorAction SilentlyContinue
+if ($instance) {
+    $sid = $instance.Name -replace '^.*Service', ''
+    Set-UserEnv 'ELITE_DATABASE_INSTANCE_SERVICE' $instance.Name
+    if ($listener) {
+        Set-UserEnv 'ELITE_DATABASE_LISTENER_SERVICE' $listener.Name
+    }
+    if (-not [Environment]::GetEnvironmentVariable(
+            'ELITE_DATABASE_SERVICE', 'User')) {
+        Set-UserEnv 'ELITE_DATABASE_SERVICE' ($sid + 'PDB1')
+    } else {
+        Write-Output "OK      env ELITE_DATABASE_SERVICE kept"
+        $script:Ok++
+    }
+    if ($client) {
+        Set-UserEnv 'ELITE_DATABASE_CLIENT' $client.Source
+    }
+} else {
+    Write-Output 'NOTE    local database instance service not found'
+    $script:Ok++
+}
+
 # Visual effects off: UIA rectangles and screenshots settle instantly,
 # no animation frames between sense and act. Reversible per value.
 Set-RegValue $desktop 'UserPreferencesMask' ([byte[]](0x90,0x12,0x03,0x80,0x10,0x00,0x00,0x00)) 'Binary'

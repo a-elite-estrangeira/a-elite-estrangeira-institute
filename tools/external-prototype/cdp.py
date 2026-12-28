@@ -7,6 +7,7 @@ import json
 import math
 import copy
 import os
+import pathlib
 import re
 import sys
 import tempfile
@@ -51,6 +52,8 @@ commands:
   job_search <base64-json>     search jobs and apply in rings, JSONL events
   dwb_scan_history <base64-json> record scan history counts in the database
   security_kpi_event <base64-json> record or count security kpi events
+  database_status [base64-json]  local database readiness and services
+  database_start [base64-json]   start local database, wait until ready
   surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png> [top_n]  ranked template matches (pure python)
   cursor_on | cursor_off       virtual cursor overlay
@@ -77,6 +80,7 @@ COMMANDS = {
     "desktop_find": (1, 1), "desktop_act": (1, 1),
     "desktop_set": (2, 2), "resume_swap": (1, 1), "job_search": (1, 1),
     "dwb_scan_history": (1, 1), "security_kpi_event": (1, 1),
+    "database_status": (0, 1), "database_start": (0, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
@@ -220,6 +224,19 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError(
                 f"security_kpi_event argument is not base64 JSON: {exc}")
         parsed["security_kpi_event"] = validate_security_kpi_event(payload)
+    elif command in ("database_status", "database_start"):
+        payload = {}
+        if args:
+            _check_text_arg(command + " argument", args[0],
+                            MAX_EXPRESSION_CHARS)
+            try:
+                payload = json.loads(base64.b64decode(
+                    args[0], validate=True).decode("utf-8"))
+            except (binascii.Error, UnicodeDecodeError,
+                    ValueError) as exc:
+                raise ValueError(
+                    f"{command} argument is not base64 JSON: {exc}")
+        parsed["database_boot"] = validate_database_boot(payload)
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
         parsed["text"] = (_check_text_arg("text", args[1], 500)
@@ -3627,6 +3644,365 @@ def _database_run(sql, timeout=10.0):
     return {"ok": True, "output": output, "elapsed_ms": elapsed}
 
 
+def validate_database_boot(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("database boot payload must be an object")
+    timeout_s = payload.get("timeout_s", 240)
+    if (not isinstance(timeout_s, int) or isinstance(timeout_s, bool)
+            or not 10 <= timeout_s <= 240):
+        raise ValueError("database boot timeout_s must be an integer 10-240")
+    return {"timeout_s": timeout_s}
+
+
+def _database_configured():
+    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+        return False
+    return bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",
+                             os.environ.get("ELITE_DATABASE_SERVICE", "")))
+
+
+def _database_ready(timeout=6.0):
+    result = _database_run(
+        "SELECT 'ELITE_DATABASE_READY' FROM dual;", timeout=timeout)
+    return bool(result.get("ok")
+                and "ELITE_DATABASE_READY" in result.get("output", ""))
+
+
+def _database_service_name(env_name):
+    value = os.environ.get(env_name, "")
+    if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", value):
+        return value
+    return None
+
+
+def _database_service_state(name):
+    if not name or os.name != "nt":
+        return None
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["sc.exe", "query", name], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"STATE\s+:\s+\d+\s+(\w+)", result.stdout or "")
+    return match.group(1).lower() if match else None
+
+
+def _database_service_start(name):
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["sc.exe", "start", name], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": _cap_str(exc, 300)}
+    output = ((result.stdout or "") + (result.stderr or "")).strip()
+    if result.returncode == 0 or "1056" in output:
+        return {"ok": True}
+    return {"ok": False, "error": _cap_str(output or "service start failed",
+                                            300)}
+
+
+def _database_sysdba_startup():
+    import shutil
+    import subprocess
+    client = os.environ.get("ELITE_DATABASE_CLIENT") or shutil.which(
+        "sqlplus")
+    if not client:
+        return {"ok": False, "error": "database client not found"}
+    script = ("WHENEVER SQLERROR CONTINUE\n"
+              "STARTUP\n"
+              "ALTER PLUGGABLE DATABASE ALL OPEN;\n"
+              "EXIT\n")
+    try:
+        result = subprocess.run(
+            [client, "-s", "-L", "/ as sysdba"], input=script,
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=150)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": _cap_str(exc, 300)}
+    output = ((result.stdout or "") + (result.stderr or "")).strip()
+    if "ORA-" in output and "ORA-01081" not in output \
+            and "ORA-01109" not in output:
+        return {"ok": False, "error": _cap_str(output, 300)}
+    return {"ok": True}
+
+
+def _database_services():
+    return {
+        "listener": _database_service_name(
+            "ELITE_DATABASE_LISTENER_SERVICE"),
+        "instance": _database_service_name(
+            "ELITE_DATABASE_INSTANCE_SERVICE"),
+    }
+
+
+def database_status():
+    started = time.monotonic()
+    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+        return {"ok": True, "state": "disabled", "elapsed_ms": 0}
+    if not _database_configured():
+        return {"ok": True, "state": "unconfigured", "elapsed_ms": 0}
+    ready = _database_ready()
+    services = {kind: _database_service_state(name)
+                for kind, name in _database_services().items()}
+    schema = {"tables_expected": 0, "tables_present": 0, "missing": []}
+    if ready:
+        _script, tables = _database_schema_statements()
+        present = _database_tables_present(tables) or []
+        schema = {"tables_expected": len(tables),
+                  "tables_present": len(present),
+                  "missing": [name for name in tables
+                              if name not in present]}
+    return {"ok": True, "state": "ready" if ready else "absent",
+            "services": services, "schema": schema,
+            "elapsed_ms": int((time.monotonic() - started) * 1000)}
+
+
+def database_start(timeout_s=240):
+    started = time.monotonic()
+
+    def elapsed():
+        return int((time.monotonic() - started) * 1000)
+
+    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+        return {"ok": False, "state": "disabled",
+                "error": "database disabled", "elapsed_ms": elapsed()}
+    if not _database_configured():
+        return {"ok": False, "state": "unconfigured",
+                "error": "database service not configured",
+                "elapsed_ms": elapsed()}
+    if _database_ready():
+        schema = _database_ensure_schema()
+        if not schema.get("ok"):
+            return {"ok": False, "state": "schema_failed",
+                    "already_running": True, "started": [],
+                    "schema": schema,
+                    "error": schema.get("error", "schema incomplete"),
+                    "elapsed_ms": elapsed()}
+        return {"ok": True, "state": "ready", "already_running": True,
+                "started": [], "schema": schema,
+                "elapsed_ms": elapsed()}
+    started_services = []
+    errors = []
+    for kind in ("listener", "instance"):
+        name = _database_services()[kind]
+        if not name:
+            continue
+        if _database_service_state(name) == "running":
+            continue
+        result = _database_service_start(name)
+        if result.get("ok"):
+            started_services.append(kind)
+        else:
+            errors.append(kind + ": " + str(result.get("error", "")))
+    deadline = started + timeout_s
+    sysdba_tried = False
+    while time.monotonic() < deadline:
+        if _database_ready():
+            schema = _database_ensure_schema()
+            if not schema.get("ok"):
+                return {"ok": False, "state": "schema_failed",
+                        "already_running": False,
+                        "started": started_services, "schema": schema,
+                        "error": schema.get("error",
+                                            "schema incomplete"),
+                        "elapsed_ms": elapsed()}
+            return {"ok": True, "state": "ready",
+                    "already_running": False,
+                    "started": started_services, "schema": schema,
+                    "elapsed_ms": elapsed()}
+        if (not sysdba_tried
+                and time.monotonic() - started > 90):
+            sysdba_tried = True
+            result = _database_sysdba_startup()
+            if result.get("ok"):
+                started_services.append("instance_open")
+            else:
+                errors.append("instance_open: "
+                              + str(result.get("error", "")))
+        time.sleep(2)
+    return {"ok": False, "state": "failed", "started": started_services,
+            "error": _cap_str("; ".join(errors)
+                              or "database not ready before timeout", 500),
+            "elapsed_ms": elapsed()}
+
+
+DATABASE_SCHEMA_FILES = ("career_schema.sql", "security_kpi_schema.sql",
+                         "dwb_scan_schema.sql", "course_index_schema.sql")
+
+
+def _database_schema_dir():
+    configured = os.environ.get("ELITE_DATABASE_SCHEMA_DIR", "")
+    candidates = [configured] if configured else []
+    here = pathlib.Path(__file__).resolve()
+    candidates.append(str(here.parent.parent / "database"))
+    candidates.append(str(here.parent.parent.parent / "tools" / "database"))
+    for candidate in candidates:
+        if candidate and os.path.isdir(candidate):
+            return candidate
+    return None
+
+
+def _database_schema_statements():
+    directory = _database_schema_dir()
+    if not directory:
+        return None, []
+    statements = []
+    tables = []
+    for name in DATABASE_SCHEMA_FILES:
+        path = os.path.join(directory, name)
+        if not os.path.isfile(path):
+            return None, []
+        text = pathlib.Path(path).read_text(encoding="utf-8")
+        tables.extend(re.findall(
+            r"(?im)^CREATE TABLE\s+(\w+)\s*\(", text))
+        text = re.sub(r"(?im)^CREATE TABLE\s+",
+                      "CREATE TABLE IF NOT EXISTS ", text)
+        text = re.sub(r"(?im)^CREATE UNIQUE INDEX\s+",
+                      "CREATE UNIQUE INDEX IF NOT EXISTS ", text)
+        text = re.sub(r"(?im)^CREATE INDEX\s+",
+                      "CREATE INDEX IF NOT EXISTS ", text)
+        statements.append(text.strip())
+    return "\n".join(statements), sorted(set(tables))
+
+
+def _database_tables_present(tables):
+    if not tables:
+        return []
+    names = ",".join(_database_literal(name.upper(), 64)
+                     for name in tables)
+    result = _database_run(
+        "SELECT table_name FROM user_tables "
+        f"WHERE table_name IN ({names});", timeout=15)
+    if not result.get("ok"):
+        return None
+    found = {line.strip().lower()
+             for line in result.get("output", "").splitlines()
+             if line.strip()}
+    return [name for name in tables if name.lower() in found]
+
+
+def _database_ensure_schema():
+    started = time.monotonic()
+    script, tables = _database_schema_statements()
+    if script is None:
+        return {"ok": False, "error": "database schema files not found",
+                "tables_expected": 0, "tables_present": 0, "missing": []}
+    present_before = _database_tables_present(tables)
+    indexes = sorted(set(re.findall(
+        r"(?im)^CREATE (?:UNIQUE )?INDEX(?: IF NOT EXISTS)?\s+(\w+)",
+        script)))
+    if present_before is not None and len(present_before) == len(tables):
+        names = ",".join(_database_literal(name.upper(), 64)
+                         for name in indexes)
+        probe = _database_run(
+            "SELECT COUNT(*) FROM user_indexes "
+            f"WHERE index_name IN ({names});", timeout=15)
+        found = re.search(r"(\d+)", probe.get("output", "")) \
+            if probe.get("ok") else None
+        if found and int(found.group(1)) >= len(indexes):
+            return {"ok": True, "tables_expected": len(tables),
+                    "tables_present": len(tables), "missing": [],
+                    "created": [], "indexes_expected": len(indexes),
+                    "elapsed_ms": int((time.monotonic() - started)
+                                      * 1000)}
+    result = _database_run(script, timeout=90)
+    if not result.get("ok"):
+        return {"ok": False,
+                "error": _cap_str(result.get("error", "schema failed"),
+                                  500),
+                "tables_expected": len(tables),
+                "tables_present": len(present_before or []),
+                "missing": [name for name in tables
+                            if name not in (present_before or [])]}
+    present = _database_tables_present(tables)
+    missing = [name for name in tables if name not in (present or [])]
+    created = [name for name in (present or [])
+               if name not in (present_before or [])]
+    return {"ok": not missing, "tables_expected": len(tables),
+            "tables_present": len(present or []), "missing": missing,
+            "created": created,
+            "elapsed_ms": int((time.monotonic() - started) * 1000)}
+
+
+class _DatabaseTunnel:
+    def __init__(self, maxsize=200):
+        import queue
+        import threading
+        self.queue = queue.Queue(maxsize=maxsize)
+        self.dropped = 0
+        self.written = 0
+        self.thread = threading.Thread(target=self._writer, daemon=True)
+        self.thread.start()
+
+    def record(self, command, ok, elapsed_ms):
+        event = {"command": command, "ok": bool(ok),
+                 "elapsed_ms": int(elapsed_ms)}
+        try:
+            self.queue.put_nowait(event)
+        except Exception:
+            self.dropped += 1
+
+    def _writer(self):
+        import queue as queue_module
+        while True:
+            try:
+                first = self.queue.get(timeout=1)
+            except queue_module.Empty:
+                continue
+            batch = [first]
+            while len(batch) < 20:
+                try:
+                    batch.append(self.queue.get_nowait())
+                except queue_module.Empty:
+                    break
+            try:
+                self._write(batch)
+            finally:
+                for _ in batch:
+                    self.queue.task_done()
+
+    def _write(self, batch):
+        rows = []
+        for event in batch:
+            level = "info" if event["ok"] else "error"
+            context = json.dumps(event, separators=(",", ":"))
+            rows.append(
+                "INSERT INTO institute_log_event "
+                "(surface, \"level\", event_type, message_sanitized, "
+                "context_json) VALUES ('operator', "
+                + _database_literal(level, 30)
+                + ", 'catalog_action', "
+                + _database_literal(event["command"], 80)
+                + ", JSON(" + _database_literal(context, 1000) + "));")
+        result = _database_run("\n".join(rows) + "\nCOMMIT;",
+                               timeout=10)
+        if result.get("ok"):
+            self.written += len(batch)
+        else:
+            self.dropped += len(batch)
+
+    def flush(self, timeout=2.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.queue.empty():
+                return True
+            time.sleep(0.05)
+        return self.queue.empty()
+
+
+_DATABASE_TUNNEL = None
+
+
+def _database_tunnel():
+    global _DATABASE_TUNNEL
+    if _DATABASE_TUNNEL is None and _database_configured():
+        _DATABASE_TUNNEL = _DatabaseTunnel()
+    return _DATABASE_TUNNEL
+
+
 def _database_profile_answers():
     result = _database_run("""
 SELECT COALESCE(JSON_ARRAYAGG(
@@ -6725,6 +7101,10 @@ def main(argv: list | None = None) -> int:
         print(USAGE, end="", file=sys.stderr)
         return 2
     cdp = None
+    tunnel_commands = ("spy", "find", "act", "watch", "desktop",
+                       "desktop_find", "desktop_act", "desktop_set",
+                       "surface_run", "resume_swap", "job_search")
+    tunnel_started = time.monotonic()
     try:
         if command == "targets":
             emit(targets(port, timeout))
@@ -6732,11 +7112,21 @@ def main(argv: list | None = None) -> int:
         if command in ("catalog", "desktop", "desktop_find",
                        "desktop_act", "desktop_set", "resume_swap",
                        "job_search", "dwb_scan_history",
-                       "security_kpi_event", "heal_image",
+                       "security_kpi_event", "database_status",
+                       "database_start", "heal_image",
                        "surface_run"):
-            return _dispatch(None, command, parsed, timeout)
-        cdp = Cdp(port, timeout, url_match)
-        return _dispatch(cdp, command, parsed, timeout)
+            code = _dispatch(None, command, parsed, timeout)
+        else:
+            cdp = Cdp(port, timeout, url_match)
+            code = _dispatch(cdp, command, parsed, timeout)
+        if command in tunnel_commands:
+            tunnel = _database_tunnel()
+            if tunnel is not None:
+                tunnel.record(
+                    command, code == 0,
+                    int((time.monotonic() - tunnel_started) * 1000))
+                tunnel.flush(timeout=2.0)
+        return code
     except CdpError as exc:
         emit({"ok": False, "error": exc.as_dict()})
         return 1
@@ -7028,6 +7418,14 @@ def _dispatch(cdp, command, parsed, timeout):
         action = ("security_kpi_counts" if payload["kind"] == "counts"
                   else "record_security_kpi_event")
         result = _database_call(action, payload)
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "database_status":
+        result = database_status()
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "database_start":
+        result = database_start(parsed["database_boot"]["timeout_s"])
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "surface_run":
