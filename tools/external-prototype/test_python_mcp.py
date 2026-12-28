@@ -2090,6 +2090,13 @@ class DatabaseBootTests(unittest.TestCase):
         self.assertIn("catalog_action", joined)
         self.assertIn("act", joined)
 
+    def test_foreground_restore_never_unmaximizes(self):
+        source = pathlib.Path(cdp.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("if (IsIconic(hwnd)) ShowWindow(hwnd, 9);"), 3)
+        self.assertEqual(source.count("else if (IsZoomed(hwnd)) ShowWindow(hwnd, 3);"), 3)
+        self.assertNotIn("SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 1366, 727", source)
+        self.assertNotIn("SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1366, 727", source)
+
 
 if __name__ == "__main__":
     unittest.main()

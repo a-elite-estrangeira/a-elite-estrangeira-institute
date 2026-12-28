@@ -696,6 +696,8 @@ public static class NativeMouse {
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
   public static void SwitchDesktop(bool right) {
     byte key = right ? (byte)0x27 : (byte)0x25;
@@ -709,9 +711,18 @@ public static class NativeMouse {
   }
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Rect { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
   public static void MoveOffscreen(IntPtr hwnd) {
+    Rect rect;
+    int width = 1366, height = 727;
+    if (GetWindowRect(hwnd, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top) {
+      width = rect.Right - rect.Left;
+      height = rect.Bottom - rect.Top;
+    }
     ShowWindow(hwnd, 4);
-    SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, 1366, 727, 0x0010);
+    SetWindowPos(hwnd, IntPtr.Zero, -32000, -32000, width, height, 0x0010);
   }
   [ComImport, Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A")]
   public class VirtualDesktopManager {}
@@ -738,8 +749,15 @@ public static class NativeMouse {
     if (OnCurrentDesktop(hwnd)) {
       MoveOffscreen(hwnd);
     } else {
+      Rect rect;
+      int x = 0, y = 0, width = 1366, height = 727;
+      if (GetWindowRect(hwnd, out rect) && rect.Right > rect.Left && rect.Bottom > rect.Top) {
+        width = rect.Right - rect.Left;
+        height = rect.Bottom - rect.Top;
+        if (rect.Left > -10000 && rect.Top > -10000) { x = rect.Left; y = rect.Top; }
+      }
       ShowWindow(hwnd, 4);
-      SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1366, 727, 0x0010);
+      SetWindowPos(hwnd, IntPtr.Zero, x, y, width, height, 0x0010);
     }
   }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr hwnd, uint msg, IntPtr w, string l);
@@ -750,7 +768,9 @@ public static class NativeMouse {
     uint curThread = GetCurrentThreadId();
     bool attached = false;
     if (fgThread != curThread) attached = AttachThreadInput(curThread, fgThread, true);
-    ShowWindow(hwnd, 9);
+    if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
+    else if (IsZoomed(hwnd)) ShowWindow(hwnd, 3);
+    else ShowWindow(hwnd, 5);
     BringWindowToTop(hwnd);
     bool ok = SetForegroundWindow(hwnd);
     if (attached) AttachThreadInput(curThread, fgThread, false);
@@ -1475,13 +1495,17 @@ public static class NativeClick {
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
   public static bool ForceForeground(IntPtr hwnd) {
     IntPtr fg = GetForegroundWindow();
     uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero);
     uint curThread = GetCurrentThreadId();
     bool attached = false;
     if (fgThread != curThread) attached = AttachThreadInput(curThread, fgThread, true);
-    ShowWindow(hwnd, 9);
+    if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
+    else if (IsZoomed(hwnd)) ShowWindow(hwnd, 3);
+    else ShowWindow(hwnd, 5);
     BringWindowToTop(hwnd);
     bool ok = SetForegroundWindow(hwnd);
     if (attached) AttachThreadInput(curThread, fgThread, false);
@@ -2472,13 +2496,17 @@ public static class NativeMouse {
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
   public static bool ForceForeground(IntPtr hwnd) {
     IntPtr fg = GetForegroundWindow();
     uint fgThread = GetWindowThreadProcessId(fg, IntPtr.Zero);
     uint curThread = GetCurrentThreadId();
     bool attached = false;
     if (fgThread != curThread) attached = AttachThreadInput(curThread, fgThread, true);
-    ShowWindow(hwnd, 9);
+    if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
+    else if (IsZoomed(hwnd)) ShowWindow(hwnd, 3);
+    else ShowWindow(hwnd, 5);
     BringWindowToTop(hwnd);
     bool ok = SetForegroundWindow(hwnd);
     if (attached) AttachThreadInput(curThread, fgThread, false);
