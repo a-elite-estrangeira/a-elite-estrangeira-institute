@@ -1,3 +1,3 @@
 # Groups
 
-Index of groups.
+Index of groups. No group is declared yet.
