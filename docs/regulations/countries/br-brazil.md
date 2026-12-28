@@ -1,9 +1,17 @@
 # Brazil (BR)
 
-Status: declared. Brazil home version, written in full: [../brazil.md](../brazil.md).
+**Key judgment:** Brazil is declared and governed by the linked declaration, and no capability runs here on another country's declaration.
 
-Capability switches for this country are governed by
-that declaration. Language of record, sector rules and
-transfer route are verified per engagement and recorded
-here before client work begins. No capability runs in
-this country on another country's declaration.
+## State
+
+Status: declared. Brazil home version, written in full: [../brazil.md](../brazil.md). Capability switches for this country are governed by that declaration.
+
+## Before operating
+
+Verify per engagement and record here before client work begins:
+
+- language of record
+- sector rules
+- transfer route
+
+**Confidence and gaps:** High confidence in the declared status and in the linked declaration as the governing record for Brazil; what remains to verify is the per-engagement record above, including any variation named in the status line, before client work begins.

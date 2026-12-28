@@ -1,5 +1,7 @@
 # Operations Index
 
+**Key judgment:** This index is the single entry point for Institute operations, grouping governance, detection and response, operation, the nine product charters and the living skeleton.
+
 Single entry point for the Institute operations. Naming rules live in [NAMING.md](../NAMING.md).
 
 ## Governance and charter
@@ -73,3 +75,5 @@ tools are only tools (`tools/operator`, provisioning, iso).
   persona, `IDENTITY.md` name and identity, `USER.md` owner,
   `MEMORY.md` curated memory, `TOOLS.md` local notes,
   `HEARTBEAT.md` periodic checks.
+
+**Confidence and gaps:** High confidence in the index as the map of the governed set, because every governed document is linked from its group. Gap: index completeness depends on new documents being added here when created; no automated check is recorded in this document. Owner: the owner.

@@ -1,6 +1,8 @@
 # SOP Catalog
 
-Catalog of standard operating procedures and their governed definitions.
+**Key judgment:** Twelve procedures are catalogued as existing, and the seven detailed below share one pattern: redacted output, recorded state, and no pretense of delivery or confirmation. A procedure not in this catalog is not governed.
+
+## Catalog
 
 | Procedure | Level | Exists |
 |---|---|---|
@@ -19,51 +21,30 @@ Catalog of standard operating procedures and their governed definitions.
 
 ## Parser failure
 
-The scan never fails on one file. Unreadable files are skipped, files over
-the size cap and files past the scan deadline are counted as skipped, and
-the scan log records files, lines, skipped large and skipped deadline.
-The operator sees counts only; raw values stay redacted by design.
+The scan never fails on one file. Unreadable files are skipped, files over the size cap and files past the scan deadline are counted as skipped, and the scan log records files, lines, skipped large and skipped deadline. The operator sees counts only; raw values stay redacted by design.
 
 ## Notification
 
-Notification is the redacted dispatch payload: hash, category, severity,
-state, derived status, SLA, pre-decided action, owner, acknowledgement and
-transition timestamps. Without a configured destination the dispatch
-returns not configured instead of pretending delivery. Severity response
-times: critical 15 minutes, high 1 hour, medium 4 hours, low 24 hours.
+Notification is the redacted dispatch payload: hash, category, severity, state, derived status, SLA, pre-decided action, owner, acknowledgement and transition timestamps. Without a configured destination the dispatch returns not configured instead of pretending delivery. Severity response times: critical 15 minutes, high 1 hour, medium 4 hours, low 24 hours.
 
 ## Revocation
 
-The lifecycle is observed, validated, correlated, notified, revocation
-requested, revoked, swept, eradicated, monitored for recurrence. The
-pre-decided action comes from severity: revoke session, force reset,
-notify owner or record. Critical revocation is pre-authorized; incident
-declaration, external notification and legal hold require the owner.
-Confirmation comes from the provider response, never from testing a
-captured session.
+The lifecycle is observed, validated, correlated, notified, revocation requested, revoked, swept, eradicated, monitored for recurrence. The pre-decided action comes from severity: revoke session, force reset, notify owner or record. Critical revocation is pre-authorized; incident declaration, external notification and legal hold require the owner. Confirmation comes from the provider response, never from testing a captured session.
 
 ## Sibling sweep
 
-Detections are grouped by type over the scanned folder, and correlation
-pivots run by account, domain, source, matrix or infrastructure on hash
-and redacted metadata. A confirmed case sweeps its siblings in the same
-group before the case closes.
+Detections are grouped by type over the scanned folder, and correlation pivots run by account, domain, source, matrix or infrastructure on hash and redacted metadata. A confirmed case sweeps its siblings in the same group before the case closes.
 
 ## Recurrence check
 
-Eradicated cases move to monitored for recurrence. Every new taxonomy
-name, family rule or fingerprint triggers a retrohunt over the permitted
-catalog and registry, and retroactive findings carry the rule version.
+Eradicated cases move to monitored for recurrence. Every new taxonomy name, family rule or fingerprint triggers a retrohunt over the permitted catalog and registry, and retroactive findings carry the rule version.
 
 ## Retention and legal hold
 
-Raw matrix copies stay outside the repository. The repository holds
-names, types, counts, hashes and redacted results. Legal hold suspends
-deletion until released by the owner; deletion requires owner instruction.
+Raw matrix copies stay outside the repository. The repository holds names, types, counts, hashes and redacted results. Legal hold suspends deletion until released by the owner; deletion requires owner instruction.
 
 ## Metric review
 
-Time to validate, notify and revoke are computed from the recorded
-transition timestamps against detected_at, always with sample size,
-window and a quality counter metric: false positives, reopened alerts
-and recurrence within window.
+Time to validate, notify and revoke are computed from the recorded transition timestamps against detected_at, always with sample size, window and a quality counter metric: false positives, reopened alerts and recurrence within window.
+
+**Confidence and gaps:** Moderate confidence. Seven procedures are detailed; five catalogued procedures — intake and quarantine, hash/dedupe/custody, unknown file type triage, fingerprint and convergence, new source cataloguing — are listed as existing without detail in this document. Gap: detail or a pointer per listed procedure. Owner: the owner.

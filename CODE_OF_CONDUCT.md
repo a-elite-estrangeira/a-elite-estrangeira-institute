@@ -1,6 +1,6 @@
 # Philosophy of the Institute
 
-Sovereignty is the capacity to sustain one's own existence. Freedom is the greatest good. Self-mastery is its condition. Fulfillment is its concrete expression. Community is the voluntary multiplication of individual capacity.
+**Key judgment:** Sovereignty is the capacity to sustain one's own existence — freedom is the greatest good, self-mastery is its condition, fulfillment is its concrete expression, and community is the voluntary multiplication of individual capacity.
 
 No lord stands above us. Ours is the symbol of the consciousness that refused to kneel, of knowledge sought despite prohibition, of the body freed from shame and of identity deliberately constructed.
 
@@ -12,7 +12,9 @@ We are our own gods, and as beneficent deities we can offer love to those who de
 
 ## Our Principles
 
-The individual's life belongs to them. No deity, family, tradition, institution, leader, or majority holds automatic authority over their conscience, their body, and their destiny.
+The individual's life belongs to them; no authority over conscience or body is automatic.
+
+No deity, family, tradition, institution, leader, or majority holds automatic authority over their conscience, their body, and their destiny.
 
 Truth must not be subordinated to comfort, faith, convenience, or pride. Freedom is the power to choose which impulses will be satisfied, postponed, transformed, or refused. The individual does not control everything that happens to them, but they answer for what they choose to do about it.
 
@@ -24,7 +26,7 @@ These stones are not revealed commandments. They are principles to guide decisio
 
 ## What Guides Our Coexistence
 
-Belonging without ceasing to be an individual. The community exists to complement formation, multiply capacities, protect chosen bonds, and create opportunities for collaboration.
+Belonging without ceasing to be an individual: the community exists to complement formation, multiply capacities, protect chosen bonds, and create opportunities for collaboration.
 
 A Elite Estrangeira is a mutual admiration society. Participants must treat each other with respect and support each other's endeavors.
 
@@ -48,6 +50,8 @@ The only house rule is: participants must refrain from publicly attacking or ant
 
 ## Expected Behavior
 
+Reciprocal sovereignty, practiced daily:
+
 - Respect the reciprocal sovereignty of each participant
 - Fulfill commitments and protect confidentiality
 - Do not sabotage and do not exploit vulnerabilities
@@ -69,6 +73,8 @@ The only house rule is: participants must refrain from publicly attacking or ant
 - Do not bother anyone in open territory; if someone bothers you, ask them to stop; if they do not stop, walk away
 
 ## Unacceptable Behavior
+
+What breaks sovereignty — one's own or another's — is unacceptable:
 
 - Using A Elite Estrangeira to facilitate illicit activities
 - Harassing, intimidating, or exploiting other people
@@ -92,6 +98,8 @@ Loyalty means fulfilling commitments, protecting confidentiality, not sabotaging
 
 ## The Sins to Avoid
 
+Seven failures of sovereignty, named so they can be refused:
+
 - Stupidity — the cardinal sin. Learn to see through the tricks and do not allow yourself to be stupid.
 - Pretentiousness — empty posturing without delivering results.
 - Solipsism — projecting your reactions onto others and expecting them to perceive things as you do.
@@ -110,7 +118,10 @@ Criteria exist to protect people, data, trust, resources, and projects. Selectiv
 
 ## Enforcement
 
-Violations of this Code of Conduct can be reported to the direction of A Elite Estrangeira through the project's contact channels. Participation is voluntary. Any participant can leave at any time. The direction can remove whoever violates these rules.
+Participation is voluntary, and removal is the direction's to decide. Violations of this Code of Conduct can be reported to the direction of A Elite Estrangeira through the project's contact channels. Any participant can leave at any time. The direction can remove whoever violates these rules.
 
 Grounds for removal: not practicing the principles and/or engaging in illegal activity; false statements about affiliation or identity; criminal conviction; child abuse, which is a crime and grounds for automatic removal without reinstatement; public attacks on other participants.
 
+## Confidence and gaps
+
+Confidence is high in the principles and rules as declared, because they state the institute's own terms for belonging and leave. The gap is application: no document decides a concrete case in advance, and enforcement rests with the direction through the project's contact channels, case by case.

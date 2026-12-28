@@ -1,5 +1,7 @@
 # Automation Authority
 
+**Key judgment:** Automation authority is tiered: classification, severity, enrichment, correlation and export run without a human; critical revocation runs under pre-authorization; incident declaration, external notification, legal hold and mode change require a human. Every automated action is logged, reversible where reversal is possible, and measured for false positives, so speed never outruns audit.
+
 What runs automatically, what needs pre-authorization, and what requires a human.
 
 Automated without human: classification, severity, enrichment, correlation, export.
@@ -461,3 +463,9 @@ with it, not only inside a panel.
   folder and the daily log; one governed synchronization
   brings the skeleton between copies by hash. None is
   claimed before it runs.
+
+## Rival explanations and unknowns
+
+The rival reading is that surface automation is a collection of unrelated tools. The record contradicts it: one element catalog, one five-phase cycle and one sense-act-verify rule govern institute pages, embedded surfaces and native windows alike. Unknowns remain declared where they sit: desktop families beyond UIA, the actionable-element picker and governed skeleton synchronization are future work in ROADMAP.md, not claimed capability here. Owner for each: the owner.
+
+**Confidence and gaps:** Moderate to high confidence. The authority tiers, catalog counts, operator commands and database rules are stated as operating behavior with verification after each action; confidence is lower where behavior depends on external surfaces that can change without notice. Gaps: no false-positive rate is recorded in this document, and future items named above are not built yet. Owner: the owner.
