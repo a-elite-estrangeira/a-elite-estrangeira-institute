@@ -34,14 +34,16 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
   let preference = "dark";
   try {
     const saved = window.localStorage.getItem("zeit-theme") || window.localStorage.getItem(storageKey);
-    if (saved === "dark" || saved === "light" || saved === "dark") preference = saved;
+    if (saved === "system" || saved === "dark" || saved === "light") preference = saved;
   } catch (_) {}
   function applyTheme() {
-    const resolved = preference === "dark"
-      ? "dark"
+    const resolved = preference === "system"
+      ? (media && media.matches ? "dark" : "light")
       : preference;
     root.classList.toggle("dark-theme", resolved === "dark");
     root.classList.toggle("light-theme", resolved === "light");
+    root.classList.toggle("dark", resolved === "dark");
+    root.classList.toggle("light", resolved === "light");
     root.style.colorScheme = resolved;
     root.style.backgroundColor = resolved === "dark" ? "#000" : "#fff";
     document.querySelectorAll(".elite-pricing-scope, .elite-sales-scope, .elite-enterprise-scope").forEach(function (el) {
@@ -53,11 +55,11 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
     radios.forEach(function (radio) { radio.checked = radio.value === preference; });
   }
   applyTheme();
-  try { document.cookie = storageKey + "=" + preference + "; path=/; max-age=31536000; samesite=lax"; } catch (_) {}
+  try { document.cookie = storageKey + "=" + (preference === "system" ? (media && media.matches ? "dark" : "light") : preference) + "; path=/; max-age=31536000; samesite=lax"; } catch (_) {}
   const syncedScopes = new WeakSet();
   function syncNewScopes() {
-    const resolved = preference === "dark"
-      ? "dark"
+    const resolved = preference === "system"
+      ? (media && media.matches ? "dark" : "light")
       : preference;
     document.querySelectorAll(".elite-pricing-scope, .elite-sales-scope, .elite-enterprise-scope").forEach(function (el) {
       if (syncedScopes.has(el)) return;
@@ -101,9 +103,9 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
       fieldset.addEventListener("change", function (event) {
         const target = event.target;
         if (!(target instanceof HTMLInputElement) || !target.checked) return;
-        if (!["dark", "light", "dark"].includes(target.value)) return;
+        if (!["system", "dark", "light"].includes(target.value)) return;
         preference = target.value;
-        try { window.localStorage.setItem(storageKey, preference); document.cookie = storageKey + "=" + preference + "; path=/; max-age=31536000; samesite=lax"; } catch (_) {}
+        try { window.localStorage.setItem("zeit-theme", preference); window.localStorage.setItem(storageKey, preference); document.cookie = storageKey + "=" + (preference === "system" ? (media && media.matches ? "dark" : "light") : preference) + "; path=/; max-age=31536000; samesite=lax"; } catch (_) {}
         applyTheme();
       });
     }
@@ -126,7 +128,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
     connect();
   }
   if (media) {
-    const syncSystem = function () { if (preference === "dark") applyTheme(); };
+    const syncSystem = function () { if (preference === "system") applyTheme(); };
     if (media.addEventListener) media.addEventListener("change", syncSystem);
     else if (media.addListener) media.addListener(syncSystem);
   }
@@ -134,7 +136,7 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
   function resyncFromStorage() {
     let saved = null;
     try { saved = window.localStorage.getItem("zeit-theme") || window.localStorage.getItem(storageKey); } catch (_) {}
-    if (saved === "dark" || saved === "light" || saved === "dark") preference = saved;
+    if (saved === "system" || saved === "dark" || saved === "light") preference = saved;
     applyTheme();
   }
   window.EliteThemeResync = resyncFromStorage;
