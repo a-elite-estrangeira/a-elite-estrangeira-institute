@@ -318,7 +318,7 @@ append-only record remains the supporting ring during migration.
   events, questions, current profile answers, answers given per
   application and tracker snapshots are structured tables with
   indexes by lookup use. The schema lives in
-  `tools/database/career/schema.sql`.
+  `priv/repo/migrations/career_schema.sql`.
 - Before applying, the operator consults current profile answers.
   A years-of-experience answer therefore comes from declared
   history with its basis, not from loose memory. Each application

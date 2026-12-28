@@ -3881,16 +3881,16 @@ def database_start(timeout_s=240):
             "elapsed_ms": elapsed()}
 
 
-DATABASE_SCHEMA_FILES = ("career/schema.sql", "security/schema.sql",
-                         "dwb/schema.sql", "courses/schema.sql")
+DATABASE_SCHEMA_FILES = ("career_schema.sql", "security_schema.sql",
+                         "dwb_schema.sql", "courses_schema.sql")
 
 
 def _database_schema_dir():
     configured = os.environ.get("DATABASE_SCHEMA_DIR", "")
     candidates = [configured] if configured else []
     here = pathlib.Path(__file__).resolve()
-    candidates.append(str(here.parent.parent / "database"))
-    candidates.append(str(here.parent.parent.parent / "tools" / "database"))
+    candidates.append(str(here.parent.parent.parent / "priv" / "repo"
+                          / "migrations"))
     for candidate in candidates:
         if candidate and os.path.isdir(candidate):
             return candidate
