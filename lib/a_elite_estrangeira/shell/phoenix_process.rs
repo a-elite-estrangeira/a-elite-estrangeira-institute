@@ -5,7 +5,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use crate::shell::util::{flush_log, log};
+use crate::shell::shell_log::{flush_log, log};
 use crate::shell::constants::*;
 
 pub(crate) static PHOENIX_CHILD: Mutex<Option<Child>> = Mutex::new(None);

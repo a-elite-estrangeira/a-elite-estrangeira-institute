@@ -17,7 +17,7 @@ use crate::shell::ipc::{
 };
 use crate::shell::scripts::{ERROR_HTML, TELEGRAM_CLONE_JS};
 use crate::shell::security::{delete_marker_file, read_marker_file, write_marker_file};
-use crate::shell::util::unix_now;
+use crate::shell::shell_log::unix_now;
 use crate::shell::webviews::{
     BROWSER_ARGS, LINKEDIN_SESSION_JS, LINKEDIN_URL, TELEGRAM_URL,
     linkedin_navigation_allowed, profile_base_dir, telegram_navigation_allowed,

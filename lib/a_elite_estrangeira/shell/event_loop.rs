@@ -11,7 +11,7 @@ use crate::shell::constants::*;
 use crate::shell::embedded_brave::{classify_title, imported_profile_dir, EmbeddedBrave};
 use crate::shell::overlay::{apply_overlay_region, invalidate_overlay_region};
 use crate::shell::phoenix_process::stop_phoenix_global;
-use crate::shell::util::{js_escape, log};
+use crate::shell::shell_log::{js_escape, log};
 use crate::shell::webviews::*;
 
 const SCROLL_COALESCE_WINDOW: Duration = Duration::from_millis(32);

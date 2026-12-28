@@ -19,7 +19,7 @@ use crate::shell::ipc::*;
 use crate::shell::phoenix_process::*;
 use crate::shell::scripts::{DRAG_NOTICE_JS, PAGE_JS};
 use crate::shell::security::*;
-use crate::shell::util::{log, request_id};
+use crate::shell::shell_log::{log, request_id};
 use crate::shell::webviews::*;
 
 fn send_coalesced(

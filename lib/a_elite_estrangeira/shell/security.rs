@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use crate::shell::util::{log, unix_now};
+use crate::shell::shell_log::{log, unix_now};
 use crate::shell::phoenix_process::stop_phoenix_global;
 use crate::shell::classification::*;
 use crate::shell::constants::*;

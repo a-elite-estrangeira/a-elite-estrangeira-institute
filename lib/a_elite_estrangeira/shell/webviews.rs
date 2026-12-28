@@ -11,7 +11,7 @@ use wry::{NewWindowResponse, PermissionKind, PermissionResponse, ProxyConfig, Re
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
 use crate::shell::scripts::*;
-use crate::shell::util::log;
+use crate::shell::shell_log::log;
 
 pub(crate) fn with_browser_args<'a>(builder: WebViewBuilder<'a>, args: String) -> WebViewBuilder<'a> {
     #[cfg(windows)]

@@ -11,6 +11,6 @@ pub(crate) mod overlay;
 pub(crate) mod phoenix_process;
 pub(crate) mod scripts;
 pub(crate) mod security;
-pub(crate) mod util;
+pub(crate) mod shell_log;
 pub(crate) mod webviews;
 pub(crate) mod win32;

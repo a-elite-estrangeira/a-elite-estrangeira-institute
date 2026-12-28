@@ -1,5 +1,5 @@
 use std::process::{Command, Stdio};
-use crate::shell::util::log;
+use crate::shell::shell_log::log;
 use crate::shell::constants::*;
 use crate::shell::crypto::{ct_eq, fingerprint_v1_from_parts, fingerprint_v2_from_parts, hmac_sha256_hex};
 
