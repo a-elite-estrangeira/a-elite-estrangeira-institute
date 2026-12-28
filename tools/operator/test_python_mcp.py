@@ -21,7 +21,7 @@ def load(name):
     return module
 
 
-server = load("server")
+server = load("operator_server")
 cdp = load("cdp")
 catalog = load("element_catalog")
 
