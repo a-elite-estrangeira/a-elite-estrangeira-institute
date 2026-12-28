@@ -29,22 +29,6 @@ html.dark-theme::-webkit-scrollbar-thumb {
 }
 
 
-.navigation-menu_menuSubLink__jde_U .navigation-menu_icon__xsndA {
-  position: relative;
-}
-.navigation-menu_menuSubLink__jde_U .elite-star-icon {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  opacity: 0;
-  pointer-events: none;
-}
-.navigation-menu_menuSubLink__jde_U:hover .navigation-menu_icons__8b2lC > .navigation-menu_icon__xsndA:first-child > svg:first-of-type {
-  opacity: 0;
-}
-.navigation-menu_menuSubLink__jde_U:hover .elite-star-icon {
-  opacity: 1;
-}
 
 
 html, body {
