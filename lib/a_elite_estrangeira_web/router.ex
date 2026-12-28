@@ -54,6 +54,8 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/v1/database/actions", Api.V1.DatabaseController, :run_action
     get "/v1/filesystem-watch", Api.V1.FilesystemWatchController, :index
     post "/v1/filesystem-watch/actions", Api.V1.FilesystemWatchController, :run_action
+    get "/v1/skeleton", Api.V1.SkeletonController, :index
+    post "/v1/skeleton/actions", Api.V1.SkeletonController, :run_action
   end
 
   scope "/api/v1/admin/access", AEliteEstrangeiraWeb do
