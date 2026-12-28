@@ -1,3 +1,3 @@
 # MEMORY.md
 
-Memória longa curada.
+Curated long-term memory.

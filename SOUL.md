@@ -1,3 +1,3 @@
 # SOUL.md
 
-Persona: como falar, tom, postura.
+Persona: how to speak, tone, posture.

@@ -1,3 +1,3 @@
 # IDENTITY.md
 
-Nome e identidade do agente.
+Agent name and identity.

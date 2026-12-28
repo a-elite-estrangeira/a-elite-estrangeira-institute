@@ -1,3 +1,3 @@
 # TOOLS.md
 
-Notas locais de ferramentas.
+Local tool notes.

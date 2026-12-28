@@ -1,3 +1,3 @@
 # AGENTS.md
 
-Manual de operação: convenções e lições duráveis.
+Operation manual: durable conventions and lessons.

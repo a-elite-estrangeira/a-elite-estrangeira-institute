@@ -1,3 +1,3 @@
 # HEARTBEAT.md
 
-Batimento: o que checar periodicamente.
+Heartbeat: what to check periodically.

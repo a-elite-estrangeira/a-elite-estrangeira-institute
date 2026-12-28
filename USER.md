@@ -1,3 +1,3 @@
 # USER.md
 
-Quem é o dono, timezone, contexto.
+Who the owner is, timezone, context.
