@@ -5,6 +5,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLive do
 
   alias AEliteEstrangeira.BhvDirection
 
+  @impl true
   def mount(params, _session, socket) do
     direction = BhvDirection.direction(params["objective"])
 

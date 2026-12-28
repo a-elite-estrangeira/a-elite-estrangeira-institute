@@ -8,6 +8,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.CareerSession
 
+  @impl true
   def mount(params, _session, socket) do
     direction = CareerSession.direction(params["objective"])
     to_discover = direction.to_discover
@@ -42,6 +43,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
     {:ok, socket}
   end
 
+  @impl true
   def handle_params(params, _uri, socket) do
     if socket.assigns.live_action == :files do
       {:noreply, load_explorer(socket, params["path"])}
@@ -50,6 +52,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
     end
   end
 
+  @impl true
   def handle_event("open_folder", %{"path" => path}, socket) do
     {:noreply, load_explorer(socket, path)}
   end
@@ -132,6 +135,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
     end
   end
 
+  @impl true
   def handle_info(:check_session, socket) do
     check = BrowserProfileImport.check_session()
 

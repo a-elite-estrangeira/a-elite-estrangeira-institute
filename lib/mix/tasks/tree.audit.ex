@@ -1,9 +1,13 @@
 defmodule Mix.Tasks.Tree.Audit do
   @moduledoc false
+
+  @shortdoc "Audits the project tree for residue and divergence"
+
   use Mix.Task
 
   @skip ~w(_build deps target browser-data .git node_modules __pycache__)
 
+  @impl Mix.Task
   def run(_args) do
     root = File.cwd!()
     files = walk(root, root)

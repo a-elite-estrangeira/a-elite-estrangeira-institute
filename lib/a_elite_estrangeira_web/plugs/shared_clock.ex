@@ -1,6 +1,8 @@
 defmodule AEliteEstrangeiraWeb.Plugs.SharedClock do
   @moduledoc false
 
+  @behaviour Plug
+
   import Plug.Conn
 
   @periods_ms [1_200, 2_400, 4_800, 5_700]
@@ -10,8 +12,10 @@ defmodule AEliteEstrangeiraWeb.Plugs.SharedClock do
   @excluded_selector "header, nav, [role=\"banner\"], [role=\"navigation\"], [data-profile-banner], [class*=\"banner\"], [class*=\"navigation\"], [class*=\"pill\"]"
   @meta_name "shared-clock"
 
+  @impl true
   def init(opts), do: opts
 
+  @impl true
   def call(conn, _opts) do
     anchor_ms = System.system_time(:millisecond)
 

@@ -23,6 +23,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     "Mission Mode"
   ]
 
+  @impl true
   def mount(_params, _session, socket) do
     url = "https://muse.ai"
 
@@ -102,6 +103,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     }
   end
 
+  @impl true
   def handle_event("load_url", %{"url" => url}, socket) do
     url = normalize_url(url)
 
@@ -336,6 +338,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     end
   end
 
+  @impl true
   def handle_info({:mission_backend_action, "configure", params}, socket) do
     handle_event("monitor_update", params, socket)
   end

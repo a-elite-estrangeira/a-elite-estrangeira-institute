@@ -7,8 +7,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsAppLeadsLive do
 
   embed_templates "*.html"
 
+  @impl true
   def render(assigns), do: illuminati_whatsapp_leads_live(assigns)
 
+  @impl true
   def mount(_params, _session, socket) do
     overview = Workspace.overview()
 
@@ -24,6 +26,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsAppLeadsLive do
      )}
   end
 
+  @impl true
   def handle_event("toggle_automation", %{"kind" => kind, "id" => id}, socket) do
     key =
       case kind do

@@ -1,6 +1,8 @@
 defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
   @moduledoc false
 
+  @behaviour Plug
+
   import Plug.Conn
 
   @cookie "site-theme"
@@ -8,8 +10,10 @@ defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
   @preferences ["dark", "light"]
   @default "dark"
 
+  @impl true
   def init(opts), do: opts
 
+  @impl true
   def call(conn, _opts) do
     conn = fetch_cookies(conn)
     preference = preference(conn.cookies[@cookie] || conn.cookies[@legacy_cookie])

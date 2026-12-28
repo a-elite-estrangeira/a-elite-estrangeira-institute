@@ -18,6 +18,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   @max_file_size 10_485_760
   @scan_deadline_ms 60_000
 
+  @impl true
   def mount(_params, session, socket) do
     socket =
       if connected?(socket) do
@@ -71,6 +72,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
     end
   end
 
+  @impl true
   def handle_event("navigate", %{"path" => path}, socket) do
     path = normalize_path(path)
 
