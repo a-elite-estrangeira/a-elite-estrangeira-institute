@@ -1,6 +1,8 @@
 defmodule AEliteEstrangeira.AccessControl do
 
-  alias AEliteEstrangeira.{Alerts, EtsRegistry}
+  require Logger
+
+  alias AEliteEstrangeira.{Alerts, EtsRegistry, OperatorTool}
 
   @registry EtsRegistry
   @default_ttl_ms 3_600_000
@@ -9,6 +11,7 @@ defmodule AEliteEstrangeira.AccessControl do
   @audit_dedupe_ttl_ms 60_000
   @member_grant_ttl_ms 420_000
   @max_identifier_bytes 256
+  @kpi_record_timeout_ms 15_000
   @kpi_events ~w(grant_issued grant_expired screen_locked screen_unlocked
                  session_paused session_resumed copy_denied
                  export_gate_denied export_gate_approved admin_block)
@@ -125,7 +128,7 @@ defmodule AEliteEstrangeira.AccessControl do
     with {:ok, identifier} <- normalize_identifier(account_id) do
       ttl = min(ttl_ms || @member_grant_ttl_ms, @member_grant_ttl_ms)
       result = put_entry("grant", identifier, ttl, "member_grant")
-      if match?({:ok, _}, result), do: record_kpi("grant_issued")
+      if match?({:ok, _}, result), do: record_kpi("grant_issued", account_id: identifier)
       result
     end
   end
@@ -142,7 +145,7 @@ defmodule AEliteEstrangeira.AccessControl do
   def lock_screen(account_id, ttl_ms \\ nil) do
     with {:ok, identifier} <- normalize_identifier(account_id) do
       result = put_entry("screen_lock", identifier, ttl_ms, "screen_lock")
-      if match?({:ok, _}, result), do: record_kpi("screen_locked")
+      if match?({:ok, _}, result), do: record_kpi("screen_locked", account_id: identifier)
       result
     end
   end
@@ -151,7 +154,7 @@ defmodule AEliteEstrangeira.AccessControl do
   def unlock_screen(account_id) do
     with {:ok, identifier} <- normalize_identifier(account_id) do
       result = delete_entry("screen_lock", identifier, "screen_unlock")
-      if match?({:ok, _}, result), do: record_kpi("screen_unlocked")
+      if match?({:ok, _}, result), do: record_kpi("screen_unlocked", account_id: identifier)
       result
     end
   end
@@ -163,7 +166,7 @@ defmodule AEliteEstrangeira.AccessControl do
   def pause_account(account_id, ttl_ms \\ nil) do
     with {:ok, identifier} <- normalize_identifier(account_id) do
       result = put_entry("pause", identifier, ttl_ms, "session_pause")
-      if match?({:ok, _}, result), do: record_kpi("session_paused")
+      if match?({:ok, _}, result), do: record_kpi("session_paused", account_id: identifier)
       result
     end
   end
@@ -172,7 +175,7 @@ defmodule AEliteEstrangeira.AccessControl do
   def resume_account(account_id) do
     with {:ok, identifier} <- normalize_identifier(account_id) do
       result = delete_entry("pause", identifier, "session_resume")
-      if match?({:ok, _}, result), do: record_kpi("session_resumed")
+      if match?({:ok, _}, result), do: record_kpi("session_resumed", account_id: identifier)
       result
     end
   end
@@ -189,13 +192,16 @@ defmodule AEliteEstrangeira.AccessControl do
     end
   end
 
-  @spec record_kpi(binary()) :: :ok
-  def record_kpi(event) when event in @kpi_events do
+  @spec record_kpi(binary(), keyword()) :: :ok
+  def record_kpi(event, opts \\ [])
+
+  def record_kpi(event, opts) when event in @kpi_events do
     EtsRegistry.incr(@registry, "ac:kpi:" <> event)
+    persist_kpi(event, opts)
     :ok
   end
 
-  def record_kpi(_event), do: :ok
+  def record_kpi(_event, _opts), do: :ok
 
   @spec security_kpi() :: map()
   def security_kpi do
@@ -203,6 +209,95 @@ defmodule AEliteEstrangeira.AccessControl do
       {event, EtsRegistry.count(@registry, "ac:kpi:" <> event)}
     end)
   end
+
+  @spec security_kpi_payload(binary(), keyword()) :: map()
+  def security_kpi_payload(event, opts \\ []) do
+    %{
+      kind: "record",
+      event_type: event,
+      member_ref_hash: member_ref_hash(Keyword.get(opts, :account_id)),
+      surface: kpi_surface(Keyword.get(opts, :surface)),
+      occurred_at: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
+  end
+
+  @spec security_kpi_persisted(keyword()) :: {:ok, map()} | {:error, term()}
+  def security_kpi_persisted(opts \\ []) do
+    if Keyword.get(opts, :enabled, database_configured?()) do
+      runner = Keyword.get(opts, :runner, &OperatorTool.run/3)
+
+      case runner.("security_kpi_event", %{kind: "counts"}, @kpi_record_timeout_ms) do
+        {:ok, %{"ok" => true, "counts" => counts}} when is_map(counts) ->
+          {:ok,
+           Map.new(@kpi_events, fn event ->
+             {event, kpi_count(Map.get(counts, event))}
+           end)}
+
+        {:ok, result} ->
+          {:error, result}
+
+        {:error, reason} ->
+          {:error, reason}
+      end
+    else
+      {:error, :database_not_configured}
+    end
+  rescue
+    error -> {:error, Exception.message(error)}
+  end
+
+  defp persist_kpi(event, opts) do
+    if Keyword.get(opts, :enabled, database_configured?()) do
+      payload = security_kpi_payload(event, opts)
+      runner = Keyword.get(opts, :runner, &OperatorTool.run/3)
+
+      if Keyword.get(opts, :sync, false) do
+        run_kpi_record(runner, payload)
+      else
+        Task.start(fn -> run_kpi_record(runner, payload) end)
+      end
+    end
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  defp run_kpi_record(runner, payload) do
+    case runner.("security_kpi_event", payload, @kpi_record_timeout_ms) do
+      {:ok, %{"ok" => true}} ->
+        :ok
+
+      _other ->
+        Logger.warning("security kpi record failed event=#{payload.event_type}")
+        :error
+    end
+  rescue
+    _ ->
+      Logger.warning("security kpi record error event=#{payload.event_type}")
+      :error
+  end
+
+  defp database_configured? do
+    System.get_env("ELITE_DATABASE_DISABLED") != "1" and
+      System.get_env("ELITE_DATABASE_SERVICE") not in [nil, ""]
+  end
+
+  defp member_ref_hash(account_id) do
+    case normalize_identifier(account_id) do
+      {:ok, identifier} -> subject_hash("account", identifier)
+      {:error, _} -> nil
+    end
+  end
+
+  defp kpi_surface(surface) when is_binary(surface) do
+    if Regex.match?(~r/^[a-z0-9_]{1,60}$/, surface), do: surface, else: nil
+  end
+
+  defp kpi_surface(_surface), do: nil
+
+  defp kpi_count(value) when is_integer(value) and value > 0, do: value
+  defp kpi_count(_value), do: 0
 
   defp state_present?(kind, account_id) do
     case normalize_identifier(account_id) do

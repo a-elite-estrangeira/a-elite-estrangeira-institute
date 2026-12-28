@@ -343,24 +343,26 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   end
 
   defp dissemination_gate(socket) do
+    kpi_opts = [account_id: socket.assigns[:account_id], surface: "dwb_monitoring"]
+
     cond do
       AccessControl.access_state(socket.assigns[:account_id]) != :active ->
-        AccessControl.record_kpi("export_gate_denied")
-        AccessControl.record_kpi("copy_denied")
+        AccessControl.record_kpi("export_gate_denied", kpi_opts)
+        AccessControl.record_kpi("copy_denied", kpi_opts)
         {:error, "Access is locked or paused"}
 
       socket.assigns.folder == nil ->
-        AccessControl.record_kpi("export_gate_denied")
+        AccessControl.record_kpi("export_gate_denied", kpi_opts)
         {:error, "Scan a folder first"}
 
       true ->
         case Phases.gate(socket.assigns.integrity, socket.assigns.verification) do
           :ok ->
-            AccessControl.record_kpi("export_gate_approved")
+            AccessControl.record_kpi("export_gate_approved", kpi_opts)
             :ok
 
           {:error, reasons} ->
-            AccessControl.record_kpi("export_gate_denied")
+            AccessControl.record_kpi("export_gate_denied", kpi_opts)
             {:error, "Blocked: " <> Enum.join(reasons, " ")}
         end
     end

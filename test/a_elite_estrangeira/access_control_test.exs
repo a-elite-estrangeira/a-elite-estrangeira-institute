@@ -135,4 +135,101 @@ defmodule AEliteEstrangeira.AccessControlTest do
     assert after_kpi["session_paused"] == before["session_paused"] + 1
     assert after_kpi["copy_denied"] == before["copy_denied"] + 1
   end
+
+  test "kpi payload carries hash and surface only, never the account" do
+    account_id = unique_id("kpi-member")
+
+    payload =
+      AccessControl.security_kpi_payload("screen_locked",
+        account_id: account_id,
+        surface: "dwb_monitoring"
+      )
+
+    assert payload.kind == "record"
+    assert payload.event_type == "screen_locked"
+    assert payload.member_ref_hash =~ ~r/^[a-f0-9]{64}$/
+    assert payload.surface == "dwb_monitoring"
+    refute inspect(payload) =~ account_id
+
+    anonymous = AccessControl.security_kpi_payload("copy_denied")
+    assert anonymous.member_ref_hash == nil
+    assert anonymous.surface == nil
+
+    invalid =
+      AccessControl.security_kpi_payload("copy_denied", surface: "Bad Surface!")
+
+    assert invalid.surface == nil
+  end
+
+  test "record_kpi persists through the operator and survives its failure" do
+    parent = self()
+    before = AccessControl.security_kpi()
+
+    assert :ok =
+             AccessControl.record_kpi("admin_block",
+               account_id: unique_id("kpi-admin"),
+               surface: "mission_control",
+               enabled: true,
+               sync: true,
+               runner: fn command, payload, _timeout ->
+                 send(parent, {:kpi_record, command, payload})
+                 {:ok, %{"ok" => true}}
+               end
+             )
+
+    assert_received {:kpi_record, "security_kpi_event", payload}
+    assert payload.event_type == "admin_block"
+    assert payload.member_ref_hash =~ ~r/^[a-f0-9]{64}$/
+    assert AccessControl.security_kpi()["admin_block"] ==
+             before["admin_block"] + 1
+
+    assert :ok =
+             AccessControl.record_kpi("grant_expired",
+               enabled: true,
+               sync: true,
+               runner: fn _, _, _ -> raise "database down" end
+             )
+
+    assert AccessControl.security_kpi()["grant_expired"] ==
+             before["grant_expired"] + 1
+
+    assert :ok =
+             AccessControl.record_kpi("grant_expired",
+               enabled: false,
+               sync: true,
+               runner: fn _, _, _ -> raise "must not run" end
+             )
+
+    assert :ok =
+             AccessControl.record_kpi("unknown_event",
+               enabled: true,
+               sync: true,
+               runner: fn _, _, _ -> raise "must not run" end
+             )
+  end
+
+  test "persisted kpi counts merge defaults and report failure" do
+    assert {:ok, counts} =
+             AccessControl.security_kpi_persisted(
+               enabled: true,
+               runner: fn command, payload, _timeout ->
+                 assert command == "security_kpi_event"
+                 assert payload == %{kind: "counts"}
+                 {:ok, %{"ok" => true, "counts" => %{"copy_denied" => 3}}}
+               end
+             )
+
+    assert counts["copy_denied"] == 3
+    assert counts["screen_locked"] == 0
+    assert map_size(counts) == 10
+
+    assert {:error, "down"} =
+             AccessControl.security_kpi_persisted(
+               enabled: true,
+               runner: fn _, _, _ -> {:error, "down"} end
+             )
+
+    assert {:error, :database_not_configured} =
+             AccessControl.security_kpi_persisted(enabled: false)
+  end
 end

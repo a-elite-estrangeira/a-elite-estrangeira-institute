@@ -1867,6 +1867,49 @@ class JobSearchTests(unittest.TestCase):
                                 "status": "PENDING_REVOCATION"}]}))
         self.assertIn("UPDATE dwb_detection", state)
 
+    def test_security_kpi_event_validation_and_sql(self):
+        digest = "a" * 64
+        cleaned = cdp.validate_security_kpi_event({
+            "event_type": "screen_locked", "member_ref_hash": digest,
+            "surface": "dwb_monitoring",
+            "occurred_at": "2026-12-28T06:20:00Z",
+            "member": "raw-account"})
+        self.assertNotIn("raw-account", str(cleaned))
+        sql = cdp._database_security_kpi_sql(cleaned)
+        self.assertIn("INSERT INTO security_kpi_event", sql)
+        self.assertIn("'screen_locked'", sql)
+        self.assertNotIn("raw-account", sql)
+        anonymous = cdp.validate_security_kpi_event(
+            {"event_type": "copy_denied"})
+        self.assertIsNone(anonymous["member_ref_hash"])
+        self.assertIn("NULL", cdp._database_security_kpi_sql(anonymous))
+        self.assertEqual(
+            cdp.validate_security_kpi_event({"kind": "counts"}),
+            {"kind": "counts"})
+        for bad in ({"event_type": "lock"},
+                    {"event_type": "copy_denied",
+                     "member_ref_hash": "raw-account"},
+                    {"event_type": "copy_denied",
+                     "surface": "Bad Surface"},
+                    {"kind": "wipe"},
+                    {"event_type": "copy_denied",
+                     "occurred_at": "yesterday"}):
+            with self.assertRaises(ValueError):
+                cdp.validate_security_kpi_event(bad)
+        payload = base64.b64encode(json.dumps(
+            {"kind": "counts"}).encode()).decode()
+        parsed = cdp._validate_args("security_kpi_event", [payload])
+        self.assertEqual(parsed["security_kpi_event"], {"kind": "counts"})
+        with mock.patch.object(cdp, "_database_run", return_value={
+                "ok": True, "elapsed_ms": 7,
+                "output": json.dumps({"copy_denied": 2})}):
+            result = cdp._database_call("security_kpi_counts",
+                                        {"kind": "counts"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["counts"]["copy_denied"], 2)
+        self.assertEqual(result["counts"]["screen_locked"], 0)
+        self.assertEqual(len(result["counts"]), 10)
+
     def test_application_cap_respected(self):
         jobs = [{"title": f"Elixir Engineer {position}",
                  "company": f"Company{position}", "easy": True,

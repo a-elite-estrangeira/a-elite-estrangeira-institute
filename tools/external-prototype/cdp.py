@@ -50,6 +50,7 @@ commands:
   resume_swap <base64-json>    swap resume files in rings, JSONL events
   job_search <base64-json>     search jobs and apply in rings, JSONL events
   dwb_scan_history <base64-json> record scan history counts in the database
+  security_kpi_event <base64-json> record or count security kpi events
   surface_run <base64-json>    run surface steps, verify each on disk
   heal_image <template.png> [top_n]  ranked template matches (pure python)
   cursor_on | cursor_off       virtual cursor overlay
@@ -75,7 +76,7 @@ COMMANDS = {
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
     "desktop_set": (2, 2), "resume_swap": (1, 1), "job_search": (1, 1),
-    "dwb_scan_history": (1, 1),
+    "dwb_scan_history": (1, 1), "security_kpi_event": (1, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
     "avatar_test": (0, 0), "avatar_test2": (0, 0),
@@ -209,6 +210,16 @@ def _validate_args(command: str, args: list) -> dict:
         except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
             raise ValueError(f"dwb_scan_history argument is not base64 JSON: {exc}")
         parsed["dwb_scan_history"] = validate_dwb_scan_history(payload)
+    elif command == "security_kpi_event":
+        _check_text_arg("security_kpi_event argument", args[0],
+                        MAX_EXPRESSION_CHARS)
+        try:
+            payload = json.loads(base64.b64decode(
+                args[0], validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(
+                f"security_kpi_event argument is not base64 JSON: {exc}")
+        parsed["security_kpi_event"] = validate_security_kpi_event(payload)
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
         parsed["text"] = (_check_text_arg("text", args[1], 500)
@@ -4191,6 +4202,78 @@ def _database_dwb_scan_history_sql(payload):
         "SELECT 'ELITE_DATABASE_OK' FROM dual;")
 
 
+SECURITY_KPI_EVENTS = {
+    "grant_issued", "grant_expired", "screen_locked", "screen_unlocked",
+    "session_paused", "session_resumed", "copy_denied",
+    "export_gate_denied", "export_gate_approved", "admin_block",
+}
+
+
+def validate_security_kpi_event(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("security_kpi_event payload must be an object")
+    kind = payload.get("kind", "record")
+    if kind not in ("record", "counts"):
+        raise ValueError("security_kpi_event kind not allowed")
+    if kind == "counts":
+        return {"kind": "counts"}
+    event_type = payload.get("event_type")
+    if event_type not in SECURITY_KPI_EVENTS:
+        raise ValueError("security_kpi_event event_type not allowed")
+    member_ref_hash = payload.get("member_ref_hash")
+    if member_ref_hash is not None and (
+            not isinstance(member_ref_hash, str)
+            or not re.fullmatch(r"[a-f0-9]{64}", member_ref_hash)):
+        raise ValueError(
+            "security_kpi_event member_ref_hash must be a sha256 hex hash")
+    surface = payload.get("surface")
+    if surface is not None and (
+            not isinstance(surface, str)
+            or not re.fullmatch(r"[a-z0-9_]{1,60}", surface)):
+        raise ValueError("security_kpi_event surface not allowed")
+    occurred_at = payload.get("occurred_at")
+    if occurred_at is not None and (
+            not isinstance(occurred_at, str)
+            or not re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}",
+                            occurred_at)):
+        raise ValueError(
+            "security_kpi_event occurred_at must be an ISO timestamp")
+    return {"kind": "record", "event_type": event_type,
+            "member_ref_hash": member_ref_hash, "surface": surface,
+            "occurred_at": occurred_at[:32] if occurred_at else None}
+
+
+def _database_security_kpi_sql(payload):
+    return (
+        "INSERT INTO security_kpi_event "
+        "(event_type, member_ref_hash, surface, occurred_at) VALUES ("
+        f"{_database_literal(payload['event_type'], 60)}, "
+        f"{_database_literal(payload.get('member_ref_hash'), 64)}, "
+        f"{_database_literal(payload.get('surface'), 100)}, "
+        f"{_database_timestamp(payload.get('occurred_at'))});\n"
+        "COMMIT;\nSELECT 'ELITE_DATABASE_OK' FROM dual;")
+
+
+def _database_security_kpi_counts():
+    result = _database_run("""
+SELECT COALESCE(JSON_OBJECTAGG(event_type VALUE cnt RETURNING CLOB),
+  TO_CLOB('{}'))
+FROM (SELECT event_type, COUNT(*) AS cnt
+      FROM security_kpi_event GROUP BY event_type);
+""")
+    if not result.get("ok"):
+        return result
+    try:
+        counts = json.loads(result.get("output") or "{}")
+    except ValueError as exc:
+        return {"ok": False, "error": f"database kpi parse: {exc}",
+                "elapsed_ms": result.get("elapsed_ms")}
+    cleaned = {name: int(counts.get(name) or 0)
+               for name in sorted(SECURITY_KPI_EVENTS)}
+    return {"ok": True, "counts": cleaned,
+            "elapsed_ms": result.get("elapsed_ms")}
+
+
 def _database_call(action, payload):
     if action == "profile_answers":
         return _database_profile_answers()
@@ -4200,6 +4283,10 @@ def _database_call(action, payload):
         result = _database_run(_database_tracker_sql(payload))
     elif action == "record_dwb_scan_history":
         result = _database_run(_database_dwb_scan_history_sql(payload))
+    elif action == "record_security_kpi_event":
+        result = _database_run(_database_security_kpi_sql(payload))
+    elif action == "security_kpi_counts":
+        return _database_security_kpi_counts()
     elif action == "record_navigation":
         sql = _database_navigation_sql(payload)
         if not sql:
@@ -6644,7 +6731,8 @@ def main(argv: list | None = None) -> int:
             return 0
         if command in ("catalog", "desktop", "desktop_find",
                        "desktop_act", "desktop_set", "resume_swap",
-                       "job_search", "dwb_scan_history", "heal_image",
+                       "job_search", "dwb_scan_history",
+                       "security_kpi_event", "heal_image",
                        "surface_run"):
             return _dispatch(None, command, parsed, timeout)
         cdp = Cdp(port, timeout, url_match)
@@ -6933,6 +7021,13 @@ def _dispatch(cdp, command, parsed, timeout):
     elif command == "dwb_scan_history":
         result = _database_call("record_dwb_scan_history",
                                 parsed["dwb_scan_history"])
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "security_kpi_event":
+        payload = parsed["security_kpi_event"]
+        action = ("security_kpi_counts" if payload["kind"] == "counts"
+                  else "record_security_kpi_event")
+        result = _database_call(action, payload)
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "surface_run":
