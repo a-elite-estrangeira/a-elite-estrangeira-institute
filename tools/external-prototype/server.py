@@ -9,12 +9,12 @@ import threading
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
-HELPER = os.environ.get("ELITE_AGENT_HELPER") or str(BASE_DIR / "agent.py")
+HELPER = os.environ.get("AGENT_HELPER") or str(BASE_DIR / "agent.py")
 CDP_HELPER = os.environ.get("ILLUMINATI_CDP_HELPER") or str(BASE_DIR / "cdp.py")
 CDP_PYTHON = (os.environ.get("ILLUMINATI_CDP_PYTHON")
               or (sys.executable if os.name == "nt" else "python"))
 try:
-    TIMEOUT = float(os.environ.get("ELITE_AGENT_TIMEOUT", "150"))
+    TIMEOUT = float(os.environ.get("AGENT_TIMEOUT", "150"))
     if TIMEOUT <= 0:
         TIMEOUT = 150.0
 except ValueError:
@@ -261,14 +261,14 @@ def handle(message: dict) -> dict | None:
         return _result(mid, {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "elite-windows-agent",
+            "serverInfo": {"name": "windows-agent",
                            "version": "0.1.0"}})
     if method == "ping":
         return _result(mid, {})
     if method == "tools/list":
         return _result(mid, {"tools": [
             {"name": name,
-             "description": "Elite Windows Agent tool " + name,
+             "description": "Windows Agent tool " + name,
              "inputSchema": TOOL_SCHEMAS[name]}
             for name in TOOLS]})
     if method == "tools/call":

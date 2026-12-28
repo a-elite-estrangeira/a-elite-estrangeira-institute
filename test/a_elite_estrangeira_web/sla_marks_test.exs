@@ -7,13 +7,13 @@ defmodule AEliteEstrangeiraWeb.SlaMarksTest do
     config = SlaMarks.config()
     assert config["firstFrameGlobal"] == "__sla_first_frame"
     assert config["firstHeartbeatGlobal"] == "__sla_first_heartbeat"
-    assert config["backoffGlobal"] == "__eliteBackoff"
+    assert config["backoffGlobal"] == "__backoff"
 
     js = SlaMarks.js()
     assert js =~ "__sla_first_frame"
     assert js =~ "__sla_first_heartbeat"
-    assert js =~ "__eliteBackoff"
-    refute js =~ "__ELITE_CONFIG__"
+    assert js =~ "__backoff"
+    refute js =~ "__SITE_CONFIG__"
   end
 
   test "retry decision is only the retry status below the attempt ceiling" do

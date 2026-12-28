@@ -9,7 +9,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
       |> get(~p"/illuminati-bhv-telegram")
       |> html_response(200)
 
-    assert html =~ ~s(data-elite-layout="original")
+    assert html =~ ~s(data-layout="original")
     assert html =~ "<main"
     assert html =~ ~s(class="w-full px-0")
     assert html =~ ~s(id="telegram-internal")

@@ -30,7 +30,7 @@ defmodule AEliteEstrangeira.Whatsapp.WorkspaceTest do
     path =
       Path.join(
         System.tmp_dir!(),
-        "elite-whatsapp-workspace-#{:erlang.unique_integer([:positive])}.json"
+        "whatsapp-workspace-#{:erlang.unique_integer([:positive])}.json"
       )
 
     on_exit(fn -> File.rm(path) end)
@@ -58,7 +58,7 @@ defmodule AEliteEstrangeira.Whatsapp.WorkspaceTest do
     path =
       Path.join(
         System.tmp_dir!(),
-        "elite-whatsapp-workspace-#{:erlang.unique_integer([:positive])}.json"
+        "whatsapp-workspace-#{:erlang.unique_integer([:positive])}.json"
       )
 
     on_exit(fn -> File.rm(path) end)

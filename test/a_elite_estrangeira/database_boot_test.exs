@@ -4,13 +4,13 @@ defmodule AEliteEstrangeira.DatabaseBootTest do
   alias AEliteEstrangeira.DatabaseBoot
 
   setup do
-    previous = System.get_env("ELITE_DATABASE_SERVICE")
-    System.put_env("ELITE_DATABASE_SERVICE", "TESTPDB1")
+    previous = System.get_env("DATABASE_SERVICE")
+    System.put_env("DATABASE_SERVICE", "TESTPDB1")
 
     on_exit(fn ->
       if previous,
-        do: System.put_env("ELITE_DATABASE_SERVICE", previous),
-        else: System.delete_env("ELITE_DATABASE_SERVICE")
+        do: System.put_env("DATABASE_SERVICE", previous),
+        else: System.delete_env("DATABASE_SERVICE")
     end)
 
     :ok
@@ -110,19 +110,19 @@ defmodule AEliteEstrangeira.DatabaseBootTest do
   test "registry value parses from user environment output" do
     output =
       "\r\nHKEY_CURRENT_USER\\Environment\r\n" <>
-        "    ELITE_DATABASE_SERVICE    REG_SZ    TESTPDB1\r\n"
+        "    DATABASE_SERVICE    REG_SZ    TESTPDB1\r\n"
 
     assert DatabaseBoot.parse_registry_value(
              output,
-             "ELITE_DATABASE_SERVICE"
+             "DATABASE_SERVICE"
            ) == "TESTPDB1"
 
-    assert DatabaseBoot.parse_registry_value(output, "ELITE_DATABASE_CLIENT") ==
+    assert DatabaseBoot.parse_registry_value(output, "DATABASE_CLIENT") ==
              nil
   end
 
   test "unconfigured database stays disabled without calling the operator" do
-    System.delete_env("ELITE_DATABASE_SERVICE")
+    System.delete_env("DATABASE_SERVICE")
     runner = fn _, _, _ -> raise "must not be called" end
     name = :"database_boot_#{System.unique_integer([:positive])}"
     {:ok, pid} = DatabaseBoot.start_link(name: name, runner: runner)

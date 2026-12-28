@@ -7,7 +7,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
     path =
       Path.join(
         System.tmp_dir!(),
-        "elite-whatsapp-live-#{:erlang.unique_integer([:positive])}.json"
+        "whatsapp-live-#{:erlang.unique_integer([:positive])}.json"
       )
 
     Application.put_env(:a_elite_estrangeira, :whatsapp_state_path, path)

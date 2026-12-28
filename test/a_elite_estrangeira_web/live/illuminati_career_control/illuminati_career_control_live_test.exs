@@ -9,7 +9,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
       |> get(~p"/illuminati-career-control")
       |> html_response(200)
 
-    assert html =~ ~s(data-elite-layout="original")
+    assert html =~ ~s(data-layout="original")
     assert html =~ "<main"
     assert html =~ ~s(class="w-full px-0")
     assert html =~ ~s(id="linkedin-internal")
@@ -179,6 +179,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLiveTest do
              "remove_import",
              "generate_resumes",
              "swap_resumes",
+             "search_jobs",
+             "apply_jobs",
              "list_files",
              "select_file",
              "clear_selection"

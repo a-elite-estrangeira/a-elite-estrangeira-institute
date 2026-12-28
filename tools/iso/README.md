@@ -10,8 +10,8 @@ without redesigning it.
 - The original installation media, unmodified except for the answer
   file at the root: `autounattend.xml` from this folder.
 - `tools/provisioning/provision.ps1`, copied to
-  `C:\elite\tools\provisioning\provision.ps1` on the target (for
-  example through `$OEM$\$1\elite\tools\provisioning\` in the image
+  `C:\institute\tools\provisioning\provision.ps1` on the target (for
+  example through `$OEM$\$1\institute\tools\provisioning\` in the image
   layout). The answer file calls it at first logon.
 - The institute itself, installed after provisioning, the same way
   it is installed today.
@@ -35,7 +35,7 @@ and reversible; the image is only the vehicle.
 1. Extract the original ISO to a working folder outside the repo.
 2. Copy `autounattend.xml` to the root of that folder.
 3. Copy `tools/provisioning/provision.ps1` into
-   `$OEM$\$1\elite\tools\provisioning\` inside the working folder.
+   `$OEM$\$1\institute\tools\provisioning\` inside the working folder.
 4. Rebuild a bootable ISO with `oscdimg` from the Windows ADK
    (UEFI boot entry `efi\microsoft\boot\efisys.bin`), writing the
    output outside the repo. `*.iso` and the build output folder are

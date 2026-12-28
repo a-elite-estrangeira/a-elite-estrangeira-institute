@@ -7,7 +7,7 @@ defmodule AEliteEstrangeira.BrowserProfileImportTest do
     root =
       Path.join(
         System.tmp_dir!(),
-        "elite-browser-import-#{System.unique_integer([:positive])}"
+        "browser-import-#{System.unique_integer([:positive])}"
       )
 
     source = Path.join(root, "User Data")

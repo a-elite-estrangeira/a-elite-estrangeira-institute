@@ -72,7 +72,7 @@ defmodule AEliteEstrangeiraWeb.BrowserOpenerHookTest do
     js = BrowserOpenerHook.js()
 
     assert js =~ "data-book-run-toggle"
-    assert js =~ "elite-book-run-v1"
+    assert js =~ "book-run-v1"
     assert js =~ "INTAKE_READY"
   end
 
@@ -80,7 +80,7 @@ defmodule AEliteEstrangeiraWeb.BrowserOpenerHookTest do
     js = BrowserOpenerHook.js()
 
     assert js =~
-             ~r/insertBefore\(\s*[A-Za-z_$][\w$]*[Bb]ook[\w$]*\s*,\s*[A-Za-z_$][\w$]*(?:[Cc]ookie|[Tt]oggle)[\w$]*\s*\)/
+             ~r/insertBefore\(\s*bookToggle\s*,\s*cookieToggle\s*\)/
   end
 
   test "js/0 scopes Ask AI selectors to the panel and dedupes book toggles" do
@@ -110,18 +110,18 @@ defmodule AEliteEstrangeiraWeb.BrowserOpenerHookTest do
     js = BrowserOpenerHook.js()
 
     assert js =~ "data-telegram-toggle"
-    assert js =~ "elite-telegram-mode"
-    assert js =~ ~r/insertBefore\(\s*eliteTelegramToggle\s*,\s*anchor\s*\)/
-    assert js =~ "eliteTelegramEnsureToggle(panel)"
+    assert js =~ "telegram-mode"
+    assert js =~ ~r/insertBefore\(\s*telegramToggle\s*,\s*anchor\s*\)/
+    assert js =~ "telegramEnsureToggle(panel)"
   end
 
   test "js/0 keeps cookie, book and telegram modes exclusive" do
     js = BrowserOpenerHook.js()
 
-    assert js =~ ~s|panel.classList.remove("elite-telegram-mode")|
-    assert js =~ ~s|panel.classList.toggle("elite-telegram-mode")|
-    assert js =~ ~s|panel.classList.toggle("elite-cookie-mode")|
-    assert js =~ ~s|panel.classList.add("elite-book-mode")|
+    assert js =~ ~s|panel.classList.remove("telegram-mode")|
+    assert js =~ ~s|panel.classList.toggle("telegram-mode")|
+    assert js =~ ~s|panel.classList.toggle("cookie-mode")|
+    assert js =~ ~s|panel.classList.add("book-mode")|
   end
 
   test "js/0 dedupes telegram toggles and scopes selectors to the panel" do

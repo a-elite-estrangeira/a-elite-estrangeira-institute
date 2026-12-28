@@ -73,13 +73,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
     print(json.dumps({"ok": True, "rings": 3, "attached": [payload["files"][0].split("/")[-1], payload["files"][1].split("/")[-1]], "elapsed": 1.5}))
     """)
 
-    previous = System.get_env("ELITE_OPERATOR_TOOL")
-    System.put_env("ELITE_OPERATOR_TOOL", tool)
+    previous = System.get_env("OPERATOR_TOOL")
+    System.put_env("OPERATOR_TOOL", tool)
 
     on_exit(fn ->
       if previous,
-        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
-        else: System.delete_env("ELITE_OPERATOR_TOOL")
+        do: System.put_env("OPERATOR_TOOL", previous),
+        else: System.delete_env("OPERATOR_TOOL")
     end)
 
     conn = post(conn, "/api/v1/career-control/actions", %{"action" => "swap_resumes"})
@@ -99,13 +99,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
     File.mkdir_p!(dir)
     File.write!(tool, "import json\nprint(json.dumps({'ok': False, 'error': 'no surface'}))\n")
 
-    previous = System.get_env("ELITE_OPERATOR_TOOL")
-    System.put_env("ELITE_OPERATOR_TOOL", tool)
+    previous = System.get_env("OPERATOR_TOOL")
+    System.put_env("OPERATOR_TOOL", tool)
 
     on_exit(fn ->
       if previous,
-        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
-        else: System.delete_env("ELITE_OPERATOR_TOOL")
+        do: System.put_env("OPERATOR_TOOL", previous),
+        else: System.delete_env("OPERATOR_TOOL")
     end)
 
     conn = post(conn, "/api/v1/career-control/actions", %{"action" => "swap_resumes"})
@@ -151,13 +151,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
     print(json.dumps({"ok": True, "route": "external", "rings": [], "attached": "chosen-second.pdf", "elapsed_ms": 10}))
     """)
 
-    previous = System.get_env("ELITE_OPERATOR_TOOL")
-    System.put_env("ELITE_OPERATOR_TOOL", tool)
+    previous = System.get_env("OPERATOR_TOOL")
+    System.put_env("OPERATOR_TOOL", tool)
 
     on_exit(fn ->
       if previous,
-        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
-        else: System.delete_env("ELITE_OPERATOR_TOOL")
+        do: System.put_env("OPERATOR_TOOL", previous),
+        else: System.delete_env("OPERATOR_TOOL")
     end)
 
     conn = post(build_conn(), "/api/v1/career-control/actions", %{"action" => "swap_resumes"})
@@ -195,13 +195,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlControllerTest do
       "elapsed_ms": 42}))
     """)
 
-    previous = System.get_env("ELITE_OPERATOR_TOOL")
-    System.put_env("ELITE_OPERATOR_TOOL", tool)
+    previous = System.get_env("OPERATOR_TOOL")
+    System.put_env("OPERATOR_TOOL", tool)
 
     on_exit(fn ->
       if previous,
-        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
-        else: System.delete_env("ELITE_OPERATOR_TOOL")
+        do: System.put_env("OPERATOR_TOOL", previous),
+        else: System.delete_env("OPERATOR_TOOL")
     end)
 
     conn = post(conn, "/api/v1/career-control/actions", %{"action" => "search_jobs"})

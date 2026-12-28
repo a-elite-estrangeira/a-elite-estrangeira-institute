@@ -88,9 +88,30 @@ if ($choice -match 'txtfile|Notepad|notepad') {
     Set-RegValue 'HKCU:\Software\Classes\.txt' '(Default)' 'txtfile' 'String'
 }
 
+# Legacy environment names: copy the value to the name without the
+# decorative prefix, then remove the old name. Product-identity names
+# stay. Second run finds nothing to migrate.
+$envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+if ($envKey) {
+    foreach ($legacyName in @($envKey.GetValueNames())) {
+        if ($legacyName -match '^ELITE_(?!ESTRANGEIRA_)(.+)$') {
+            $newName = $Matches[1]
+            $value = [Environment]::GetEnvironmentVariable($legacyName, 'User')
+            if ($null -ne $value -and
+                -not [Environment]::GetEnvironmentVariable($newName, 'User')) {
+                [Environment]::SetEnvironmentVariable($newName, $value, 'User')
+            }
+            [Environment]::SetEnvironmentVariable($legacyName, $null, 'User')
+            Write-Output "CHANGED env $legacyName -> $newName (migrated)"
+            $script:Changed++
+        }
+    }
+    $envKey.Close()
+}
+
 # Operator environment.
-Set-UserEnv 'ELITE_CDP_PORT' '9222'
-Set-UserEnv 'ELITE_CYCLE_STATE' 'D:\A Elite Estrangeira\cycle-state.json'
+Set-UserEnv 'CDP_PORT' '9222'
+Set-UserEnv 'CYCLE_STATE' 'D:\A Elite Estrangeira\cycle-state.json'
 
 # Local database born with the institute: the application starts the
 # listener and instance services itself when they are stopped, so the
@@ -105,19 +126,19 @@ $instance = Get-Service -ErrorAction SilentlyContinue |
 $client = Get-Command sqlplus -ErrorAction SilentlyContinue
 if ($instance) {
     $sid = $instance.Name -replace '^.*Service', ''
-    Set-UserEnv 'ELITE_DATABASE_INSTANCE_SERVICE' $instance.Name
+    Set-UserEnv 'DATABASE_INSTANCE_SERVICE' $instance.Name
     if ($listener) {
-        Set-UserEnv 'ELITE_DATABASE_LISTENER_SERVICE' $listener.Name
+        Set-UserEnv 'DATABASE_LISTENER_SERVICE' $listener.Name
     }
     if (-not [Environment]::GetEnvironmentVariable(
-            'ELITE_DATABASE_SERVICE', 'User')) {
-        Set-UserEnv 'ELITE_DATABASE_SERVICE' ($sid + 'PDB1')
+            'DATABASE_SERVICE', 'User')) {
+        Set-UserEnv 'DATABASE_SERVICE' ($sid + 'PDB1')
     } else {
-        Write-Output "OK      env ELITE_DATABASE_SERVICE kept"
+        Write-Output "OK      env DATABASE_SERVICE kept"
         $script:Ok++
     }
     if ($client) {
-        Set-UserEnv 'ELITE_DATABASE_CLIENT' $client.Source
+        Set-UserEnv 'DATABASE_CLIENT' $client.Source
     }
 } else {
     Write-Output 'NOTE    local database instance service not found'

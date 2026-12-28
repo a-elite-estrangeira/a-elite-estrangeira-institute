@@ -25,7 +25,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLiveTest do
 
     scan_dir =
       System.tmp_dir!()
-      |> Path.join("a_elite_scan_#{System.unique_integer([:positive])}")
+      |> Path.join("a_scan_#{System.unique_integer([:positive])}")
       |> String.replace("\\", "/")
 
     File.rm_rf!(scan_dir)

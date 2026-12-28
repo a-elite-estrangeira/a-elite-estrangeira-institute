@@ -572,7 +572,7 @@ class DesktopScopedTests(unittest.TestCase):
                        "ConvertTo-Json -Depth 80",
                        "$request.branchCap", "$request.budget",
                        "$request.runtimeId", "childCount",
-                       "$env:ELITE_DESKTOP_ARG"):
+                       "$env:DESKTOP_ARG"):
             self.assertIn(marker, ps)
 
     def test_shallow_cache_recollects_deep_then_reuses_deep(self):
@@ -1990,7 +1990,7 @@ class DatabaseBootTests(unittest.TestCase):
 
     def test_database_start_already_ready_starts_nothing(self):
         with mock.patch.dict(os.environ,
-                             {"ELITE_DATABASE_SERVICE": "TESTPDB1"}), \
+                             {"DATABASE_SERVICE": "TESTPDB1"}), \
                 mock.patch.object(cdp, "_database_ready",
                                   return_value=True), \
                 mock.patch.object(cdp, "_database_ensure_schema",
@@ -2005,9 +2005,9 @@ class DatabaseBootTests(unittest.TestCase):
     def test_database_start_starts_services_then_ready(self):
         ready = iter([False, True])
         with mock.patch.dict(os.environ, {
-                "ELITE_DATABASE_SERVICE": "TESTPDB1",
-                "ELITE_DATABASE_LISTENER_SERVICE": "ListenerSvc",
-                "ELITE_DATABASE_INSTANCE_SERVICE": "InstanceSvc"}), \
+                "DATABASE_SERVICE": "TESTPDB1",
+                "DATABASE_LISTENER_SERVICE": "ListenerSvc",
+                "DATABASE_INSTANCE_SERVICE": "InstanceSvc"}), \
                 mock.patch.object(cdp, "_database_ready",
                                   side_effect=lambda **kw: next(ready)), \
                 mock.patch.object(cdp, "_database_service_state",
@@ -2024,7 +2024,7 @@ class DatabaseBootTests(unittest.TestCase):
 
     def test_database_start_unconfigured_declares_failure(self):
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith("ELITE_DATABASE")}
+               if not k.startswith("DATABASE")}
         with mock.patch.dict(os.environ, env, clear=True):
             result = cdp.database_start(60)
             status = cdp.database_status()
@@ -2073,7 +2073,7 @@ class DatabaseBootTests(unittest.TestCase):
     def test_tunnel_records_action_without_element_text(self):
         written = []
         with mock.patch.dict(os.environ,
-                             {"ELITE_DATABASE_SERVICE": "TESTPDB1"}), \
+                             {"DATABASE_SERVICE": "TESTPDB1"}), \
                 mock.patch.object(
                     cdp, "_database_run",
                     side_effect=lambda sql, timeout=10.0: (

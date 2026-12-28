@@ -34,7 +34,7 @@ commands:
   resize <width>x<height>      Emulation.setDeviceMetricsOverride (1-16384)
   screenshot <path.png>        Page.captureScreenshot to a PNG file
   hard_reload [selector]       cache-disabled reload, wait for complete
-  console                      print window.__eliteConsole buffer
+  console                      print window.__console buffer
   spy                          map surface elements by catalog role
   find <role> [text]           actionable elements of a role, optional text
   act <role> <text>            click by role+text, verify surface changed
@@ -60,12 +60,12 @@ commands:
   avatar_test | avatar_test2   legacy avatar/menu probes
 
 environment:
-  ELITE_CDP_PORT       loopback CDP port, default 9222 (1-65535)
-  ELITE_CDP_TIMEOUT    total deadline per CDP call, default 30 (0.1-300)
-  ELITE_CDP_URL_MATCH  only pick a page target whose URL contains this
-  ELITE_DESKTOP_CACHE_TTL    desktop branch cache seconds, default 30 (0=off)
-  ELITE_DESKTOP_CACHE_PATH   desktop branch cache file (default: system temp)
-  ELITE_DESKTOP_BRANCH_MAX_NODES  per-window node cap, default 1500
+  CDP_PORT       loopback CDP port, default 9222 (1-65535)
+  CDP_TIMEOUT    total deadline per CDP call, default 30 (0.1-300)
+  CDP_URL_MATCH  only pick a page target whose URL contains this
+  DESKTOP_CACHE_TTL    desktop branch cache seconds, default 30 (0=off)
+  DESKTOP_CACHE_PATH   desktop branch cache file (default: system temp)
+  DESKTOP_BRANCH_MAX_NODES  per-window node cap, default 1500
 """
 
 COMMANDS = {
@@ -116,31 +116,31 @@ def emit(value: object) -> None:
 
 
 def _env_port() -> int:
-    raw = os.environ.get("ELITE_CDP_PORT", "9222")
+    raw = os.environ.get("CDP_PORT", "9222")
     try:
         port = int(raw, 10)
     except (TypeError, ValueError):
-        raise ValueError(f"ELITE_CDP_PORT must be an integer, got {raw!r}")
+        raise ValueError(f"CDP_PORT must be an integer, got {raw!r}")
     if not 1 <= port <= 65535:
-        raise ValueError(f"ELITE_CDP_PORT out of range 1-65535: {port}")
+        raise ValueError(f"CDP_PORT out of range 1-65535: {port}")
     return port
 
 
 def _env_timeout() -> float:
-    raw = os.environ.get("ELITE_CDP_TIMEOUT", "30")
+    raw = os.environ.get("CDP_TIMEOUT", "30")
     try:
         timeout = float(raw)
     except (TypeError, ValueError):
-        raise ValueError(f"ELITE_CDP_TIMEOUT must be a number, got {raw!r}")
+        raise ValueError(f"CDP_TIMEOUT must be a number, got {raw!r}")
     if not math.isfinite(timeout) or not 0.1 <= timeout <= 300:
-        raise ValueError(f"ELITE_CDP_TIMEOUT out of range 0.1-300: {raw!r}")
+        raise ValueError(f"CDP_TIMEOUT out of range 0.1-300: {raw!r}")
     return timeout
 
 
 def _url_match() -> str:
-    match = os.environ.get("ELITE_CDP_URL_MATCH", "")
+    match = os.environ.get("CDP_URL_MATCH", "")
     if len(match) > 500:
-        raise ValueError("ELITE_CDP_URL_MATCH longer than 500 chars")
+        raise ValueError("CDP_URL_MATCH longer than 500 chars")
     return match
 
 
@@ -636,8 +636,8 @@ HEAL_JS = """((role, text, synonyms) => {
 })(%s, %s, %s)"""
 
 RECORD_JS = """(() => {
-  if (window.__eliteRecord) return "already";
-  window.__eliteRecord = [];
+  if (window.__record) return "already";
+  window.__record = [];
   const htmlRoles = %s;
   const inputRoles = %s;
   const ariaRoles = %s;
@@ -649,17 +649,17 @@ RECORD_JS = """(() => {
     return htmlRoles[tag] || "element";
   };
   const nameOf = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-  window.__eliteRecordClick = (event) => {
+  window.__recordClick = (event) => {
     const el = event.target.closest("button, a, input, select, textarea, [role]") || event.target;
-    window.__eliteRecord.push({ action: "click", role: roleOf(el), text: nameOf(el) });
+    window.__record.push({ action: "click", role: roleOf(el), text: nameOf(el) });
   };
-  window.__eliteRecordKey = (event) => {
+  window.__recordKey = (event) => {
     if (event.key === "Enter" || event.key === "Tab" || event.key === "Escape") {
-      window.__eliteRecord.push({ action: "key", key: event.key });
+      window.__record.push({ action: "key", key: event.key });
     }
   };
-  document.addEventListener("click", window.__eliteRecordClick, true);
-  document.addEventListener("keydown", window.__eliteRecordKey, true);
+  document.addEventListener("click", window.__recordClick, true);
+  document.addEventListener("keydown", window.__recordKey, true);
   return "recording";
 })()""" % (json.dumps(HTML_ROLES), json.dumps(INPUT_ROLES), json.dumps(ARIA_ROLES))
 
@@ -681,12 +681,12 @@ $OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 function EnsureMouse {
-if (-not ('EliteMouse' -as [type])) {
+if (-not ('NativeMouse' -as [type])) {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public static class EliteMouse {
+public static class NativeMouse {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -763,7 +763,7 @@ public static class EliteMouse {
 function RestoreForeground($previous) {
   try {
     if ($previous -and $previous -ne [IntPtr]::Zero) {
-      [EliteMouse]::ForceForeground([IntPtr]$previous) | Out-Null
+      [NativeMouse]::ForceForeground([IntPtr]$previous) | Out-Null
     }
   } catch { }
 }
@@ -781,7 +781,7 @@ function FocusTopWindow($el) {
     }
     $hwnd = $current.Current.NativeWindowHandle
     if ($hwnd -ne 0) {
-      [EliteMouse]::HideWindow([IntPtr]$hwnd)
+      [NativeMouse]::HideWindow([IntPtr]$hwnd)
     }
   } catch { }
 }
@@ -810,7 +810,7 @@ function TypeIntoElement($el, $value) {
   try {
     $hwnd = $el.Current.NativeWindowHandle
     if ($hwnd -ne 0) {
-      [EliteMouse]::SendMessage([IntPtr]$hwnd, 0x000C, [IntPtr]::Zero, [string]$value) | Out-Null
+      [NativeMouse]::SendMessage([IntPtr]$hwnd, 0x000C, [IntPtr]::Zero, [string]$value) | Out-Null
       Start-Sleep -Milliseconds 250
       return $true
     }
@@ -826,9 +826,9 @@ function TypeIntoElement($el, $value) {
     }
     $top = [IntPtr]$current.Current.NativeWindowHandle
     if ($top -eq [IntPtr]::Zero) { return $false }
-    [EliteMouse]::PostMessage($top, 0x0100, [IntPtr]0x41, [IntPtr]0x1E0001) | Out-Null
+    [NativeMouse]::PostMessage($top, 0x0100, [IntPtr]0x41, [IntPtr]0x1E0001) | Out-Null
     foreach ($ch in ([string]$value).ToCharArray()) {
-      [EliteMouse]::PostMessage($top, 0x0102, [IntPtr][int]$ch, [IntPtr]1) | Out-Null
+      [NativeMouse]::PostMessage($top, 0x0102, [IntPtr][int]$ch, [IntPtr]1) | Out-Null
       Start-Sleep -Milliseconds 15
     }
     Start-Sleep -Milliseconds 300
@@ -943,7 +943,7 @@ function SelectJobWindow($windowName, $rescore) {
       if ($w.Current.Name -like "*$windowName*") { $matching += $w }
     } catch { }
   }
-  $cachePath = Join-Path $env:TEMP 'elite-job-window.txt'
+  $cachePath = Join-Path $env:TEMP 'job-window.txt'
   if (Test-Path $cachePath) {
     try {
       $cachedHwnd = [int64](Get-Content $cachePath -Raw).Trim()
@@ -992,7 +992,7 @@ function SelectJobWindow($windowName, $rescore) {
       if ($w.Current.NativeWindowHandle -eq $cachedHwndValue) {
         $score += 5000
       }
-      if (-not [EliteMouse]::OnCurrentDesktop(
+      if (-not [NativeMouse]::OnCurrentDesktop(
           [IntPtr]$w.Current.NativeWindowHandle)) { $score += 1000 }
       foreach ($el in $all) {
         try {
@@ -1017,7 +1017,7 @@ function SelectJobWindow($windowName, $rescore) {
   if ($best) {
     EnsureMouse
     try {
-      [EliteMouse]::HideWindow(
+      [NativeMouse]::HideWindow(
         [IntPtr]$best.Current.NativeWindowHandle)
     } catch { }
     $script:JobWindowNodes = $bestNodes
@@ -1029,7 +1029,7 @@ function SelectJobWindow($windowName, $rescore) {
   return $best
 }
 $mode = $args[0]
-$text = $env:ELITE_DESKTOP_ARG
+$text = $env:DESKTOP_ARG
 if ($null -eq $text) { $text = $args[1] }
 if ($mode -eq 'list') {
   $windows = @()
@@ -1181,7 +1181,7 @@ if ($mode -eq 'list') {
     }
     if (($null -eq $readBack -or $readBack -eq '') -and $el.Current.NativeWindowHandle -ne 0) {
       $sb = New-Object Text.StringBuilder 1024
-      [EliteMouse]::GetWindowText([IntPtr]$el.Current.NativeWindowHandle, $sb, 1024) | Out-Null
+      [NativeMouse]::GetWindowText([IntPtr]$el.Current.NativeWindowHandle, $sb, 1024) | Out-Null
       if ($sb.Length -gt 0) { $readBack = $sb.ToString() }
     }
     $verified = ($null -ne $readBack -and $readBack -eq [string]$request.value) -or
@@ -1223,17 +1223,17 @@ if ($mode -eq 'list') {
   $hwnd = [IntPtr]::Zero
   if ($request -and $request.hwnd) { $hwnd = [IntPtr][int64]$request.hwnd }
   if ($hwnd -eq [IntPtr]::Zero -or
-      [EliteMouse]::OnCurrentDesktop($hwnd)) {
+      [NativeMouse]::OnCurrentDesktop($hwnd)) {
     @{ ok = $false; woke = $false; error = 'window on current desktop' } |
       ConvertTo-Json -Depth 4 -Compress
   } else {
-    $previousForeground = [EliteMouse]::GetForegroundWindow()
+    $previousForeground = [NativeMouse]::GetForegroundWindow()
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    [EliteMouse]::SwitchDesktop($true)
+    [NativeMouse]::SwitchDesktop($true)
     Start-Sleep -Milliseconds 700
     $nodes = 0
-    if ([EliteMouse]::OnCurrentDesktop($hwnd)) {
-      [EliteMouse]::ForceForeground($hwnd) | Out-Null
+    if ([NativeMouse]::OnCurrentDesktop($hwnd)) {
+      [NativeMouse]::ForceForeground($hwnd) | Out-Null
       $win = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
       for ($i = 0; $i -lt 10; $i++) {
         Start-Sleep -Milliseconds 600
@@ -1244,15 +1244,15 @@ if ($mode -eq 'list') {
         } catch { $nodes = 0 }
         if ($nodes -gt 200) { break }
       }
-      [EliteMouse]::SwitchDesktop($false)
+      [NativeMouse]::SwitchDesktop($false)
     } else {
-      [EliteMouse]::SwitchDesktop($false)
+      [NativeMouse]::SwitchDesktop($false)
     }
     Start-Sleep -Milliseconds 700
     RestoreForeground $previousForeground
     Start-Sleep -Milliseconds 300
     @{ ok = ($nodes -gt 200); woke = $true; nodes = $nodes;
-       foreground = [int64][EliteMouse]::GetForegroundWindow();
+       foreground = [int64][NativeMouse]::GetForegroundWindow();
        expected = [int64]$previousForeground;
        elapsed_ms = $watch.ElapsedMilliseconds } |
       ConvertTo-Json -Depth 4 -Compress
@@ -1260,7 +1260,7 @@ if ($mode -eq 'list') {
 } elseif ($mode -eq 'snapshot' -or $mode -eq 'act_name' -or $mode -eq 'set_name' -or $mode -eq 'click_name') {
   $request = $null
   EnsureMouse
-  $previousForeground = [EliteMouse]::GetForegroundWindow()
+  $previousForeground = [NativeMouse]::GetForegroundWindow()
   try { $request = ConvertFrom-Json $text } catch { }
   $windowName = if ($request -and $request.window) { [string]$request.window } else { [string]$text }
   $win = SelectJobWindow $windowName ($mode -eq 'snapshot')
@@ -1373,14 +1373,14 @@ if ($mode -eq 'list') {
   EnsureMouse
   $request = ConvertFrom-Json $text
   if ($request.hwnd) {
-    [EliteMouse]::ForceForeground([IntPtr][int64]$request.hwnd) | Out-Null
+    [NativeMouse]::ForceForeground([IntPtr][int64]$request.hwnd) | Out-Null
     Start-Sleep -Milliseconds 250
   }
-  [EliteMouse]::SetCursorPos([int]$request.x, [int]$request.y) | Out-Null
+  [NativeMouse]::SetCursorPos([int]$request.x, [int]$request.y) | Out-Null
   Start-Sleep -Milliseconds 100
-  [EliteMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+  [NativeMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
   Start-Sleep -Milliseconds 60
-  [EliteMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+  [NativeMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
   Start-Sleep -Milliseconds 400
   @{ ok = $true; acted = $true; pattern = 'mouse_xy' } |
     ConvertTo-Json -Depth 4 -Compress
@@ -1389,9 +1389,9 @@ if ($mode -eq 'list') {
   $win = SelectJobWindow 'LinkedIn - Brave' $false
   if ($win) {
     $top = [IntPtr]$win.Current.NativeWindowHandle
-    [EliteMouse]::HideWindow($top)
-    [EliteMouse]::PostMessage($top, 0x0100, [IntPtr]0x0D, [IntPtr]0x1C0001) | Out-Null
-    [EliteMouse]::PostMessage($top, 0x0101, [IntPtr]0x0D, [IntPtr]0xC01C0001) | Out-Null
+    [NativeMouse]::HideWindow($top)
+    [NativeMouse]::PostMessage($top, 0x0100, [IntPtr]0x0D, [IntPtr]0x1C0001) | Out-Null
+    [NativeMouse]::PostMessage($top, 0x0101, [IntPtr]0x0D, [IntPtr]0xC01C0001) | Out-Null
   }
   Start-Sleep -Milliseconds 600
   @{ ok = $true; pressed = 'enter' } | ConvertTo-Json -Depth 4 -Compress
@@ -1465,7 +1465,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public static class EliteClick {
+public static class NativeClick {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -1489,16 +1489,16 @@ public static class EliteClick {
   }
 }
 '@
-$request = ConvertFrom-Json $env:ELITE_DESKTOP_ARG
+$request = ConvertFrom-Json $env:DESKTOP_ARG
 if ($request.hwnd) {
-  [EliteClick]::ForceForeground([IntPtr][int64]$request.hwnd) | Out-Null
+  [NativeClick]::ForceForeground([IntPtr][int64]$request.hwnd) | Out-Null
   Start-Sleep -Milliseconds 200
 }
-[EliteClick]::SetCursorPos([int]$request.x, [int]$request.y) | Out-Null
+[NativeClick]::SetCursorPos([int]$request.x, [int]$request.y) | Out-Null
 Start-Sleep -Milliseconds 80
-[EliteClick]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+[NativeClick]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 50
-[EliteClick]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+[NativeClick]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 350
 @{ ok = $true; acted = $true; pattern = 'mouse_xy' } |
   ConvertTo-Json -Depth 4 -Compress
@@ -1508,7 +1508,7 @@ Start-Sleep -Milliseconds 350
 def _run_desktop_ps(mode, arg=""):
     import subprocess
     try:
-        env = dict(os.environ, ELITE_DESKTOP_ARG=arg)
+        env = dict(os.environ, DESKTOP_ARG=arg)
         script = CLICK_XY_PS if mode == "click_xy" else (
             "& {\n" + DESKTOP_PS + "\n} " + mode)
         result = subprocess.run(
@@ -1686,7 +1686,7 @@ def _collect_desktop_shadow(runner, catalog, shadow, phases, label,
 
 
 def _desktop_cache_ttl():
-    raw = os.environ.get("ELITE_DESKTOP_CACHE_TTL", "")
+    raw = os.environ.get("DESKTOP_CACHE_TTL", "")
     if not raw:
         return DESKTOP_CACHE_TTL_DEFAULT
     try:
@@ -1697,7 +1697,7 @@ def _desktop_cache_ttl():
 
 
 def _desktop_branch_cap():
-    raw = os.environ.get("ELITE_DESKTOP_BRANCH_MAX_NODES", "")
+    raw = os.environ.get("DESKTOP_BRANCH_MAX_NODES", "")
     try:
         cap = int(raw, 10) if raw else DESKTOP_BRANCH_MAX_NODES
     except ValueError:
@@ -1705,14 +1705,26 @@ def _desktop_branch_cap():
     return cap if 50 <= cap <= 20000 else DESKTOP_BRANCH_MAX_NODES
 
 
+def _migrate_legacy_file(path):
+    try:
+        if path and not os.path.exists(path):
+            legacy = os.path.join(os.path.dirname(path),
+                                  "elite-" + os.path.basename(path))
+            if os.path.exists(legacy):
+                os.replace(legacy, path)
+    except Exception:
+        pass
+    return path
+
+
 def _desktop_cache_path(cache_path=None):
     if cache_path:
         return cache_path
-    env_path = os.environ.get("ELITE_DESKTOP_CACHE_PATH", "")
+    env_path = os.environ.get("DESKTOP_CACHE_PATH", "")
     if env_path:
         return env_path
     return os.path.join(tempfile.gettempdir(),
-                        "elite-desktop-branch-cache.json")
+                        "desktop-branch-cache.json")
 
 
 class _DesktopBranchCache:
@@ -2395,7 +2407,7 @@ def _validate_resume_files(files):
 
 def _brave_exe():
     candidates = []
-    env_exe = os.environ.get("ELITE_BRAVE_EXE")
+    env_exe = os.environ.get("BRAVE_EXE")
     if env_exe:
         candidates.append(env_exe)
     for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
@@ -2446,11 +2458,11 @@ def _launch_external_brave():
 DRAG_PS = r"""
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-if (-not ('EliteMouse' -as [type])) {
+if (-not ('NativeMouse' -as [type])) {
   Add-Type @'
 using System;
 using System.Runtime.InteropServices;
-public static class EliteMouse {
+public static class NativeMouse {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, IntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -2475,7 +2487,7 @@ public static class EliteMouse {
 }
 '@
 }
-$request = ConvertFrom-Json $env:ELITE_DRAG_ARG
+$request = ConvertFrom-Json $env:DRAG_ARG
 $file = [string]$request.file
 $targetX = [int]$request.x
 $targetY = [int]$request.y
@@ -2544,7 +2556,7 @@ foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children,
     [System.Windows.Automation.Condition]::TrueCondition)) {
   try {
     if ($w.Current.Name -like '*LinkedIn - Brave') {
-      [EliteMouse]::ForceForeground(
+      [NativeMouse]::ForceForeground(
         [IntPtr]$w.Current.NativeWindowHandle) | Out-Null
       Start-Sleep -Milliseconds 350
     }
@@ -2557,19 +2569,19 @@ $startX = [int]($r.X + $r.Width / 2)
 $startY = [int]($r.Y + $r.Height / 2)
 try { $item.SetFocus() } catch { }
 Start-Sleep -Milliseconds 300
-[EliteMouse]::SetCursorPos($startX, $startY) | Out-Null
+[NativeMouse]::SetCursorPos($startX, $startY) | Out-Null
 Start-Sleep -Milliseconds 250
-[EliteMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
+[NativeMouse]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 400
 $steps = 28
 for ($i = 1; $i -le $steps; $i++) {
   $x = [int]($startX + ($targetX - $startX) * $i / $steps)
   $y = [int]($startY + ($targetY - $startY) * $i / $steps)
-  [EliteMouse]::SetCursorPos($x, $y) | Out-Null
+  [NativeMouse]::SetCursorPos($x, $y) | Out-Null
   Start-Sleep -Milliseconds 45
 }
 Start-Sleep -Milliseconds 500
-[EliteMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+[NativeMouse]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 800
 try {
   $pattern = $null
@@ -2585,7 +2597,7 @@ try {
 def _drag_file_to(path, x, y):
     import subprocess
     try:
-        env = dict(os.environ, ELITE_DRAG_ARG=json.dumps(
+        env = dict(os.environ, DRAG_ARG=json.dumps(
             {"file": path, "x": int(x), "y": int(y)}))
         result = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
@@ -3610,13 +3622,13 @@ def _database_timestamp(value):
 def _database_run(sql, timeout=10.0):
     import shutil
     import subprocess
-    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+    if os.environ.get("DATABASE_DISABLED") == "1":
         return {"ok": False, "error": "database disabled"}
-    client = os.environ.get("ELITE_DATABASE_CLIENT") or shutil.which(
+    client = os.environ.get("DATABASE_CLIENT") or shutil.which(
         "sqlplus")
     if not client:
         return {"ok": False, "error": "database client not found"}
-    service = os.environ.get("ELITE_DATABASE_SERVICE", "")
+    service = os.environ.get("DATABASE_SERVICE", "")
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", service):
         return {"ok": False, "error": "invalid database service"}
     script = (
@@ -3655,17 +3667,17 @@ def validate_database_boot(payload):
 
 
 def _database_configured():
-    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+    if os.environ.get("DATABASE_DISABLED") == "1":
         return False
     return bool(re.fullmatch(r"[A-Za-z0-9_.-]{1,64}",
-                             os.environ.get("ELITE_DATABASE_SERVICE", "")))
+                             os.environ.get("DATABASE_SERVICE", "")))
 
 
 def _database_ready(timeout=6.0):
     result = _database_run(
-        "SELECT 'ELITE_DATABASE_READY' FROM dual;", timeout=timeout)
+        "SELECT 'DATABASE_READY' FROM dual;", timeout=timeout)
     return bool(result.get("ok")
-                and "ELITE_DATABASE_READY" in result.get("output", ""))
+                and "DATABASE_READY" in result.get("output", ""))
 
 
 def _database_service_name(env_name):
@@ -3707,7 +3719,7 @@ def _database_service_start(name):
 def _database_sysdba_startup():
     import shutil
     import subprocess
-    client = os.environ.get("ELITE_DATABASE_CLIENT") or shutil.which(
+    client = os.environ.get("DATABASE_CLIENT") or shutil.which(
         "sqlplus")
     if not client:
         return {"ok": False, "error": "database client not found"}
@@ -3732,15 +3744,15 @@ def _database_sysdba_startup():
 def _database_services():
     return {
         "listener": _database_service_name(
-            "ELITE_DATABASE_LISTENER_SERVICE"),
+            "DATABASE_LISTENER_SERVICE"),
         "instance": _database_service_name(
-            "ELITE_DATABASE_INSTANCE_SERVICE"),
+            "DATABASE_INSTANCE_SERVICE"),
     }
 
 
 def database_status():
     started = time.monotonic()
-    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+    if os.environ.get("DATABASE_DISABLED") == "1":
         return {"ok": True, "state": "disabled", "elapsed_ms": 0}
     if not _database_configured():
         return {"ok": True, "state": "unconfigured", "elapsed_ms": 0}
@@ -3766,7 +3778,7 @@ def database_start(timeout_s=240):
     def elapsed():
         return int((time.monotonic() - started) * 1000)
 
-    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+    if os.environ.get("DATABASE_DISABLED") == "1":
         return {"ok": False, "state": "disabled",
                 "error": "database disabled", "elapsed_ms": elapsed()}
     if not _database_configured():
@@ -3834,7 +3846,7 @@ DATABASE_SCHEMA_FILES = ("career_schema.sql", "security_kpi_schema.sql",
 
 
 def _database_schema_dir():
-    configured = os.environ.get("ELITE_DATABASE_SCHEMA_DIR", "")
+    configured = os.environ.get("DATABASE_SCHEMA_DIR", "")
     candidates = [configured] if configured else []
     here = pathlib.Path(__file__).resolve()
     candidates.append(str(here.parent.parent / "database"))
@@ -4152,7 +4164,7 @@ def _database_application_sql(record):
         "  COMMIT;",
         "END;",
         "/",
-        "SELECT 'ELITE_DATABASE_OK' FROM dual;",
+        "SELECT 'DATABASE_OK' FROM dual;",
     ])
     return "\n".join(lines)
 
@@ -4165,7 +4177,7 @@ def _database_tracker_sql(counts):
         f"{int(counts.get('in_progress') or 0)}, "
         f"{int(counts.get('applied') or 0)}, "
         f"{int(counts.get('interview') or 0)});\n"
-        "COMMIT;\nSELECT 'ELITE_DATABASE_OK' FROM dual;")
+        "COMMIT;\nSELECT 'DATABASE_OK' FROM dual;")
 
 
 NAVIGATION_SENSITIVE_QUERY = {
@@ -4380,7 +4392,7 @@ def _database_navigation_sql(event):
         " RETURNING navigation_event_id INTO v_event;\n"
         + alert +
         "  COMMIT;\nEND;\n/\n"
-        "SELECT 'ELITE_DATABASE_OK' FROM dual;")
+        "SELECT 'DATABASE_OK' FROM dual;")
 
 
 DWB_SCAN_CATEGORIES = {
@@ -4523,7 +4535,7 @@ def _database_dwb_scan_history_sql(payload):
             f"{_database_literal(payload['report_kind'], 20)}, "
             f"{_database_literal(payload['gate_result'], 20)}, "
             f"{payload['rows_count']});\n"
-            "COMMIT;\nSELECT 'ELITE_DATABASE_OK' FROM dual;")
+            "COMMIT;\nSELECT 'DATABASE_OK' FROM dual;")
     if payload["kind"] == "detection_state":
         updates = "".join(
             "  UPDATE dwb_detection SET "
@@ -4538,7 +4550,7 @@ def _database_dwb_scan_history_sql(payload):
             f"{_database_literal(row['category'], 60)};\n"
             for row in payload["detections"])
         return ("BEGIN\n" + updates + "  COMMIT;\nEND;\n/\n"
-                "SELECT 'ELITE_DATABASE_OK' FROM dual;")
+                "SELECT 'DATABASE_OK' FROM dual;")
     detections = "".join(
         "    INSERT INTO dwb_detection "
         "(dwb_scan_id, category, severity, sla, action, state, status, "
@@ -4575,7 +4587,7 @@ def _database_dwb_scan_history_sql(payload):
         " RETURNING dwb_scan_id INTO v_scan;\n"
         + detections
         + "  END IF;\n  COMMIT;\nEND;\n/\n"
-        "SELECT 'ELITE_DATABASE_OK' FROM dual;")
+        "SELECT 'DATABASE_OK' FROM dual;")
 
 
 SECURITY_KPI_EVENTS = {
@@ -4627,7 +4639,7 @@ def _database_security_kpi_sql(payload):
         f"{_database_literal(payload.get('member_ref_hash'), 64)}, "
         f"{_database_literal(payload.get('surface'), 100)}, "
         f"{_database_timestamp(payload.get('occurred_at'))});\n"
-        "COMMIT;\nSELECT 'ELITE_DATABASE_OK' FROM dual;")
+        "COMMIT;\nSELECT 'DATABASE_OK' FROM dual;")
 
 
 def _database_security_kpi_counts():
@@ -4670,7 +4682,7 @@ def _database_call(action, payload):
         result = _database_run(sql)
     else:
         return {"ok": False, "error": "unknown database action"}
-    if result.get("ok") and "ELITE_DATABASE_OK" not in result.get(
+    if result.get("ok") and "DATABASE_OK" not in result.get(
             "output", ""):
         return {"ok": False, "error": "database confirmation missing",
                 "elapsed_ms": result.get("elapsed_ms")}
@@ -4684,8 +4696,8 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                registry_path=None, database_fn=None):
     real_surface = desktop_fn is None
     if database_fn is None and real_surface and os.name == "nt" \
-            and os.environ.get("ELITE_DATABASE_DISABLED") != "1" \
-            and os.environ.get("ELITE_DATABASE_SERVICE"):
+            and os.environ.get("DATABASE_DISABLED") != "1" \
+            and os.environ.get("DATABASE_SERVICE"):
         database_fn = _database_call
     database = {"enabled": database_fn is not None,
                 "profile_answers": 0, "recorded": 0,
@@ -4695,9 +4707,9 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
     if desktop_fn is None:
         desktop_fn = _job_desktop_fn(runner)
     if registry_path is None and real_surface:
-        registry_path = os.path.join(
+        registry_path = _migrate_legacy_file(os.path.join(
             os.path.expanduser("~"), "Downloads",
-            "elite-job-applications.jsonl")
+            "job-applications.jsonl"))
     if emit_event is None:
         def emit_event(event):
             print(json.dumps(event, ensure_ascii=False), flush=True)
@@ -4969,9 +4981,9 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
         rings.append(event)
         emit_event(event)
         try:
-            log_path = os.path.join(
+            log_path = _migrate_legacy_file(os.path.join(
                 os.path.expanduser("~"), "Downloads",
-                "elite-job-rings.jsonl")
+                "job-rings.jsonl"))
             record = dict(event)
             record["phase"] = config["phase"]
             record["at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -5822,9 +5834,9 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                     sleep(max(poll_interval, 2.0))
                     names = modal_names()
                 try:
-                    log_path = os.path.join(
+                    log_path = _migrate_legacy_file(os.path.join(
                         os.path.expanduser("~"), "Downloads",
-                        "elite-job-modal.jsonl")
+                        "job-modal.jsonl"))
                     with open(log_path, "a", encoding="utf-8") as log:
                         log.write(json.dumps({
                             "title": job["title"], "step": _step,
@@ -6870,7 +6882,7 @@ def heal_image(template_path, top_n=5, screen_path=None):
     if screen_path is None:
         import subprocess
         import tempfile
-        shot = os.path.join(tempfile.gettempdir(), "elite-heal-screen.png")
+        shot = os.path.join(tempfile.gettempdir(), "heal-screen.png")
         ps = (
             "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
             "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
@@ -7347,10 +7359,10 @@ def _dispatch(cdp, command, parsed, timeout):
         emit({"record": cdp.evaluate(RECORD_JS)})
         time.sleep(parsed["seconds"])
         steps = cdp.evaluate(
-            "(()=>{const steps=window.__eliteRecord||[];"
-            "document.removeEventListener('click',window.__eliteRecordClick,true);"
-            "document.removeEventListener('keydown',window.__eliteRecordKey,true);"
-            "window.__eliteRecord=null;return steps})()")
+            "(()=>{const steps=window.__record||[];"
+            "document.removeEventListener('click',window.__recordClick,true);"
+            "document.removeEventListener('keydown',window.__recordKey,true);"
+            "window.__record=null;return steps})()")
         emit({"steps": steps})
     elif command == "replay64":
         results = []
@@ -7436,7 +7448,7 @@ def _dispatch(cdp, command, parsed, timeout):
         cdp.call("Runtime.enable")
         cdp.call("Log.enable")
         emit(_cap_log_value(cdp.evaluate(
-            "(()=>{return window.__eliteConsole||'no buffer'})()")))
+            "(()=>{return window.__console||'no buffer'})()")))
     elif command == "avatar_test":
         cdp.call("Emulation.setDeviceMetricsOverride", {
             "width": 1400, "height": 900, "deviceScaleFactor": 1, "mobile": False})
@@ -7460,8 +7472,8 @@ def _dispatch(cdp, command, parsed, timeout):
             ".toString().slice(0,60)+' #'+(p.id||''));p=p.parentElement}"
             "return chain.join(' < ')}).join(' | ')})()"))
         print("after", cdp.evaluate(
-            "(()=>{const m=document.querySelector('#elite-lang-menu');"
-            "const c=document.querySelector('#elite-lang-card');"
+            "(()=>{const m=document.querySelector('#lang-menu');"
+            "const c=document.querySelector('#lang-card');"
             "const r=e=>{const b=e.getBoundingClientRect();"
             "return [b.x,b.y,b.width,b.height].join(',')};"
             "return 'display='+getComputedStyle(m).display+' menu='+r(m)+' card='+r(c)})()"))
@@ -7483,7 +7495,7 @@ def _dispatch(cdp, command, parsed, timeout):
                 "text:e.innerText?e.innerText.slice(0,120):''}})()")
         print("avatar", query("[data-geist-menu-button]"))
         print("menu_before", query("#profile-menu"))
-        print("lang_before", query("#elite-lang-menu"))
+        print("lang_before", query("#lang-menu"))
         center = cdp.evaluate(
             "(()=>{const r=document.querySelector('[data-geist-menu-button]')"
             ".getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
@@ -7502,10 +7514,10 @@ def _dispatch(cdp, command, parsed, timeout):
             "const p=e&&e.parentElement;return p?{tag:p.tagName,id:p.id,"
             "class:p.className.toString().slice(0,100),"
             "attrs:Object.fromEntries([...p.attributes].map(a=>[a.name,a.value]))}:null})()"))
-        print("lang_after_mouse", query("#elite-lang-menu"))
-        print("card_after_mouse", query("#elite-lang-card"))
+        print("lang_after_mouse", query("#lang-menu"))
+        print("card_after_mouse", query("#lang-card"))
         center = cdp.evaluate(
-            "(()=>{const r=document.querySelector('#elite-lang-card button')"
+            "(()=>{const r=document.querySelector('#lang-card button')"
             ".getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
         for event_type in ("mouseMoved", "mousePressed", "mouseReleased"):
             cdp.call("Input.dispatchMouseEvent", {
@@ -7513,31 +7525,31 @@ def _dispatch(cdp, command, parsed, timeout):
                 "button": "left", "clickCount": 1})
             time.sleep(0.2)
         time.sleep(1.5)
-        print("lang_list_after_click", query("#elite-lang-card ul"))
+        print("lang_list_after_click", query("#lang-card ul"))
         print("menu_still_open", query("#profile-menu"))
         cdp.evaluate("document.querySelector('[data-geist-menu-button]').click()")
         time.sleep(1.5)
         print("menu_after_elclick", query("#profile-menu"))
-        print("lang_after_elclick", query("#elite-lang-menu"))
+        print("lang_after_elclick", query("#lang-menu"))
 
     elif command == "cursor_on":
         uri = "/assets/windows-cursor.png"
         print(json.dumps(cdp.evaluate(
-            "(()=>{document.getElementById('elite-virtual-cursor')?.remove();"
-            "const c=document.createElement('img');c.id='elite-virtual-cursor';"
+            "(()=>{document.getElementById('virtual-cursor')?.remove();"
+            "const c=document.createElement('img');c.id='virtual-cursor';"
             "c.src=" + json.dumps(uri) + ";"
             "c.style.cssText='position:fixed;left:0;top:0;width:32px;height:32px;"
             "z-index:2147483647;pointer-events:none';"
             "document.body.appendChild(c);"
-            "window.__eliteCursorMove=(e)=>{c.style.transform="
+            "window.__cursorMove=(e)=>{c.style.transform="
             "`translate(${e.clientX}px,${e.clientY}px)`};"
-            "window.addEventListener('mousemove',window.__eliteCursorMove,true);"
+            "window.addEventListener('mousemove',window.__cursorMove,true);"
             "return 'cursor on'})()")))
     elif command == "cursor_off":
         print(json.dumps(cdp.evaluate(
-            "(()=>{document.getElementById('elite-virtual-cursor')?.remove();"
-            "if(window.__eliteCursorMove)"
-            "window.removeEventListener('mousemove',window.__eliteCursorMove,true);"
+            "(()=>{document.getElementById('virtual-cursor')?.remove();"
+            "if(window.__cursorMove)"
+            "window.removeEventListener('mousemove',window.__cursorMove,true);"
             "return 'cursor off'})()")))
     else:
         raise SystemExit("unknown command")

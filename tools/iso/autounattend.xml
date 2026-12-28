@@ -117,7 +117,7 @@
       <FirstLogonCommands>
         <SynchronousCommand wcm:action="add">
           <Order>1</Order>
-          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -File C:\elite\tools\provisioning\provision.ps1</CommandLine>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -File C:\institute\tools\provisioning\provision.ps1</CommandLine>
           <Description>Deterministic surface for automation (idempotent)</Description>
         </SynchronousCommand>
       </FirstLogonCommands>

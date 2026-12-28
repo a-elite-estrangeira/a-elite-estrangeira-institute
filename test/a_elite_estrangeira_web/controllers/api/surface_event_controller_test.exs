@@ -53,16 +53,16 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventControllerTest do
     print(json.dumps({"ok": True, "route": "external", "rings": [{"method": "drag-and-drop", "elapsed_ms": 5, "recoveries": 0}], "attached": name}))
     """)
 
-    previous = System.get_env("ELITE_OPERATOR_TOOL")
-    System.put_env("ELITE_OPERATOR_TOOL", tool)
+    previous = System.get_env("OPERATOR_TOOL")
+    System.put_env("OPERATOR_TOOL", tool)
 
     on_exit(fn ->
       Application.delete_env(:a_elite_estrangeira, :career_resume_dir)
       File.rm_rf(dir)
 
       if previous,
-        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
-        else: System.delete_env("ELITE_OPERATOR_TOOL")
+        do: System.put_env("OPERATOR_TOOL", previous),
+        else: System.delete_env("OPERATOR_TOOL")
     end)
 
     conn =
@@ -133,15 +133,15 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventControllerTest do
     print(json.dumps(result))
     """)
 
-    previous = System.get_env("ELITE_OPERATOR_TOOL")
-    System.put_env("ELITE_OPERATOR_TOOL", tool)
+    previous = System.get_env("OPERATOR_TOOL")
+    System.put_env("OPERATOR_TOOL", tool)
 
     on_exit(fn ->
       File.rm_rf(dir)
 
       if previous,
-        do: System.put_env("ELITE_OPERATOR_TOOL", previous),
-        else: System.delete_env("ELITE_OPERATOR_TOOL")
+        do: System.put_env("OPERATOR_TOOL", previous),
+        else: System.delete_env("OPERATOR_TOOL")
     end)
 
     conn =
