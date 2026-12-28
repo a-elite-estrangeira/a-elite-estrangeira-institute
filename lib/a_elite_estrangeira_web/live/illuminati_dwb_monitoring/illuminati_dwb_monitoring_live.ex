@@ -5,6 +5,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
   require Logger
 
+  alias AEliteEstrangeira.AccessControl
   alias AEliteEstrangeira.Alerts
   alias AEliteEstrangeira.EtsRegistry
   alias AEliteEstrangeira.Detection.DetectionLifecycle
@@ -16,7 +17,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
   @max_file_size 10_485_760
   @scan_deadline_ms 60_000
 
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     socket =
       if connected?(socket) do
         AEliteEstrangeira.SurfaceBackend.register(:dwb_monitoring)
@@ -35,6 +36,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
     {:ok,
      assign(socket,
+       account_id: session["account_id"],
        current_path: nil,
        entries: allowed_folders(),
        folder: nil,
@@ -312,29 +314,29 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
 
   defp dissemination_gate(socket) do
     cond do
+      AccessControl.access_state(socket.assigns[:account_id]) != :active ->
+        AccessControl.record_kpi("export_gate_denied")
+        AccessControl.record_kpi("copy_denied")
+        {:error, "Access is locked or paused"}
+
       socket.assigns.folder == nil ->
+        AccessControl.record_kpi("export_gate_denied")
         {:error, "Scan a folder first"}
 
       true ->
         case Phases.gate(socket.assigns.integrity, socket.assigns.verification) do
-          :ok -> :ok
-          {:error, reasons} -> {:error, "Blocked: " <> Enum.join(reasons, " ")}
+          :ok ->
+            AccessControl.record_kpi("export_gate_approved")
+            :ok
+
+          {:error, reasons} ->
+            AccessControl.record_kpi("export_gate_denied")
+            {:error, "Blocked: " <> Enum.join(reasons, " ")}
         end
     end
   end
 
-  defp save_detection(nil, _detection), do: :ok
-
-  defp save_detection(folder, detection) do
-    path =
-      Path.join([
-        System.user_home!(),
-        "Downloads",
-        "institute-detection-#{folder_name(folder)}.json"
-      ])
-
-    File.write(path, Jason.encode!(%{detection: detection}, pretty: true))
-  end
+  defp save_detection(_folder, _detection), do: :ok
 
   defp report(socket, kind) do
     case dissemination_gate(socket) do

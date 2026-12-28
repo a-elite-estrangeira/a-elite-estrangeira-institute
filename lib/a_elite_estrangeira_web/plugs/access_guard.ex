@@ -36,6 +36,22 @@ defmodule AEliteEstrangeiraWeb.Plugs.AccessGuard do
         AccessControl.audit_denied("session_revoke_enforced", AccessControl.session_ref(jti))
         conn |> drop_session() |> deny(format)
 
+      present?(account_id) and AccessControl.screen_locked?(account_id) ->
+        AccessControl.audit_denied(
+          "screen_lock_enforced",
+          AccessControl.account_ref(account_id)
+        )
+
+        deny_state(conn, format, "screen_locked")
+
+      present?(account_id) and AccessControl.account_paused?(account_id) ->
+        AccessControl.audit_denied(
+          "session_pause_enforced",
+          AccessControl.account_ref(account_id)
+        )
+
+        deny_state(conn, format, "session_paused")
+
       present?(account_id) and AccessControl.session_version_revoked?(account_id, version) ->
         AccessControl.audit_denied(
           "session_version_enforced",
@@ -86,6 +102,24 @@ defmodule AEliteEstrangeiraWeb.Plugs.AccessGuard do
     else
       conn
     end
+  end
+
+  defp deny_state(conn, :html, state) do
+    label = if state == "screen_locked", do: "Screen locked", else: "Session paused"
+
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> put_resp_content_type("text/plain")
+    |> send_resp(423, label)
+    |> halt()
+  end
+
+  defp deny_state(conn, _format, state) do
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> put_resp_content_type("application/json")
+    |> send_resp(423, Jason.encode!(%{error: state}))
+    |> halt()
   end
 
   defp deny(conn, :html) do

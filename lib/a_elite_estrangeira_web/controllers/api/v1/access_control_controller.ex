@@ -57,6 +57,39 @@ defmodule AEliteEstrangeiraWeb.Api.V1.AccessControlController do
     end
   end
 
+  def issue_member_grant(conn, params) do
+    respond(conn, AccessControl.issue_member_grant(params["account_id"]), 201, "member_grant_issued")
+  end
+
+  def lock_screen(conn, params) do
+    with {:ok, ttl_ms} <- ttl_ms(params) do
+      respond(conn, AccessControl.lock_screen(params["account_id"], ttl_ms), 201, "screen_locked")
+    else
+      :error -> invalid(conn, "invalid_ttl_seconds")
+    end
+  end
+
+  def unlock_screen(conn, params) do
+    respond(conn, AccessControl.unlock_screen(params["account_id"]), 200, "screen_unlocked")
+  end
+
+  def pause_account(conn, params) do
+    with {:ok, ttl_ms} <- ttl_ms(params) do
+      respond(conn, AccessControl.pause_account(params["account_id"], ttl_ms), 201, "session_paused")
+    else
+      :error -> invalid(conn, "invalid_ttl_seconds")
+    end
+  end
+
+  def resume_account(conn, params) do
+    respond(conn, AccessControl.resume_account(params["account_id"]), 200, "session_resumed")
+  end
+
+  def security_kpi(conn, _params) do
+    json(conn, %{kpi: AccessControl.security_kpi(),
+                 member_grant_ttl_seconds: div(AccessControl.member_grant_ttl_ms(), 1_000)})
+  end
+
   defp respond(conn, {:ok, result}, status, label) do
     body =
       case result do

@@ -7,7 +7,11 @@ defmodule AEliteEstrangeira.AccessControl do
   @revoke_ttl_ms 86_400_000
   @max_ttl_ms 86_400_000
   @audit_dedupe_ttl_ms 60_000
+  @member_grant_ttl_ms 420_000
   @max_identifier_bytes 256
+  @kpi_events ~w(grant_issued grant_expired screen_locked screen_unlocked
+                 session_paused session_resumed copy_denied
+                 export_gate_denied export_gate_approved admin_block)
 
   @type result :: {:ok, map()} | {:error, atom()}
 
@@ -111,6 +115,99 @@ defmodule AEliteEstrangeira.AccessControl do
       current == 0 -> false
       is_integer(version) and version >= current -> false
       true -> true
+    end
+  end
+
+  def member_grant_ttl_ms, do: @member_grant_ttl_ms
+
+  @spec issue_member_grant(binary() | integer(), integer() | nil) :: result()
+  def issue_member_grant(account_id, ttl_ms \\ nil) do
+    with {:ok, identifier} <- normalize_identifier(account_id) do
+      ttl = min(ttl_ms || @member_grant_ttl_ms, @member_grant_ttl_ms)
+      result = put_entry("grant", identifier, ttl, "member_grant")
+      if match?({:ok, _}, result), do: record_kpi("grant_issued")
+      result
+    end
+  end
+
+  @spec member_grant_active?(term()) :: boolean()
+  def member_grant_active?(account_id) do
+    case normalize_identifier(account_id) do
+      {:ok, identifier} -> entry_present?("grant", identifier)
+      {:error, _} -> false
+    end
+  end
+
+  @spec lock_screen(binary() | integer(), integer() | nil) :: result()
+  def lock_screen(account_id, ttl_ms \\ nil) do
+    with {:ok, identifier} <- normalize_identifier(account_id) do
+      result = put_entry("screen_lock", identifier, ttl_ms, "screen_lock")
+      if match?({:ok, _}, result), do: record_kpi("screen_locked")
+      result
+    end
+  end
+
+  @spec unlock_screen(binary() | integer()) :: result()
+  def unlock_screen(account_id) do
+    with {:ok, identifier} <- normalize_identifier(account_id) do
+      result = delete_entry("screen_lock", identifier, "screen_unlock")
+      if match?({:ok, _}, result), do: record_kpi("screen_unlocked")
+      result
+    end
+  end
+
+  @spec screen_locked?(term()) :: boolean()
+  def screen_locked?(account_id), do: state_present?("screen_lock", account_id)
+
+  @spec pause_account(binary() | integer(), integer() | nil) :: result()
+  def pause_account(account_id, ttl_ms \\ nil) do
+    with {:ok, identifier} <- normalize_identifier(account_id) do
+      result = put_entry("pause", identifier, ttl_ms, "session_pause")
+      if match?({:ok, _}, result), do: record_kpi("session_paused")
+      result
+    end
+  end
+
+  @spec resume_account(binary() | integer()) :: result()
+  def resume_account(account_id) do
+    with {:ok, identifier} <- normalize_identifier(account_id) do
+      result = delete_entry("pause", identifier, "session_resume")
+      if match?({:ok, _}, result), do: record_kpi("session_resumed")
+      result
+    end
+  end
+
+  @spec account_paused?(term()) :: boolean()
+  def account_paused?(account_id), do: state_present?("pause", account_id)
+
+  @spec access_state(term()) :: :locked | :paused | :active
+  def access_state(account_id) do
+    cond do
+      screen_locked?(account_id) -> :locked
+      account_paused?(account_id) -> :paused
+      true -> :active
+    end
+  end
+
+  @spec record_kpi(binary()) :: :ok
+  def record_kpi(event) when event in @kpi_events do
+    EtsRegistry.incr(@registry, "ac:kpi:" <> event)
+    :ok
+  end
+
+  def record_kpi(_event), do: :ok
+
+  @spec security_kpi() :: map()
+  def security_kpi do
+    Map.new(@kpi_events, fn event ->
+      {event, EtsRegistry.count(@registry, "ac:kpi:" <> event)}
+    end)
+  end
+
+  defp state_present?(kind, account_id) do
+    case normalize_identifier(account_id) do
+      {:ok, identifier} -> entry_present?(kind, identifier)
+      {:error, _} -> false
     end
   end
 

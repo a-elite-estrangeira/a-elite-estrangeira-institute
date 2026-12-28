@@ -1,6 +1,7 @@
 defmodule AEliteEstrangeiraWeb.BrowserOpenerHook do
 
   @cookie_limit 100
+  @cookie_grant_ms 420_000
   @book_pages_per_event 20
 
   @config %{
@@ -10,6 +11,7 @@ defmodule AEliteEstrangeiraWeb.BrowserOpenerHook do
     "linkedinInternalId" => "linkedin-internal",
     "syncSoonMs" => 200,
     "cookieLimit" => @cookie_limit,
+    "cookieGrantMs" => @cookie_grant_ms,
     "cookieDefaultPath" => "/",
     "placeholders" => %{"cookies" => "Paste your cookies", "question" => "Ask a question..."},
     "titles" => %{
@@ -53,6 +55,8 @@ defmodule AEliteEstrangeiraWeb.BrowserOpenerHook do
   def config, do: @config
 
   def cookie_limit, do: @cookie_limit
+
+  def cookie_grant_ms, do: @cookie_grant_ms
 
   def validate_cookies(cookies) when is_list(cookies) do
     cond do
@@ -598,6 +602,22 @@ function eliteCookieEnsureToggle(panel) {
         panel.classList.remove("elite-telegram-mode")
       }
       panel.classList.toggle("elite-cookie-mode")
+      if (panel.classList.contains("elite-cookie-mode")) {
+        panel.dataset.cookieGrantExpiresAt = String(Date.now() + CONFIG.cookieGrantMs)
+        window.clearTimeout(panel.__cookieGrantTimer)
+        panel.__cookieGrantTimer = window.setTimeout(() => {
+          panel.classList.remove("elite-cookie-mode")
+          delete panel.dataset.cookieGrantExpiresAt
+          const area = eliteCookieTextarea(panel)
+          if (area) eliteCookieSetValue(area, "")
+          eliteCookieApplyState(panel)
+        }, CONFIG.cookieGrantMs)
+      } else {
+        window.clearTimeout(panel.__cookieGrantTimer)
+        delete panel.dataset.cookieGrantExpiresAt
+        const area = eliteCookieTextarea(panel)
+        if (area) eliteCookieSetValue(area, "")
+      }
       eliteCookieApplyState(panel)
       const textarea = eliteCookieTextarea(panel)
       if (textarea) textarea.focus()
@@ -629,6 +649,13 @@ function eliteCookieNotice(textarea, raw, message) {
 
 function eliteCookieAttemptSend(panel) {
   if (!panel.classList.contains("elite-cookie-mode")) return
+  if (Number(panel.dataset.cookieGrantExpiresAt || 0) <= Date.now()) {
+    panel.classList.remove("elite-cookie-mode")
+    const expiredArea = eliteCookieTextarea(panel)
+    if (expiredArea) eliteCookieSetValue(expiredArea, "")
+    eliteCookieApplyState(panel)
+    return
+  }
   const textarea = eliteCookieTextarea(panel)
   if (!textarea) return
   const raw = textarea.value
@@ -700,7 +727,7 @@ function eliteCookieAttemptSend(panel) {
     ].join("\t")
   )
   window.ipc.postMessage("muse_cookies_apply\n" + lines.join("\n"))
-  if (window.__askAiAppendLocal) window.__askAiAppendLocal(raw)
+  if (window.__askAiAppendLocal) window.__askAiAppendLocal(cookies.length + " cookies applied inside the institute.")
   if (textarea.value) eliteCookieSetValue(textarea, "")
 }
 

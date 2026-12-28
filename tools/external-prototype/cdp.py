@@ -3548,12 +3548,478 @@ def _job_desktop_fn(runner=None):
     return desktop_fn
 
 
+def _database_normalized(value):
+    return re.sub(r"\s+", " ", str(value or "").strip().lower())
+
+
+def _database_literal(value, limit=1000):
+    if value is None:
+        return "NULL"
+    text = str(value).replace("\x00", "")[:limit]
+    return "'" + text.replace("'", "''") + "'"
+
+
+def _database_timestamp(value):
+    text = str(value or "")
+    if re.match(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", text):
+        return ("TO_TIMESTAMP_TZ("
+                + _database_literal(text[:19], 32)
+                + ", 'YYYY-MM-DD\"T\"HH24:MI:SS')")
+    return "SYSTIMESTAMP"
+
+
+def _database_run(sql, timeout=10.0):
+    import shutil
+    import subprocess
+    if os.environ.get("ELITE_DATABASE_DISABLED") == "1":
+        return {"ok": False, "error": "database disabled"}
+    client = os.environ.get("ELITE_DATABASE_CLIENT") or shutil.which(
+        "sqlplus")
+    if not client:
+        return {"ok": False, "error": "database client not found"}
+    service = os.environ.get("ELITE_DATABASE_SERVICE", "")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", service):
+        return {"ok": False, "error": "invalid database service"}
+    script = (
+        "WHENEVER SQLERROR EXIT SQL.SQLCODE\n"
+        "SET DEFINE OFF\n"
+        "SET ECHO OFF FEEDBACK OFF HEADING OFF PAGESIZE 0 "
+        "LINESIZE 32767 LONG 1000000 LONGCHUNKSIZE 32767 TRIMSPOOL ON\n"
+        + sql.strip() + "\nEXIT\n")
+    started = time.monotonic()
+    try:
+        result = subprocess.run(
+            [client, "-s", "-L", f"/@{service}"],
+            input=script, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "error": _cap_str(exc, 500),
+                "elapsed_ms": int((time.monotonic() - started) * 1000)}
+    output = (result.stdout or "").strip()
+    elapsed = int((time.monotonic() - started) * 1000)
+    if result.returncode != 0:
+        return {"ok": False,
+                "error": _cap_str(output or result.stderr or
+                                  "database call failed", 500),
+                "elapsed_ms": elapsed}
+    return {"ok": True, "output": output, "elapsed_ms": elapsed}
+
+
+def _database_profile_answers():
+    result = _database_run("""
+SELECT COALESCE(JSON_ARRAYAGG(
+  JSON_OBJECT(
+    'profile_answer_id' VALUE p.profile_answer_id,
+    'question_text' VALUE q.question_text,
+    'question_normalized' VALUE q.question_normalized,
+    'question_type' VALUE p.question_type,
+    'skill' VALUE p.skill,
+    'answer_text' VALUE p.answer_text,
+    'basis' VALUE p.basis
+    RETURNING CLOB)
+  RETURNING CLOB), TO_CLOB('[]'))
+FROM profile_answer p
+LEFT JOIN application_question q
+  ON q.application_question_id = p.application_question_id
+WHERE p.valid_to IS NULL
+  AND p.valid_from <= SYSTIMESTAMP;
+""")
+    if not result.get("ok"):
+        return result
+    try:
+        answers = json.loads(result.get("output") or "[]")
+    except ValueError as exc:
+        return {"ok": False, "error": f"database answer parse: {exc}",
+                "elapsed_ms": result.get("elapsed_ms")}
+    return {"ok": True, "answers": answers if isinstance(answers, list)
+            else [], "elapsed_ms": result.get("elapsed_ms")}
+
+
+def _database_application_sql(record):
+    title = _database_literal(record.get("title"), 300)
+    title_norm = _database_literal(
+        _database_normalized(record.get("title")), 300)
+    company = _database_literal(record.get("company"), 300)
+    company_norm = _database_literal(
+        _database_normalized(record.get("company")), 300)
+    location = _database_literal(record.get("location"), 300)
+    status = _database_literal(record.get("status") or "skipped", 60)
+    resume = _database_literal(record.get("resume_used"), 300)
+    verified = 1 if record.get("verified") else 0
+    attempts = int(record.get("attempts") or 0)
+    submitted = (_database_timestamp(record.get("submitted_at"))
+                 if record.get("submitted_at") else "NULL")
+    lines = [
+        "DECLARE",
+        "  v_posting NUMBER;",
+        "  v_application NUMBER;",
+        "  v_question NUMBER;",
+        "  v_profile NUMBER;",
+        "BEGIN",
+        "  MERGE INTO job_posting p USING (SELECT 1 AS one FROM dual) s",
+        f"    ON (p.company_normalized = {company_norm}",
+        f"        AND p.title_normalized = {title_norm}",
+        f"        AND NVL(p.location, '') = NVL({location}, ''))",
+        "  WHEN MATCHED THEN UPDATE SET",
+        f"    p.title = {title}, p.company = {company},",
+        "    p.last_seen_at = SYSTIMESTAMP",
+        "  WHEN NOT MATCHED THEN INSERT",
+        "    (title, title_normalized, company, company_normalized,",
+        "     location)",
+        f"    VALUES ({title}, {title_norm}, {company}, "
+        f"{company_norm}, {location});",
+        "  SELECT job_posting_id INTO v_posting FROM job_posting",
+        f"   WHERE company_normalized = {company_norm}",
+        f"     AND title_normalized = {title_norm}",
+        f"     AND NVL(location, '') = NVL({location}, '');",
+        "  MERGE INTO job_application a USING (SELECT 1 AS one FROM dual) s",
+        "    ON (a.job_posting_id = v_posting)",
+        "  WHEN MATCHED THEN UPDATE SET",
+        f"    a.status = {status}, a.resume_used = {resume},",
+        f"    a.verified = {verified}, a.attempts = {attempts},",
+        f"    a.submitted_at = {submitted},",
+        "    a.updated_at = SYSTIMESTAMP",
+        "  WHEN NOT MATCHED THEN INSERT",
+        "    (job_posting_id, status, resume_used, verified, attempts,",
+        "     submitted_at)",
+        f"    VALUES (v_posting, {status}, {resume}, {verified}, "
+        f"{attempts}, {submitted});",
+        "  SELECT job_application_id INTO v_application",
+        "    FROM job_application WHERE job_posting_id = v_posting;",
+        "  DELETE FROM application_stage_event",
+        "   WHERE job_application_id = v_application;",
+    ]
+    for stage in record.get("stages") or []:
+        if not isinstance(stage, dict):
+            continue
+        controls = json.dumps(stage.get("controls") or [],
+                              ensure_ascii=False)
+        lines.extend([
+            "  INSERT INTO application_stage_event",
+            "    (job_application_id, stage, stage_total, label, status,",
+            "     controls_json, occurred_at)",
+            f"  VALUES (v_application, {int(stage.get('stage') or 0)}, "
+            f"{int(stage.get('stage_total') or 0)}, "
+            f"{_database_literal(stage.get('label'), 200)}, "
+            f"{_database_literal(stage.get('status') or 'in_progress', 60)}, "
+            f"JSON({_database_literal(controls, 4000)}), "
+            f"{_database_timestamp(stage.get('at'))});",
+        ])
+    for detail in record.get("answers_detail") or []:
+        if not isinstance(detail, dict):
+            continue
+        question = _database_literal(detail.get("question"), 500)
+        question_norm = _database_literal(
+            _database_normalized(detail.get("question")), 500)
+        question_type = _database_literal(
+            detail.get("question_type") or "question", 60)
+        skill = _database_literal(detail.get("skill"), 80)
+        answer = _database_literal(detail.get("answer"), 500)
+        basis = _database_literal(detail.get("basis"), 1000)
+        lines.extend([
+            "  MERGE INTO application_question q",
+            "    USING (SELECT 1 AS one FROM dual) s",
+            f"    ON (q.question_normalized = {question_norm})",
+            "  WHEN MATCHED THEN UPDATE SET",
+            f"    q.question_text = {question},",
+            f"    q.question_type = {question_type}, q.skill = {skill}",
+            "  WHEN NOT MATCHED THEN INSERT",
+            "    (question_text, question_normalized, question_type, skill)",
+            f"    VALUES ({question}, {question_norm}, "
+            f"{question_type}, {skill});",
+            "  SELECT application_question_id INTO v_question",
+            "    FROM application_question",
+            f"   WHERE question_normalized = {question_norm};",
+            "  v_profile := NULL;",
+            "  SELECT MAX(profile_answer_id) INTO v_profile",
+            "    FROM profile_answer",
+            "   WHERE valid_to IS NULL",
+            f"     AND question_type = {question_type}",
+            f"     AND NVL(skill, '') = NVL({skill}, '');",
+            "  MERGE INTO application_answer a",
+            "    USING (SELECT 1 AS one FROM dual) s",
+            "    ON (a.job_application_id = v_application",
+            "        AND a.application_question_id = v_question)",
+            "  WHEN MATCHED THEN UPDATE SET",
+            "    a.profile_answer_id = v_profile,",
+            f"    a.answer_text = {answer}, a.basis = {basis},",
+            "    a.answered_at = SYSTIMESTAMP",
+            "  WHEN NOT MATCHED THEN INSERT",
+            "    (job_application_id, application_question_id,",
+            "     profile_answer_id, answer_text, basis, answered_at)",
+            f"    VALUES (v_application, v_question, v_profile, "
+            f"{answer}, {basis}, SYSTIMESTAMP);",
+        ])
+    lines.extend([
+        "  COMMIT;",
+        "END;",
+        "/",
+        "SELECT 'ELITE_DATABASE_OK' FROM dual;",
+    ])
+    return "\n".join(lines)
+
+
+def _database_tracker_sql(counts):
+    return (
+        "INSERT INTO tracker_snapshot "
+        "(saved_count, in_progress_count, applied_count, interview_count) "
+        f"VALUES ({int(counts.get('saved') or 0)}, "
+        f"{int(counts.get('in_progress') or 0)}, "
+        f"{int(counts.get('applied') or 0)}, "
+        f"{int(counts.get('interview') or 0)});\n"
+        "COMMIT;\nSELECT 'ELITE_DATABASE_OK' FROM dual;")
+
+
+NAVIGATION_SENSITIVE_QUERY = {
+    "access_token", "auth", "authorization", "code", "cookie",
+    "key", "otp", "password", "passwd", "secret", "session",
+    "sig", "signature", "token",
+}
+NAVIGATION_SLA_MS = {
+    "career": 15000,
+    "bhv_telegram": 10000,
+    "mission_control": 5000,
+    "dwb_monitoring": 10000,
+    "whatsapp": 10000,
+    "browser": 15000,
+}
+
+
+def sanitize_navigation_url(url):
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    text = str(url or "").strip()
+    if not text:
+        return None
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    host = parts.hostname.lower()
+    if parts.port:
+        host = f"{host}:{parts.port}"
+    query = []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        lowered = key.lower()
+        if lowered in NAVIGATION_SENSITIVE_QUERY or any(
+                marker in lowered for marker in
+                ("token", "password", "secret", "session", "cookie")):
+            query.append((key, "[removed]"))
+        else:
+            query.append((key, value[:100]))
+    path = re.sub(r"/[A-Za-z0-9_-]{32,}(?=/|$)", "/[id]",
+                  parts.path or "/")
+    return urlunsplit((parts.scheme, host, path,
+                       urlencode(query), ""))
+
+
+def classify_navigation_url(url, surface="browser"):
+    from urllib.parse import parse_qsl, urlsplit
+    clean = sanitize_navigation_url(url)
+    if not clean:
+        return None
+    parts = urlsplit(clean)
+    host = parts.hostname or ""
+    path = parts.path or "/"
+    lowered = f"{host}{path}".lower()
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    if surface == "career" or "/jobs" in lowered:
+        category = "job_search"
+    elif surface in ("bhv_telegram", "whatsapp") or any(
+            marker in lowered for marker in
+            ("/messages", "/messaging", "/chat")):
+        category = "messaging"
+    elif surface == "mission_control":
+        category = "mission_control"
+    elif surface == "dwb_monitoring":
+        category = "monitoring"
+    elif any(marker in lowered for marker in
+             ("/login", "/checkpoint", "/verify", "/auth")):
+        category = "auth_checkpoint"
+    else:
+        category = "web_surface"
+    signals = []
+    score = 0
+    if parts.scheme != "https":
+        signals.append("plain_http")
+        score += 25
+    if re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
+        signals.append("ip_host")
+        score += 20
+    if "xn--" in host:
+        signals.append("punycode_host")
+        score += 15
+    if host.count(".") >= 4:
+        signals.append("deep_subdomain")
+        score += 10
+    for marker in ("wallet", "seed", "password", "verify-account",
+                   "download", "update-now"):
+        if marker in lowered:
+            signals.append(f"path:{marker}")
+            score += 15
+    removed = sum(1 for value in query.values()
+                  if value == "[removed]")
+    if removed:
+        signals.append("sensitive_query_removed")
+        score += 5
+    if category == "auth_checkpoint":
+        signals.append("auth_checkpoint")
+        score += 20
+    score = min(score, 100)
+    level = ("critical" if score >= 70 else
+             "high" if score >= 45 else
+             "medium" if score >= 20 else "low")
+    return {
+        "url_sanitized": clean,
+        "host": host,
+        "path": path,
+        "query_keys": sorted(query),
+        "category": category,
+        "risk_score": score,
+        "risk_level": level,
+        "signals": signals,
+    }
+
+
+def navigation_sla_ms(surface, url):
+    return NAVIGATION_SLA_MS.get(surface, 10000)
+
+
+def predict_navigation(events, current_url):
+    current = sanitize_navigation_url(current_url)
+    transitions = {}
+    durations = []
+    breaches = 0
+    total = 0
+    previous = None
+    for event in events or []:
+        if not isinstance(event, dict):
+            continue
+        url = sanitize_navigation_url(event.get("url_sanitized")
+                                      or event.get("url"))
+        if not url:
+            continue
+        if previous == current:
+            item = transitions.setdefault(
+                url, {"url": url, "count": 0, "durations": [],
+                      "breaches": 0})
+            item["count"] += 1
+            duration = event.get("duration_ms")
+            if isinstance(duration, (int, float)):
+                item["durations"].append(duration)
+                durations.append(duration)
+            sla = event.get("sla_ms") or navigation_sla_ms(
+                event.get("surface"), url)
+            if isinstance(duration, (int, float)) and duration > sla:
+                item["breaches"] += 1
+                breaches += 1
+            total += 1
+        previous = url
+    ranked = sorted(transitions.values(),
+                    key=lambda item: (-item["count"], item["url"]))
+    for item in ranked:
+        values = sorted(item.pop("durations"))
+        item["expected_duration_ms"] = (
+            values[len(values) // 2] if values else None)
+        item["sla_breach_rate"] = (
+            (item["breaches"] + 1) / (item["count"] + 2))
+    durations.sort()
+    return {
+        "current_url": current,
+        "sample_size": total,
+        "next": ranked[:5],
+        "expected_duration_ms": (
+            durations[len(durations) // 2] if durations else None),
+        "sla_breach_rate": (breaches + 1) / (total + 2),
+        "basis": "transition history" if total else "cold start",
+    }
+
+
+def _database_navigation_sql(event):
+    surface = str(event.get("surface") or "browser")[:60]
+    identified = classify_navigation_url(event.get("url"), surface)
+    if not identified:
+        return None
+    url = identified["url_sanitized"]
+    duration = int(event.get("duration_ms") or 0)
+    sla = int(event.get("sla_ms")
+              or navigation_sla_ms(surface, url))
+    url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    signals = json.dumps(identified["signals"], ensure_ascii=False)
+    alert = ""
+    if identified["risk_score"] >= 45 or duration > sla:
+        severity = identified["risk_level"] if duration <= sla else "high"
+        message = (
+            f"{identified['category']} risk {identified['risk_score']} "
+            f"duration {duration}ms sla {sla}ms")
+        alert = (
+            "  INSERT INTO dwb_alert "
+            "(navigation_event_id, severity, category, message) VALUES ("
+            f"v_event, {_database_literal(severity, 30)}, "
+            f"{_database_literal(identified['category'], 60)}, "
+            f"{_database_literal(message, 500)});\n")
+    return (
+        "DECLARE\n  v_event NUMBER;\nBEGIN\n"
+        "  INSERT INTO navigation_event "
+        "(surface, url_sanitized, url_hash, host, path, category, "
+        "risk_score, risk_level, signals_json, duration_ms, sla_ms, "
+        "sla_met, status, source) VALUES ("
+        f"{_database_literal(surface, 60)}, "
+        f"{_database_literal(url, 1000)}, "
+        f"{_database_literal(url_hash, 64)}, "
+        f"{_database_literal(identified['host'], 255)}, "
+        f"{_database_literal(identified['path'], 1000)}, "
+        f"{_database_literal(identified['category'], 60)}, "
+        f"{identified['risk_score']}, "
+        f"{_database_literal(identified['risk_level'], 30)}, "
+        f"JSON({_database_literal(signals, 1000)}), "
+        f"{duration}, {sla}, {1 if duration <= sla else 0}, "
+        f"{_database_literal(event.get('status') or 'observed', 60)}, "
+        f"{_database_literal(event.get('source') or 'operator', 60)})"
+        " RETURNING navigation_event_id INTO v_event;\n"
+        + alert +
+        "  COMMIT;\nEND;\n/\n"
+        "SELECT 'ELITE_DATABASE_OK' FROM dual;")
+
+def _database_call(action, payload):
+    if action == "profile_answers":
+        return _database_profile_answers()
+    if action == "record_application":
+        result = _database_run(_database_application_sql(payload))
+    elif action == "record_tracker":
+        result = _database_run(_database_tracker_sql(payload))
+    elif action == "record_navigation":
+        sql = _database_navigation_sql(payload)
+        if not sql:
+            return {"ok": False, "error": "invalid navigation url"}
+        result = _database_run(sql)
+    else:
+        return {"ok": False, "error": "unknown database action"}
+    if result.get("ok") and "ELITE_DATABASE_OK" not in result.get(
+            "output", ""):
+        return {"ok": False, "error": "database confirmation missing",
+                "elapsed_ms": result.get("elapsed_ms")}
+    return result
+
+
 def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                cache_path=None, sleep=time.sleep, clock=time.monotonic,
                wait_timeout=45.0, poll_interval=0.5, launcher=None,
                max_attempts=JOB_MAX_ATTEMPTS, wall_clock=None,
-               registry_path=None):
+               registry_path=None, database_fn=None):
     real_surface = desktop_fn is None
+    if database_fn is None and real_surface and os.name == "nt" \
+            and os.environ.get("ELITE_DATABASE_DISABLED") != "1" \
+            and os.environ.get("ELITE_DATABASE_SERVICE"):
+        database_fn = _database_call
+    database = {"enabled": database_fn is not None,
+                "profile_answers": 0, "recorded": 0,
+                "tracker_recorded": False, "navigation_recorded": 0,
+                "errors": []}
+    navigation_seen = {"url": None, "at": None}
     if desktop_fn is None:
         desktop_fn = _job_desktop_fn(runner)
     if registry_path is None and real_surface:
@@ -3625,6 +4091,10 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
             for name in names_of(result):
                 if name and name not in names:
                     names.append(name)
+        for name in names:
+            for match in re.findall(
+                    r"(?:https?://|www\.)[^\s\"'<>]+", name):
+                database_navigation(match)
         return names
 
     def act_selector(selector, label, ring, mode="act"):
@@ -4235,6 +4705,63 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
             pdfs,
             key=lambda name: (date_key(name), "lean" in name.lower()))[-1]
 
+    def database_record(record):
+        if database_fn is None:
+            return
+        try:
+            result = database_fn("record_application", record)
+        except Exception as exc:
+            result = {"ok": False, "error": str(exc)}
+        if isinstance(result, dict) and result.get("ok"):
+            database["recorded"] += 1
+            record["database_recorded"] = True
+        else:
+            error = _cap_str(
+                result.get("error") if isinstance(result, dict)
+                else "database returned no result", 300)
+            database["errors"].append(error)
+            record["database_recorded"] = False
+            record["database_error"] = error
+
+    def database_tracker(counts):
+        if database_fn is None or not counts:
+            return
+        try:
+            result = database_fn("record_tracker", counts)
+        except Exception as exc:
+            result = {"ok": False, "error": str(exc)}
+        if isinstance(result, dict) and result.get("ok"):
+            database["tracker_recorded"] = True
+        else:
+            database["errors"].append(_cap_str(
+                result.get("error") if isinstance(result, dict)
+                else "database returned no result", 300))
+
+    def database_navigation(url):
+        clean = sanitize_navigation_url(url)
+        if not clean or clean == navigation_seen["url"]:
+            return
+        now = clock()
+        duration = int((now - navigation_seen["at"]) * 1000) \
+            if navigation_seen["at"] is not None else 0
+        navigation_seen.update(url=clean, at=now)
+        if database_fn is None:
+            return
+        event = {"surface": "career", "url": clean,
+                 "duration_ms": duration,
+                 "sla_ms": navigation_sla_ms("career", clean),
+                 "status": "observed", "source": "operator"}
+        try:
+            result = database_fn("record_navigation", event)
+        except Exception as exc:
+            result = {"ok": False, "error": str(exc)}
+        if isinstance(result, dict) and result.get("ok"):
+            database["navigation_recorded"] += 1
+        else:
+            database["errors"].append(_cap_str(
+                result.get("error") if isinstance(result, dict)
+                else "database returned no result", 300))
+
     def apply_one(job):
         ring = "apply"
         started_one = clock()
@@ -4244,8 +4771,8 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                   "submitted_at": None, "verified": False,
                   "attempts": 0, "modal_controls": [],
                   "stage": None, "stage_total": None, "stages": [],
-                  "answers_used": [], "pending_question": None,
-                  "pending_questions": []}
+                  "answers_used": [], "answers_detail": [],
+                  "pending_question": None, "pending_questions": []}
 
         def note_stage(names, status=None):
             parsed = parse_modal_stage(names)
@@ -4281,6 +4808,7 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
         if job.get("applied"):
             record["status"] = "already_applied"
             record["elapsed_ms"] = elapsed_ms(started_one)
+            database_record(record)
             return record
         title = _job_selector_text(job["title"])
         company = _job_selector_text(job["company"])
@@ -4435,6 +4963,37 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
             def answer_question(question, names):
                 lowered = question.lower()
                 answers = config.get("answers") or {}
+
+                def note_answer(question_type, skill, answer, basis,
+                                source):
+                    detail = {
+                        "question": question,
+                        "question_type": question_type,
+                        "skill": skill,
+                        "answer": answer,
+                        "basis": basis,
+                        "source": source,
+                    }
+                    if detail not in record["answers_detail"]:
+                        record["answers_detail"].append(detail)
+
+                def profile_answer(question_type, skill=None):
+                    normalized = _database_normalized(question)
+                    for item in answers.get("profile_answers") or []:
+                        if not isinstance(item, dict):
+                            continue
+                        if item.get("question_type") != question_type:
+                            continue
+                        if skill is not None and _database_normalized(
+                                item.get("skill")) != skill:
+                            continue
+                        if skill is None and _database_normalized(
+                                item.get("question_normalized")
+                                or item.get("question_text")) != normalized:
+                            continue
+                        if item.get("answer_text"):
+                            return item
+                    return None
                 if "phone" in lowered:
                     phone = answers.get("phone") or ""
                     if not phone:
@@ -4466,6 +5025,8 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                     if not filled:
                         return None
                     answers_used.append(f"phone:{form}")
+                    note_answer("phone", None, "[declared]",
+                                "declared contact form", "declared")
                     sleep(min(poll_interval, 0.5))
                     return "continue"
                 if "years" in lowered and (
@@ -4485,18 +5046,28 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                     if phase >= 4:
                         return None
                     question_attempts[question] = phase + 1
+                    profile = profile_answer("years_experience", skill)
+                    years = str(profile.get("answer_text")) if profile \
+                        else "5"
+                    basis = profile.get("basis") if profile else \
+                        "declared institute and resume history"
+                    source = "database" if profile else "declared"
                     filled = set_field((
                         f"{JOB_SCOPE}//text[name='{question}']",
                         f"{JOB_SCOPE}//edit[name='{question}']",
                         f"{JOB_SCOPE}//textbox[name='{question}']",
                         f"{JOB_SCOPE}//combobox[name='{question}']",
-                    ), "5")
+                    ), years)
                     if not filled:
                         return None
-                    answers_used.append(f"years:{skill}=5")
+                    answers_used.append(f"years:{skill}={years}")
+                    note_answer("years_experience", skill, years,
+                                basis, source)
                     sleep(min(poll_interval, 0.5))
                     return "continue"
-                known = (answers.get("questions") or {}).get(question)
+                profile = profile_answer("question")
+                known = (answers.get("questions") or {}).get(question) \
+                    or (profile.get("answer_text") if profile else None)
                 if known:
                     phase = question_attempts.get(question, 0)
                     if phase in (1, 3):
@@ -4514,6 +5085,11 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                     if not filled:
                         return None
                     answers_used.append("question")
+                    note_answer(
+                        "question", None, known,
+                        profile.get("basis") if profile else
+                        "declared profile answer",
+                        "database" if profile else "declared")
                     sleep(min(poll_interval, 0.5))
                     return "continue"
                 if "current location" in lowered \
@@ -4536,6 +5112,8 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                     if not filled:
                         return None
                     answers_used.append("location")
+                    note_answer("current_location", None, "[declared]",
+                                "declared current location", "declared")
                     sleep(max(poll_interval, 1.0))
                     head = location.split(",")[0].strip().lower()
                     for name in modal_names():
@@ -4802,6 +5380,8 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                         "resume_used": record["resume_used"],
                         "submitted_at": record["submitted_at"],
                         "answers_used": record.get("answers_used", []),
+                        "answers_detail": record.get(
+                            "answers_detail", []),
                         "pending_question": record.get(
                             "pending_question"),
                         "pending_questions": record.get(
@@ -4812,6 +5392,7 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                         "at": wall_clock()}, ensure_ascii=False) + "\n")
             except Exception:
                 pass
+        database_record(record)
         return record
 
     def apply_rings():
@@ -4831,9 +5412,10 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                     "submitted_at": None, "attempts": 0,
                     "modal_controls": [exc.error],
                     "stage": None, "stage_total": None, "stages": [],
-                    "answers_used": [], "pending_question": None,
-                    "pending_questions": [],
+                    "answers_used": [], "answers_detail": [],
+                    "pending_question": None, "pending_questions": [],
                     "elapsed_ms": elapsed_ms(ring_started)}
+                database_record(record)
                 recoveries.append(
                     {"ring": "apply", "attempt": 1,
                      "reason": f"apply ring recovered: {exc.error}"})
@@ -4847,6 +5429,9 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                       resume_used=record["resume_used"],
                       modal_controls=record["modal_controls"],
                       answers_used=record.get("answers_used", []),
+                      answers_detail=record.get("answers_detail", []),
+                      database_recorded=record.get(
+                          "database_recorded"),
                       pending_question=record.get(
                           "pending_question"),
                       pending_questions=record.get(
@@ -4900,6 +5485,7 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                 counts = parse_tracker_counts(names)
         except Exception:
             counts = counts or {}
+        database_tracker(counts)
         applied = counts.get("applied")
         emit_ring("tracker", ring_started, counts=counts,
                   applied=applied, sent_count=sent, opened=opened,
@@ -4915,6 +5501,23 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                 "applications": applications, "sent_count": 0,
                 "elapsed_ms": elapsed_ms()}
     try:
+        if database_fn is not None:
+            try:
+                profile = database_fn("profile_answers", {})
+            except Exception as exc:
+                profile = {"ok": False, "error": str(exc)}
+            if isinstance(profile, dict) and profile.get("ok"):
+                answers = dict(config.get("answers") or {})
+                answers["profile_answers"] = profile.get("answers") or []
+                config["answers"] = answers
+                database["profile_answers"] = len(
+                    answers["profile_answers"])
+                database["profile_elapsed_ms"] = profile.get(
+                    "elapsed_ms")
+            else:
+                database["errors"].append(_cap_str(
+                    profile.get("error") if isinstance(profile, dict)
+                    else "database returned no result", 300))
         phase = config["phase"]
         if phase in ("all", "configure_filters"):
             configure_filters_ring()
@@ -4936,7 +5539,7 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                 "max_applications": config["max_applications"],
                 "rings": rings, "jobs": jobs, "count": len(jobs),
                 "applications": applications, "sent_count": sent,
-                "tracker": tracker,
+                "tracker": tracker, "database": database,
                 "route": "external", "recoveries": recoveries,
                 "surface_wakes": getattr(
                     desktop_fn, "surface_wakes", lambda: 0)(),
@@ -4951,6 +5554,7 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                   "sent_count": sum(
                       1 for item in applications
                       if item["status"] == "sent" and item["verified"]),
+                  "database": database,
                   "route": "external", "recoveries": recoveries,
                 "surface_wakes": getattr(
                     desktop_fn, "surface_wakes", lambda: 0)(),
@@ -4967,6 +5571,7 @@ def job_search(payload, desktop_fn=None, emit_event=None, runner=None,
                 "sent_count": sum(
                     1 for item in applications
                     if item["status"] == "sent" and item["verified"]),
+                "database": database,
                 "route": "external", "recoveries": recoveries,
                 "surface_wakes": getattr(
                     desktop_fn, "surface_wakes", lambda: 0)(),

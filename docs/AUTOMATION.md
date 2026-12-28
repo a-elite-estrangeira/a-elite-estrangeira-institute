@@ -306,3 +306,85 @@ that calls the provisioning script at first logon, plus the
 build and virtual-machine test recipe. No image, binary or secret
 ever enters the repository; the provisioning script remains the
 intelligence and the image only the vehicle.
+
+## Database Rings
+
+Durable history moves station by station. A station enters the
+database only when consultation, deduplication or history is the
+real use; ephemeral surface state stays in memory, and the local
+append-only record remains the supporting ring during migration.
+
+- Career is the first station. Job postings, applications, stage
+  events, questions, current profile answers, answers given per
+  application and tracker snapshots are structured tables with
+  indexes by lookup use. The schema lives in
+  `tools/database/career_schema.sql`.
+- Before applying, the operator consults current profile answers.
+  A years-of-experience answer therefore comes from declared
+  history with its basis, not from loose memory. Each application
+  records the question, answer, basis and source that were used.
+- Contact values are not database history. Phone and current
+  location are recorded only as declared, without the value.
+- The local JSONL record is written first. Database projection is
+  batched once per application and once per tracker snapshot, so
+  stage movement never pays a round trip per click. If the database
+  is unavailable, the application ring continues on the local
+  record and reports the database error declared.
+- Semantic suggestion never decides. Exact profile data, exact
+  aliases and hard gates remain decisive; similarity may only
+  suggest a known answer, family or synonym with its evidence and
+  score visible for review.
+- Navigation is the second station. Work-surface URLs are recorded
+  in real time with surface, timestamp, measured duration, expected
+  SLA, SLA result and status. Only work surfaces enter; personal
+  browser history does not. User information and fragments are
+  removed, sensitive query values are replaced before storage, and
+  long identifier path segments are masked. No credential or token
+  is stored in a recorded URL.
+- Navigation prediction starts from transition history: likely
+  next URL, median expected duration and SLA breach rate, with the
+  sample size declared. Cold start uses the surface SLA only.
+  Similarity may suggest a related route, never replace the
+  measured transition evidence.
+- The navigation station feeds monitoring in real time. At
+  ingestion the full work-surface URL is identified by host, path,
+  clean query keys, category, risk score, risk level and signals,
+  then crossed with detection before it becomes only a log line.
+  Risk at or above the alert threshold, or an SLA breach, opens a
+  monitoring alert in the same transaction.
+- Institute logs are structured events in the same database:
+  surface, level, type, sanitized message, correlation and clean
+  context, queryable by monitoring by surface, level and time.
+  Secrets and sensitive values are removed before storage.
+  Retention is by age per station; alerts and application history
+  outlive raw navigation and log detail.
+- DwB data does not copy from inside to outside. The only export
+  route is the governed dissemination gate after complete
+  collection and verified analysis; no free copy, no sensitive
+  clipboard, no loose file. Clipboard read/write and web share are
+  denied by policy, API responses are no-store, and detection
+  state is not written to a loose downloads file.
+- The member test prompt runs inside the institute on the client
+  local database. Cookie mode is a seven-minute grant: it expires
+  automatically, clears its input, and only a new request opens
+  another grant. The institute session cookie is seven minutes,
+  secure and strict same-site. Cookie values are never echoed to
+  chat, logs or database history.
+- Administration can lock the client screen, pause the session in
+  real time, resume or unlock under control, revoke sessions and
+  ban accounts. Locked or paused access returns no protected
+  data, and export or copy attempts during lock or pause are
+  denied and counted.
+- Circuits fail closed: ingress guard, member grant, data query,
+  dissemination gate, credential vault and administration block.
+  A credential stays inside the client session and the local
+  vault boundary; reverse engineering the interface does not turn
+  a grant into data export.
+- Security KPI counts grants issued and expired, screen locks and
+  unlocks, pauses and resumes, copy attempts denied, export gate
+  denials and approvals, and administrator blocks, by time and
+  surface in the local database.
+- Desktop division: the first desktop is our operation and
+  administration; the second desktop is the client screen that
+  can be locked and paused in real time. Data does not cross
+  between desktops except through the governed gate.

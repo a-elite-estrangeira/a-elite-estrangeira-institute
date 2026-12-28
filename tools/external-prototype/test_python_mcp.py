@@ -1718,6 +1718,104 @@ class JobSearchTests(unittest.TestCase):
         self.assertIn("years:sql=5", answers)
         self.assertIn("years:python=5", answers)
 
+    def test_database_profile_answer_and_record(self):
+        calls = []
+
+        def database(action, payload):
+            calls.append((action, payload))
+            if action == "profile_answers":
+                return {"ok": True, "elapsed_ms": 3, "answers": [{
+                    "question_type": "years_experience",
+                    "skill": "python", "answer_text": "7",
+                    "basis": "declared database history"}]}
+            return {"ok": True, "elapsed_ms": 4}
+
+        jobs = [{"title": "Elixir Engineer", "company": "Acme",
+                 "easy": True, "resume_choice": True,
+                 "question": "How many years of work experience "
+                             "do you have with Python "
+                             "(Programming Language)?",
+                 "confirm": True}]
+        result = self.run_search(
+            FakeJobSurface(jobs), self.payload(),
+            database_fn=database)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["database"]["profile_answers"], 1)
+        self.assertEqual(result["database"]["recorded"], 1)
+        application = result["applications"][0]
+        self.assertIn("years:python=7", application["answers_used"])
+        self.assertEqual(application["answers_detail"][0]["source"],
+                         "database")
+        self.assertEqual(application["answers_detail"][0]["basis"],
+                         "declared database history")
+        self.assertEqual([action for action, _ in calls],
+                         ["profile_answers", "record_application",
+                          "record_tracker"])
+        sql = cdp._database_application_sql(application)
+        self.assertIn("years_experience", sql)
+        self.assertIn("'7'", sql)
+        self.assertNotIn("phone", sql.lower())
+
+    def test_database_failure_keeps_application_ring(self):
+        def database(action, payload):
+            return {"ok": False, "error": "database unavailable"}
+
+        jobs = [{"title": "Elixir Engineer", "company": "Acme",
+                 "easy": True, "confirm": True}]
+        result = self.run_search(
+            FakeJobSurface(jobs), self.payload(),
+            database_fn=database)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["sent_count"], 1)
+        self.assertFalse(
+            result["applications"][0]["database_recorded"])
+        self.assertEqual(len(result["database"]["errors"]), 3)
+
+    def test_navigation_sanitize_sla_and_predict(self):
+        clean = cdp.sanitize_navigation_url(
+            "https://user:pass@example.com/jobs/abcdefghijklmnopqrstuvwxyz0123456789"
+            "?token=abc&keywords=elixir#fragment")
+        self.assertNotIn("user", clean)
+        self.assertNotIn("abc", clean)
+        self.assertNotIn("fragment", clean)
+        self.assertIn("keywords=elixir", clean)
+        self.assertIn("/jobs/[id]", clean)
+        events = [
+            {"url": "https://example.com/jobs", "duration_ms": 100,
+             "sla_ms": 1000},
+            {"url": "https://example.com/jobs/apply",
+             "duration_ms": 2000, "sla_ms": 1000},
+            {"url": "https://example.com/jobs", "duration_ms": 100,
+             "sla_ms": 1000},
+            {"url": "https://example.com/jobs/apply",
+             "duration_ms": 3000, "sla_ms": 1000},
+            {"url": "https://example.com/jobs", "duration_ms": 100,
+             "sla_ms": 1000},
+            {"url": "https://example.com/profile",
+             "duration_ms": 500, "sla_ms": 1000},
+        ]
+        prediction = cdp.predict_navigation(
+            events, "https://example.com/jobs")
+        self.assertEqual(prediction["sample_size"], 3)
+        self.assertEqual(prediction["next"][0]["url"],
+                         "https://example.com/jobs/apply")
+        self.assertEqual(prediction["next"][0]["count"], 2)
+        self.assertGreater(prediction["sla_breach_rate"], 0.5)
+        sql = cdp._database_navigation_sql({
+            "surface": "career",
+            "url": "https://example.com/jobs?session=secret",
+            "duration_ms": 20000})
+        self.assertNotIn("secret", sql)
+        self.assertIn("navigation_event", sql)
+        self.assertIn(", 0,", sql)
+        self.assertIn("dwb_alert", sql)
+        identified = cdp.classify_navigation_url(
+            "http://203.0.113.10/login/verify-account?token=abc",
+            "browser")
+        self.assertEqual(identified["category"], "auth_checkpoint")
+        self.assertGreaterEqual(identified["risk_score"], 70)
+        self.assertNotIn("abc", identified["url_sanitized"])
+
     def test_parse_modal_stage_and_tracker_counts(self):
         self.assertEqual(
             cdp.parse_modal_stage(["Resume*", "2/4 pages", "Next"]),

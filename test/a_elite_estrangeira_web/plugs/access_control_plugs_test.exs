@@ -148,6 +148,34 @@ defmodule AEliteEstrangeiraWeb.AccessControlPlugsTest do
       refute fresh.halted
     end
 
+    test "locked and paused client screens expose no data" do
+      account_id = unique_id("guard-locked")
+      assert {:ok, _} = AccessControl.lock_screen(account_id, 60_000)
+      on_exit(fn -> AccessControl.unlock_screen(account_id) end)
+
+      conn =
+        conn(:get, "/illuminati-dwb-monitoring")
+        |> init_test_session(%{"account_id" => account_id})
+        |> AccessGuard.call(AccessGuard.init(format: :html))
+
+      assert conn.halted
+      assert conn.status == 423
+      assert conn.resp_body == "Screen locked"
+
+      assert {:ok, _} = AccessControl.unlock_screen(account_id)
+      assert {:ok, _} = AccessControl.pause_account(account_id, 60_000)
+      on_exit(fn -> AccessControl.resume_account(account_id) end)
+
+      paused =
+        conn(:get, "/api/v1/dwb-monitoring")
+        |> init_test_session(%{"account_id" => account_id})
+        |> AccessGuard.call(AccessGuard.init(format: :json))
+
+      assert paused.halted
+      assert paused.status == 423
+      assert paused.resp_body =~ "session_paused"
+    end
+
     test "anonymous session without account identifiers passes" do
       conn =
         conn(:get, "/")

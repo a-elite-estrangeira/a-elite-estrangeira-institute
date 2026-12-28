@@ -63,5 +63,11 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/account-unbans", Api.V1.AccessControlController, :unban_account
     post "/session-revocations", Api.V1.AccessControlController, :revoke_session
     post "/account-session-revocations", Api.V1.AccessControlController, :revoke_account_sessions
+    post "/member-grants", Api.V1.AccessControlController, :issue_member_grant
+    post "/screen-locks", Api.V1.AccessControlController, :lock_screen
+    post "/screen-unlocks", Api.V1.AccessControlController, :unlock_screen
+    post "/session-pauses", Api.V1.AccessControlController, :pause_account
+    post "/session-resumes", Api.V1.AccessControlController, :resume_account
+    get "/security-kpi", Api.V1.AccessControlController, :security_kpi
   end
 end

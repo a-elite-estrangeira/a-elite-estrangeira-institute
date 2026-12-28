@@ -10,9 +10,9 @@ defmodule AEliteEstrangeiraWeb.Endpoint do
     encryption_salt:
       System.get_env("SESSION_ENCRYPTION_SALT") ||
         Base.encode64(:crypto.strong_rand_bytes(16)),
-    same_site: "Lax",
+    same_site: "Strict",
     secure: true,
-    max_age: 30 * 60
+    max_age: 7 * 60
   ]
 
   @live_connect [session: @session_options]

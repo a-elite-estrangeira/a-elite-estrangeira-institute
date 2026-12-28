@@ -103,4 +103,36 @@ defmodule AEliteEstrangeira.AccessControlTest do
     assert AccessControl.session_version_revoked?(account_id, 1)
     refute AccessControl.session_version_revoked?(account_id, 2)
   end
+
+  test "member grant is capped at seven minutes and expires" do
+    account_id = unique_id("grant")
+    assert AccessControl.member_grant_ttl_ms() == 420_000
+    assert {:ok, %{ttl_ms: 420_000}} =
+             AccessControl.issue_member_grant(account_id, 999_999_999)
+    assert AccessControl.member_grant_active?(account_id)
+
+    short = unique_id("grant-short")
+    assert {:ok, _} = AccessControl.issue_member_grant(short, 20)
+    assert AccessControl.member_grant_active?(short)
+    Process.sleep(40)
+    refute AccessControl.member_grant_active?(short)
+  end
+
+  test "screen lock pause resume and security kpi" do
+    account_id = unique_id("locked")
+    before = AccessControl.security_kpi()
+    assert AccessControl.access_state(account_id) == :active
+    assert {:ok, _} = AccessControl.lock_screen(account_id, 60_000)
+    assert AccessControl.access_state(account_id) == :locked
+    assert {:ok, _} = AccessControl.unlock_screen(account_id)
+    assert {:ok, _} = AccessControl.pause_account(account_id, 60_000)
+    assert AccessControl.access_state(account_id) == :paused
+    assert {:ok, _} = AccessControl.resume_account(account_id)
+    assert AccessControl.access_state(account_id) == :active
+    AccessControl.record_kpi("copy_denied")
+    after_kpi = AccessControl.security_kpi()
+    assert after_kpi["screen_locked"] == before["screen_locked"] + 1
+    assert after_kpi["session_paused"] == before["session_paused"] + 1
+    assert after_kpi["copy_denied"] == before["copy_denied"] + 1
+  end
 end
