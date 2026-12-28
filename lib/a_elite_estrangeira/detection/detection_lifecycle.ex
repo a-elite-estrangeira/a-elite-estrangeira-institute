@@ -24,13 +24,6 @@ defmodule AEliteEstrangeira.Detection.DetectionLifecycle do
 
   @default %{severity: "low", sla: "24 h", action: "record"}
 
-  @sla_by_severity %{
-    "critical" => "15 min",
-    "high" => "1 h",
-    "medium" => "4 h",
-    "low" => "24 h"
-  }
-
   def states, do: @states
 
   def initial_state, do: "observed"
@@ -40,8 +33,6 @@ defmodule AEliteEstrangeira.Detection.DetectionLifecycle do
   end
 
   def known_type?(type), do: Map.has_key?(@severities, normalize_type(type))
-
-  def sla_for(severity), do: Map.get(@sla_by_severity, to_string(severity), "24 h")
 
   def normalize_type(type) do
     type

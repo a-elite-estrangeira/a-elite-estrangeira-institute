@@ -4,10 +4,8 @@ defmodule AEliteEstrangeiraWeb do
   defmacro __using__(which)
            when which in [
                   :router,
-                  :channel,
                   :controller,
                   :live_view,
-                  :live_component,
                   :html,
                   :verified_routes
                 ] do
@@ -16,7 +14,7 @@ defmodule AEliteEstrangeiraWeb do
 
   defmacro __using__(which) do
     raise ArgumentError,
-          "unknown AEliteEstrangeiraWeb usage #{inspect(which)}, expected one of: :router, :channel, :controller, :live_view, :live_component, :html, :verified_routes"
+          "unknown AEliteEstrangeiraWeb usage #{inspect(which)}, expected one of: :router, :controller, :live_view, :html, :verified_routes"
   end
 
   def static_paths,
@@ -33,12 +31,6 @@ defmodule AEliteEstrangeiraWeb do
     end
   end
 
-  def channel do
-    quote do
-      use Phoenix.Channel
-    end
-  end
-
   def controller do
     quote do
       use Phoenix.Controller, formats: [:html, :json]
@@ -52,14 +44,6 @@ defmodule AEliteEstrangeiraWeb do
   def live_view do
     quote do
       use Phoenix.LiveView
-
-      unquote(html_helpers())
-    end
-  end
-
-  def live_component do
-    quote do
-      use Phoenix.LiveComponent
 
       unquote(html_helpers())
     end

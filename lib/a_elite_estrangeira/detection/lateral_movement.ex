@@ -7,5 +7,4 @@ defmodule AEliteEstrangeira.Detection.LateralMovement do
     %{matched: length(present), suspect: length(present) >= 3}
   end
 
-  def fan_out?(destinations), do: length(Enum.uniq(destinations)) >= 5
 end

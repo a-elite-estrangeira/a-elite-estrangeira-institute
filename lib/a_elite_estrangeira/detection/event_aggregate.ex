@@ -1,13 +1,6 @@
 defmodule AEliteEstrangeira.Detection.EventAggregate do
   @moduledoc false
 
-  def window_counts(events, key_fun, window_sec) do
-    Enum.reduce(events, %{}, fn e, acc ->
-      key = {key_fun.(e), div(e.ts, window_sec) * window_sec}
-      Map.update(acc, key, 1, &(&1 + 1))
-    end)
-  end
-
   def top_keys(events, key_fun, n) do
     events |> Enum.frequencies_by(key_fun) |> Enum.sort_by(fn {_, c} -> -c end) |> Enum.take(n)
   end

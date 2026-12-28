@@ -40,16 +40,6 @@ defmodule AEliteEstrangeiraWeb.SiteSound do
   @toggle_config Map.take(@config, ["toggleSelector", "hoverVideoSelector", "activeVideoSelector", "reducedMotionQuery", "labels", "datasetOn", "datasetOff", "changeEvent"])
   @loader_config Map.take(@config, ["loaderEvents", "audioMeta", "toggleMeta", "toggleSelector"])
 
-  def config, do: @config
-
-  def enabled?(stored), do: stored == @config["storedOn"]
-
-  def stored_value(true), do: @config["storedOn"]
-  def stored_value(false), do: @config["storedOff"]
-
-  def toggle_label(true), do: @config["labels"]["disable"]
-  def toggle_label(false), do: @config["labels"]["enable"]
-
   @audio_template ~S"""
 (function () {
   "use strict";
@@ -565,5 +555,4 @@ window.addEventListener("load",render,{once:true});
 
   def toggle_data_uri, do: @toggle_data_uri
 
-  def loader_data_uri, do: @loader_data_uri
 end
