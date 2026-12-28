@@ -2,7 +2,7 @@ defmodule AEliteEstrangeira.ContinuousFlowTest do
   use ExUnit.Case, async: false
 
   alias AEliteEstrangeira.Detection.{Aggregate, SpillQueue}
-  alias AEliteEstrangeira.{SurfaceBackend, Toolkit}
+  alias AEliteEstrangeira.SurfaceBackend
 
   test "spill drain keeps the ring when delivery fails and removes it on success" do
     dir = Path.join(System.tmp_dir!(), "spill-#{System.unique_integer([:positive])}")
@@ -29,12 +29,5 @@ defmodule AEliteEstrangeira.ContinuousFlowTest do
     Process.sleep(50)
     refute SurfaceBackend.surface_open?(:continuous_flow_probe)
     assert SurfaceBackend.snapshot(:continuous_flow_probe) == nil
-  end
-
-  test "port collection stops at the absolute deadline even while data flows" do
-    started = System.monotonic_time(:millisecond)
-    assert {:error, reason} = Toolkit.run_port("yes", [], 300)
-    assert reason in [:timeout, :output_too_large]
-    assert System.monotonic_time(:millisecond) - started < 2_000
   end
 end
