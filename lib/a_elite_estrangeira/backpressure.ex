@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeira.Backpressure do
+  @moduledoc false
+
   use GenServer
 
   require Logger

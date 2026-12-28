@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.TriangleEffect do
+  @moduledoc false
 
   def enabled?, do: true
 

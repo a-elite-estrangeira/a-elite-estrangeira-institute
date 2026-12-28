@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Plugs.AdminAuth do
+  @moduledoc false
 
   @behaviour Plug
 

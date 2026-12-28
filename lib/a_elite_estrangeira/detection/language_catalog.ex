@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.Detection.LanguageCatalog do
+  @moduledoc false
 
   @english %{
     code: "en",

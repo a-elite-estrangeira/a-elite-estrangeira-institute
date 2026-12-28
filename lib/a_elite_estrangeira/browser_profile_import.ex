@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeira.BrowserProfileImport do
+  @moduledoc false
+
   @profile_name "Personal"
   @linkedin_url "https://www.linkedin.com/feed/"
   @excluded_dirs MapSet.new([

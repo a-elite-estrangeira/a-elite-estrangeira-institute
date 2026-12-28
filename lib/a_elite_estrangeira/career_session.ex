@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeira.CareerSession do
+  @moduledoc false
+
   @profile_name "Personal"
   @locale "pt-BR"
   @states [:active, :expired, :unknown]

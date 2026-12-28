@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.AccessControl do
+  @moduledoc false
 
   require Logger
 

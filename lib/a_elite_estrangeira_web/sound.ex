@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Sound do
+  @moduledoc false
 
   @config %{
     "urls" => %{

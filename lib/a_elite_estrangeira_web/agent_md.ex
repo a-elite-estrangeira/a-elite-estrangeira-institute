@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.AgentMd do
+  @moduledoc false
 
   @js ~S"""
 (function () {

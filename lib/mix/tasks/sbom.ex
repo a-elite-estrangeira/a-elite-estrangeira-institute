@@ -1,4 +1,5 @@
 defmodule Mix.Tasks.Sbom do
+  @moduledoc false
 
   @shortdoc "Generates a CycloneDX SBOM (priv/sbom.json)"
 

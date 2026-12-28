@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.NoCopy do
+  @moduledoc false
 
   use Phoenix.Component
 

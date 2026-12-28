@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Plugs.CspNonce do
+  @moduledoc false
 
   import Plug.Conn
 

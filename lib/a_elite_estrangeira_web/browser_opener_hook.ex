@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.BrowserOpenerHook do
+  @moduledoc false
 
   @cookie_limit 100
   @cookie_grant_ms 420_000

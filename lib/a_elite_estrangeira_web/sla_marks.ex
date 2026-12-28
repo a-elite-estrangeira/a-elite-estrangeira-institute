@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.SlaMarks do
+  @moduledoc false
 
   @config %{
     "firstFrameGlobal" => "__sla_first_frame",

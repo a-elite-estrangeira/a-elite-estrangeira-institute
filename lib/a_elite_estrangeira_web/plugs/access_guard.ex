@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Plugs.AccessGuard do
+  @moduledoc false
 
   @behaviour Plug
 

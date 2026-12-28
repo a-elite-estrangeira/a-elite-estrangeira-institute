@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Api.V1.AccessControlController do
+  @moduledoc false
 
   use AEliteEstrangeiraWeb, :controller
 

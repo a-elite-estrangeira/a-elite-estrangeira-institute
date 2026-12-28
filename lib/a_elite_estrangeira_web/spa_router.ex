@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.SpaRouter do
+  @moduledoc false
 
   @policy %{
     homeId: "home",

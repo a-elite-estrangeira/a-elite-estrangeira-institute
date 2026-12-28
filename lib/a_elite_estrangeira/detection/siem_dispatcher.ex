@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.Detection.SiemDispatcher do
+  @moduledoc false
 
   require Logger
 

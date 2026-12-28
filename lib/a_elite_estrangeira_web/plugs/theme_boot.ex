@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Plugs.ThemeBoot do
+  @moduledoc false
 
   import Plug.Conn
 

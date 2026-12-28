@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeiraWeb.ScriptAssets do
+  @moduledoc false
+
   def src("app.js"), do: app_path()
 
   def src(name) when is_binary(name) do

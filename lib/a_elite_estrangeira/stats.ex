@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.Stats do
+  @moduledoc false
 
   defstruct count: 0, mean: 0.0, m2: 0.0, window: :queue.new(), window_size: 0, cap: 100
 

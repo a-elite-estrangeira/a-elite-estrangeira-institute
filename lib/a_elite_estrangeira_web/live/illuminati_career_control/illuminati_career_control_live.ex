@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
+  @moduledoc false
+
   use AEliteEstrangeiraWeb, :live_view
 
   alias AEliteEstrangeira.BrowserProfileImport

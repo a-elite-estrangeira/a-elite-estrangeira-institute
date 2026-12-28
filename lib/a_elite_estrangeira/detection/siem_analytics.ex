@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeira.Detection.Event do
+  @moduledoc false
+
   defstruct ts: nil,
             source: nil,
             process: nil,

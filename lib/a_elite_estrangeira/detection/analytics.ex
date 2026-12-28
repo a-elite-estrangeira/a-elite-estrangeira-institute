@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.Detection.Analytics do
+  @moduledoc false
 
   alias AEliteEstrangeira.Detection.{
     Aggregate,

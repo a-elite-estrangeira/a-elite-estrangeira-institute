@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
+  @moduledoc false
+
   use AEliteEstrangeiraWeb, :controller
 
   alias AEliteEstrangeira.CareerFileExplorer

@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.Detection.DetectionLifecycle do
+  @moduledoc false
 
   @states [
     "observed",

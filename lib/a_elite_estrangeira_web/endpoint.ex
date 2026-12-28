@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeiraWeb.Endpoint do
+  @moduledoc false
+
   use Phoenix.Endpoint, otp_app: :a_elite_estrangeira
 
   @session_options [

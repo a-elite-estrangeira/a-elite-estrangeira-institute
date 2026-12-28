@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeiraWeb.Router do
+  @moduledoc false
+
   use AEliteEstrangeiraWeb, :router
 
   pipeline :browser do

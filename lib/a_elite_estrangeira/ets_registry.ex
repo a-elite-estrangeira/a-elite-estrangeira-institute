@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.EtsRegistry do
+  @moduledoc false
 
   use GenServer
 

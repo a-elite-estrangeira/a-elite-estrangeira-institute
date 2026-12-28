@@ -1,4 +1,6 @@
 defmodule AEliteEstrangeiraWeb.Api.AskAiController do
+  @moduledoc false
+
   use AEliteEstrangeiraWeb, :controller
 
   @mission_prompt """

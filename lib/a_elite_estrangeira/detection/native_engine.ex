@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeira.Detection.NativeEngine do
+  @moduledoc false
 
   use Rustler,
     otp_app: :a_elite_estrangeira,

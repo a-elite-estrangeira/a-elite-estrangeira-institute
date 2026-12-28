@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.SiteLayout do
+  @moduledoc false
 
   use AEliteEstrangeiraWeb, :html
 

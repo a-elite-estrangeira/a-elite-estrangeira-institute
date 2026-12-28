@@ -1,4 +1,5 @@
 defmodule AEliteEstrangeiraWeb.Plugs.SharedClock do
+  @moduledoc false
 
   import Plug.Conn
 
