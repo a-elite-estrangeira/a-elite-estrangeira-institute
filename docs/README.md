@@ -1,6 +1,8 @@
 # Operations Index
 
-**Key judgment:** This index is the single entry point for Institute operations, grouping governance, detection and response, operation, the nine product charters and the living skeleton.
+This index is the single entry point for Institute operations, grouping governance, detection and response, operation, the nine product charters and the living skeleton.
+
+High confidence in the index as the map of the governed set, because every governed document is linked from its group. Gap: index completeness depends on new documents being added here when created; no automated check is recorded in this document. Owner: the owner.
 
 Single entry point for the Institute operations. Naming rules live in [NAMING.md](../NAMING.md).
 
@@ -38,7 +40,7 @@ Single entry point for the Institute operations. Naming rules live in [NAMING.md
 - [TABLETOP.md](TABLETOP.md) - synthetic exercise from intake to recurrence.
 - [ACTION_REGISTER.md](ACTION_REGISTER.md) - open actions with owner and deadline fields.
 
-## Products (9 charters)
+## Products
 
 - [illuminati_dwb_monitoring](products/illuminati_dwb_monitoring.md)
 - [illuminati_writing_engine](products/illuminati_writing_engine.md)
@@ -75,5 +77,3 @@ tools are only tools (`tools/operator`, provisioning, iso).
   persona, `IDENTITY.md` name and identity, `USER.md` owner,
   `MEMORY.md` curated memory, `TOOLS.md` local notes,
   `HEARTBEAT.md` periodic checks.
-
-**Confidence and gaps:** High confidence in the index as the map of the governed set, because every governed document is linked from its group. Gap: index completeness depends on new documents being added here when created; no automated check is recorded in this document. Owner: the owner.

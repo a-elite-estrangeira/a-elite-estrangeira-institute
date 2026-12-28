@@ -1,6 +1,8 @@
 # Integration Readiness
 
-**Key judgment:** An integration counts as containment only after readiness scoring, and never without reliable confirmation. A declaration is not an integration.
+An integration counts as containment only after readiness scoring, and never without reliable confirmation. A declaration is not an integration.
+
+Low to moderate confidence. The scoring rule is clear, but scoring every integration is an open action in ACTION_REGISTER.md, and the official WhatsApp channel is not yet established. Owner: the owner.
 
 ## Scoring
 
@@ -17,5 +19,3 @@ Declared surfaces live in `workspace/custom-connectors/` with a contract per sur
 ## Private network link
 
 The private network link between the development workspace and the owner machine is a working integration, scored like the others: membership identity, revocation by the owner, encrypted traffic, bearer token from the vault, health refusal without the token. The operator inside the institute is its working end; there is no loose agent. See `docs/devices/tailscale.md`.
-
-**Confidence and gaps:** Low to moderate confidence. The scoring rule is clear, but scoring every integration is an open action in ACTION_REGISTER.md, and the official WhatsApp channel is not yet established. Owner: the owner.

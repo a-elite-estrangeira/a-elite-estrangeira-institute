@@ -1,6 +1,8 @@
 # Support the Institute
 
-**Key judgment:** There are many ways you can support A Elite Estrangeira — visit our support page to learn how, and donations are one of them.
+There are many ways you can support A Elite Estrangeira — visit our support page to learn how, and donations are one of them.
+
+Confidence is high in the terms stated below — voluntary, memo-declared, not tax deductible — because they are the institute's own declaration. The gap is the addresses: the placeholders below stand until real addresses are declared in their place, and no address should be taken from anywhere else.
 
 ## Donations
 
@@ -13,7 +15,3 @@ We accept crypto:
 SOL: <placeholder>
 ETH: <placeholder>
 BTC: <placeholder>
-
-## Confidence and gaps
-
-Confidence is high in the terms stated above — voluntary, memo-declared, not tax deductible — because they are the institute's own declaration. The gap is the addresses: the placeholders above stand until real addresses are declared in their place, and no address should be taken from anywhere else.

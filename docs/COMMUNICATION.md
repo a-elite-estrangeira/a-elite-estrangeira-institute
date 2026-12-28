@@ -1,8 +1,10 @@
 # Incident Communication
 
-**Key judgment:** Incident communication separates what is known, what is unknown and what is not impacted, on severity-bound response times. Judgment language is controlled by the estimative probability scale below, preserved in full, so uncertainty is stated at a calibrated strength and never upgraded to sound authoritative.
+Incident communication separates what is known, what is unknown and what is not impacted, on severity-bound response times. Judgment language is controlled by the estimative probability scale below, preserved in full, so uncertainty is stated at a calibrated strength and never upgraded to sound authoritative.
 
-## Severity and update structure
+High confidence in the vocabulary, structure and scale as declared, because they are stated completely in this document. Gaps: no channel is yet recorded here as official for external notification, and the official WhatsApp channel remains an open action in ACTION_REGISTER.md. Owner: the owner.
+
+## Severity and updates
 
 Severity vocabulary is tied to response time: critical 15 minutes, high 1 hour, medium 4 hours, low 24 hours.
 
@@ -51,5 +53,3 @@ Checklist, applied to every document before it ships:
 8. Gaps are named, with the collection step that closes each one.
 9. A negative result states what was searched.
 10. No judgment about an identifiable person overstates the evidence.
-
-**Confidence and gaps:** High confidence in the vocabulary, structure and scale as declared, because they are stated completely in this document. Gaps: no channel is yet recorded here as official for external notification, and the official WhatsApp channel remains an open action in ACTION_REGISTER.md. Owner: the owner.

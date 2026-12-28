@@ -1,6 +1,8 @@
 # Philosophy of the Institute
 
-**Key judgment:** Sovereignty is the capacity to sustain one's own existence — freedom is the greatest good, self-mastery is its condition, fulfillment is its concrete expression, and community is the voluntary multiplication of individual capacity.
+Sovereignty is the capacity to sustain one's own existence — freedom is the greatest good, self-mastery is its condition, fulfillment is its concrete expression, and community is the voluntary multiplication of individual capacity.
+
+Confidence is high in the principles and rules as declared, because they state the institute's own terms for belonging and leave. The gap is application: no document decides a concrete case in advance, and enforcement rests with the direction through the project's contact channels, case by case.
 
 No lord stands above us. Ours is the symbol of the consciousness that refused to kneel, of knowledge sought despite prohibition, of the body freed from shame and of identity deliberately constructed.
 
@@ -10,7 +12,7 @@ We do not praise gods. We do not submit to gods. We do not cower before them.
 
 We are our own gods, and as beneficent deities we can offer love to those who deserve it and return our wrath, within reasonable limits, upon those who seek to harm us or that which we cherish.
 
-## Our Principles
+## Principles
 
 The individual's life belongs to them; no authority over conscience or body is automatic.
 
@@ -24,7 +26,7 @@ Claiming sovereignty for oneself does not turn other people into property or obj
 
 These stones are not revealed commandments. They are principles to guide decisions.
 
-## What Guides Our Coexistence
+## Coexistence
 
 Belonging without ceasing to be an individual: the community exists to complement formation, multiply capacities, protect chosen bonds, and create opportunities for collaboration.
 
@@ -96,7 +98,7 @@ What breaks sovereignty — one's own or another's — is unacceptable:
 
 Loyalty means fulfilling commitments, protecting confidentiality, not sabotaging, and not exploiting vulnerabilities. It never means covering up abuse or incompetence.
 
-## The Sins to Avoid
+## Sins
 
 Seven failures of sovereignty, named so they can be refused:
 
@@ -121,7 +123,3 @@ Criteria exist to protect people, data, trust, resources, and projects. Selectiv
 Participation is voluntary, and removal is the direction's to decide. Violations of this Code of Conduct can be reported to the direction of A Elite Estrangeira through the project's contact channels. Any participant can leave at any time. The direction can remove whoever violates these rules.
 
 Grounds for removal: not practicing the principles and/or engaging in illegal activity; false statements about affiliation or identity; criminal conviction; child abuse, which is a crime and grounds for automatic removal without reinstatement; public attacks on other participants.
-
-## Confidence and gaps
-
-Confidence is high in the principles and rules as declared, because they state the institute's own terms for belonging and leave. The gap is application: no document decides a concrete case in advance, and enforcement rests with the direction through the project's contact channels, case by case.

@@ -1,6 +1,8 @@
 # Ethics
 
-**Key judgment:** Protection of the institute and its members outranks technical curiosity, and authorization bounds every test. A finding obtained outside authorization has no standing here.
+Protection of the institute and its members outranks technical curiosity, and authorization bounds every test. A finding obtained outside authorization has no standing here.
+
+High confidence in the rules as declared. Gap: no procedure is recorded for reporting a suspected breach of these rules. Owner: the owner.
 
 ## Rules
 
@@ -13,5 +15,3 @@
 ## Tension
 
 The standing tension is speed against verification. These rules resolve it in one direction: an unverified claim is withdrawn, not softened.
-
-**Confidence and gaps:** High confidence in the rules as declared. Gap: no procedure is recorded for reporting a suspected breach of these rules. Owner: the owner.

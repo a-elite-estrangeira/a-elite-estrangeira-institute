@@ -1,6 +1,8 @@
 # SOP Catalog
 
-**Key judgment:** Twelve procedures are catalogued as existing, and the seven detailed below share one pattern: redacted output, recorded state, and no pretense of delivery or confirmation. A procedure not in this catalog is not governed.
+Twelve procedures are catalogued as existing, and the seven detailed below share one pattern: redacted output, recorded state, and no pretense of delivery or confirmation. A procedure not in this catalog is not governed.
+
+Moderate confidence. Seven procedures are detailed; five catalogued procedures — intake and quarantine, hash/dedupe/custody, unknown file type triage, fingerprint and convergence, new source cataloguing — are listed as existing without detail in this document. Gap: detail or a pointer per listed procedure. Owner: the owner.
 
 ## Catalog
 
@@ -39,12 +41,10 @@ Detections are grouped by type over the scanned folder, and correlation pivots r
 
 Eradicated cases move to monitored for recurrence. Every new taxonomy name, family rule or fingerprint triggers a retrohunt over the permitted catalog and registry, and retroactive findings carry the rule version.
 
-## Retention and legal hold
+## Retention, legal hold
 
 Raw matrix copies stay outside the repository. The repository holds names, types, counts, hashes and redacted results. Legal hold suspends deletion until released by the owner; deletion requires owner instruction.
 
 ## Metric review
 
 Time to validate, notify and revoke are computed from the recorded transition timestamps against detected_at, always with sample size, window and a quality counter metric: false positives, reopened alerts and recurrence within window.
-
-**Confidence and gaps:** Moderate confidence. Seven procedures are detailed; five catalogued procedures — intake and quarantine, hash/dedupe/custody, unknown file type triage, fingerprint and convergence, new source cataloguing — are listed as existing without detail in this document. Gap: detail or a pointer per listed procedure. Owner: the owner.

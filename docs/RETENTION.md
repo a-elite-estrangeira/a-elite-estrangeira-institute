@@ -1,6 +1,8 @@
 # Retention and Custody
 
-**Key judgment:** The repository holds names, types, counts, hashes and redacted results — never raw matrix copies. Legal hold suspends deletion, and deletion itself requires owner instruction.
+The repository holds names, types, counts, hashes and redacted results — never raw matrix copies. Legal hold suspends deletion, and deletion itself requires owner instruction.
+
+High confidence in the custody rules as declared. Gap: hot and cold retention periods are named by class, not by duration. Owner: the owner.
 
 ## Custody rules
 
@@ -15,5 +17,3 @@
 ## Memory retention
 
 Memory retention: curated memory in `MEMORY.md`, daily log in `memory/log/`, topics per subject. The database is the structured record; memory files are its curated reading. Secret-like text never enters either.
-
-**Confidence and gaps:** High confidence in the custody rules as declared. Gap: hot and cold retention periods are named by class, not by duration. Owner: the owner.

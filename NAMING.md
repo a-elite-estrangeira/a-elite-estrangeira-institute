@@ -1,6 +1,8 @@
 # Naming Convention
 
-**Key judgment:** One canonical name per product in every layer, and a name says what the thing is — divergence is a governance defect, not a style choice.
+One canonical name per product in every layer, and a name says what the thing is — divergence is a governance defect, not a style choice.
+
+Confidence is high in the standard itself, because each rule below names one form for one layer and leaves no second form standing. The gap is execution: names that diverge today remain divergent until the renaming round runs with its map, and this document declares that round without performing it.
 
 ## Canonical names
 
@@ -27,7 +29,3 @@ A name carries no ornament; identity stays only where it is real.
 Documents are named in lowercase English kebab-case: words joined by hyphens, no capitals, no underscores, the name stating the document's content. This is the declared standard for every document name in the institute.
 
 Renaming existing files and code to this standard is not executed by this declaration. It will come in its own round, with a map of current name to correct name reviewed before anything moves, so links, references and history are carried deliberately rather than broken by a sweep. Until that round runs, a divergent name is recorded as divergent — never silently treated as conforming, and never renamed piecemeal.
-
-## Confidence and gaps
-
-Confidence is high in the standard itself, because each rule above names one form for one layer and leaves no second form standing. The gap is execution: names that diverge today remain divergent until the renaming round runs with its map, and this document declares that round without performing it.

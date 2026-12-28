@@ -1,6 +1,8 @@
 # Bonaire, Sint Eustatius and Saba (BQ)
 
-**Key judgment:** Bonaire, Sint Eustatius and Saba is reserved, with no operation here until its own declaration is written.
+Bonaire, Sint Eustatius and Saba is reserved, with no operation here until its own declaration is written.
+
+High confidence that the place is reserved and that no operation is authorised here yet; no confidence is claimed on local duties, benefits, or burdens for Bonaire, Sint Eustatius and Saba until every item below is verified and recorded in its own declaration.
 
 ## State
 
@@ -22,5 +24,3 @@ Verify and record:
 - artificial intelligence duties
 - language of record
 - the benefit and burden only this country carries
-
-**Confidence and gaps:** High confidence that the place is reserved and that no operation is authorised here yet; no confidence is claimed on local duties, benefits, or burdens for Bonaire, Sint Eustatius and Saba until every item above is verified and recorded in its own declaration.

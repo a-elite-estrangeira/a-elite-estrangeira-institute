@@ -1,6 +1,8 @@
 # Saudi Arabia (SA)
 
-**Key judgment:** Saudi Arabia is declared and governed by the linked declaration, and no capability runs here on another country's declaration.
+Saudi Arabia is declared and governed by the linked declaration, and no capability runs here on another country's declaration.
+
+High confidence in the declared status and in the linked declaration as the governing record for Saudi Arabia; what remains to verify is the per-engagement record below, including any variation named in the status line, before client work begins.
 
 ## State
 
@@ -13,5 +15,3 @@ Verify per engagement and record here before client work begins:
 - language of record
 - sector rules
 - transfer route
-
-**Confidence and gaps:** High confidence in the declared status and in the linked declaration as the governing record for Saudi Arabia; what remains to verify is the per-engagement record above, including any variation named in the status line, before client work begins.

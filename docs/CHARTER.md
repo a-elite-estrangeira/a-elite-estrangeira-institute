@@ -1,6 +1,8 @@
 # Institute Charter
 
-**Key judgment:** The Institute exists to detect exposed sessions and credentials and revoke them before use. Critical revocation is pre-authorized; everything with external or legal consequence stays with the owner.
+The Institute exists to detect exposed sessions and credentials and revoke them before use. Critical revocation is pre-authorized; everything with external or legal consequence stays with the owner.
+
+High confidence in mission, authority and scope as declared. Gap: the illuminati_lvt_workspace charter is incomplete; completing it is an open action in ACTION_REGISTER.md. Owner: the owner.
 
 ## Mission and drivers
 
@@ -19,5 +21,3 @@ Scope covers matrix catalog, detection, correlation, revocation and recurrence m
 ## Product roster
 
 Nine products: illuminati_bhv_telegram, illuminati_career_control, illuminati_dwb_monitoring, illuminati_invicti_browser, illuminati_invicti_scanner, illuminati_lvt_workspace, illuminati_mission_control, illuminati_whatsapp_leads, illuminati_writing_engine.
-
-**Confidence and gaps:** High confidence in mission, authority and scope as declared. Gap: the illuminati_lvt_workspace charter is incomplete; completing it is an open action in ACTION_REGISTER.md. Owner: the owner.

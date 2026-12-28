@@ -1,6 +1,8 @@
 # Roadmap
 
-**Key judgment:** The institute is live in four Illuminati products plus WhatsApp leads, inside a complete living skeleton. The remaining work is hardening — second factor, test coverage, standing build verification — not new surface.
+The institute is live in four Illuminati products plus WhatsApp leads, inside a complete living skeleton. The remaining work is hardening — second factor, test coverage, standing build verification — not new surface.
+
+Moderate confidence. Done items are stated as proven in operation; future items are declared as not built. Gaps: second factor decision, coverage per family, governed skeleton synchronization. Owner: the owner.
 
 ## Current state
 
@@ -34,5 +36,3 @@
 ## Rival reading
 
 The rival reading is that done items outnumber limits, so the system is finished. The record says otherwise: named limits, a missing second factor and unbuilt synchronization remain, and each is declared rather than absorbed.
-
-**Confidence and gaps:** Moderate confidence. Done items are stated as proven in operation; future items are declared as not built. Gaps: second factor decision, coverage per family, governed skeleton synchronization. Owner: the owner.

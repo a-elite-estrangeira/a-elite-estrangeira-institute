@@ -1,6 +1,8 @@
 # Automation Authority
 
-**Key judgment:** Automation authority is tiered: classification, severity, enrichment, correlation and export run without a human; critical revocation runs under pre-authorization; incident declaration, external notification, legal hold and mode change require a human. Every automated action is logged, reversible where reversal is possible, and measured for false positives, so speed never outruns audit.
+Automation authority is tiered: classification, severity, enrichment, correlation and export run without a human; critical revocation runs under pre-authorization; incident declaration, external notification, legal hold and mode change require a human. Every automated action is logged, reversible where reversal is possible, and measured for false positives, so speed never outruns audit.
+
+Moderate to high confidence. The authority tiers, catalog counts, operator commands and database rules are stated as operating behavior with verification after each action; confidence is lower where behavior depends on external surfaces that can change without notice. Gaps: no false-positive rate is recorded in this document, and future items named below are not built yet. Owner: the owner.
 
 What runs automatically, what needs pre-authorization, and what requires a human.
 
@@ -23,7 +25,7 @@ Every website the institute opens is a machine to be operated, not a page to be 
 - Saved events live in their own tab: run, edit or delete. Starting a mode shows only the zeroed setup.
 - One build at a time: hold while a build runs, monitor to completion, then test on the reopened application.
 
-## Five-Phase Operating Cycle
+## Operating cycle
 
 Every surface and module in the institute works the same five
 phases, with a check between each phase and the next. No phase
@@ -425,7 +427,7 @@ append-only record remains the supporting ring during migration.
   WhatsApp and hot session state. Saved events left browser
   storage for hook definitions in the skeleton.
 
-## Skeleton, Heartbeat and Hooks
+## Living skeleton
 
 The institute lives in a skeleton, and automation operates
 with it, not only inside a panel.
@@ -464,8 +466,6 @@ with it, not only inside a panel.
   brings the skeleton between copies by hash. None is
   claimed before it runs.
 
-## Rival explanations and unknowns
+## Rivals and unknowns
 
 The rival reading is that surface automation is a collection of unrelated tools. The record contradicts it: one element catalog, one five-phase cycle and one sense-act-verify rule govern institute pages, embedded surfaces and native windows alike. Unknowns remain declared where they sit: desktop families beyond UIA, the actionable-element picker and governed skeleton synchronization are future work in ROADMAP.md, not claimed capability here. Owner for each: the owner.
-
-**Confidence and gaps:** Moderate to high confidence. The authority tiers, catalog counts, operator commands and database rules are stated as operating behavior with verification after each action; confidence is lower where behavior depends on external surfaces that can change without notice. Gaps: no false-positive rate is recorded in this document, and future items named above are not built yet. Owner: the owner.

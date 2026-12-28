@@ -1,6 +1,8 @@
 # Playbooks
 
-**Key judgment:** Five cases cover response: single session, mass campaign, privileged account, federated identity and pipeline compromise. Severity, SLA and pre-decided action come from one server definition, so every surface acts on the same decision.
+Five cases cover response: single session, mass campaign, privileged account, federated identity and pipeline compromise. Severity, SLA and pre-decided action come from one server definition, so every surface acts on the same decision.
+
+High confidence in doctrine as declared. Gap: no exercised result per playbook is recorded here; tabletop execution is an open action in ACTION_REGISTER.md. Owner: the owner.
 
 ## Single session
 
@@ -22,10 +24,8 @@ Revoke at the identity provider, confirm by provider response, never by testing 
 
 Freeze changes, preserve custody, rotate connectors, independent verification.
 
-## One definition, governed procedures
+## Definition
 
 Severity, SLA, pre-decided action and lifecycle state come from one server definition consumed by the monitoring screen, the dispatch payload and the session alert API. State is the canonical lifecycle value; status is derived from state for external consumers.
 
 Reusable procedures also live as skills in `workspace/custom-skills/` (surface automation, easy apply, detection), each a governed playbook the operator follows; this document remains the response doctrine.
-
-**Confidence and gaps:** High confidence in doctrine as declared. Gap: no exercised result per playbook is recorded here; tabletop execution is an open action in ACTION_REGISTER.md. Owner: the owner.

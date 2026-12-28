@@ -1,6 +1,8 @@
 # Security Operations
 
-**Key judgment:** Security operations detect, triage and respond before events become incidents, with handling start times set by priority. Analysis states probability on the declared scale and considers alternatives before concluding.
+Security operations detect, triage and respond before events become incidents, with handling start times set by priority. Analysis states probability on the declared scale and considers alternatives before concluding.
+
+Moderate confidence. Scope and service levels are declared, but detection thresholds are named as existing without values recorded here. Gap: threshold values per window. Owner: the owner.
 
 ## Mission
 
@@ -21,5 +23,3 @@ Detect, triage, and respond to security events in the institute before they beco
 ## Analysis
 
 Honor doubt. Consider alternatives. State probability with the scale in docs/COMMUNICATION.md.
-
-**Confidence and gaps:** Moderate confidence. Scope and service levels are declared, but detection thresholds are named as existing without values recorded here. Gap: threshold values per window. Owner: the owner.

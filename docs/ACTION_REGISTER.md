@@ -1,6 +1,8 @@
 # Action Register
 
-**Key judgment:** Open governance actions are tracked here, but none closes on assertion alone; closure requires evidence recorded in this register. Until owners set deadlines, the register is an inventory of exposure, not a schedule.
+Open governance actions are tracked here, but none closes on assertion alone; closure requires evidence recorded in this register. Until owners set deadlines, the register is an inventory of exposure, not a schedule.
+
+High confidence in the inventory as recorded, because each item traces to a named source document. Gaps: every deadline is unset, and no closure evidence is recorded yet. Owner: the owner, for deadlines and closure evidence.
 
 ## Rule of closure
 
@@ -26,5 +28,3 @@ Open actions are taken from the operational documents. An action closes only wit
 ## Rival reading
 
 The rival reading is that an open register signals stalled governance. The stronger reading is narrower: the items are named, sourced and owned, which makes delay visible; what remains unproven is pace, because no deadline is set.
-
-**Confidence and gaps:** High confidence in the inventory as recorded, because each item traces to a named source document. Gaps: every deadline is unset, and no closure evidence is recorded yet. Owner: the owner, for deadlines and closure evidence.

@@ -1,6 +1,8 @@
 # Identity and Access
 
-**Key judgment:** Access is least-privilege and short-lived: grants and the session last seven minutes and expire automatically. The known gap is the missing second factor, and it stays declared until the owner decides otherwise.
+Access is least-privilege and short-lived: grants and the session last seven minutes and expire automatically. The known gap is the missing second factor, and it stays declared until the owner decides otherwise.
+
+Moderate confidence. Controls and expiry are declared, but admin access has no second factor. Gap: second factor decision and implementation. Owner: the owner.
 
 ## Controls
 
@@ -14,5 +16,3 @@
 Access grants and the session last seven minutes and expire automatically; administration can lock the client screen, pause in real time, revoke and ban.
 
 Identity files at the root (`IDENTITY.md`, `USER.md`, `SOUL.md`) declare who the institute and the owner are; they carry no credential.
-
-**Confidence and gaps:** Moderate confidence. Controls and expiry are declared, but admin access has no second factor. Gap: second factor decision and implementation. Owner: the owner.

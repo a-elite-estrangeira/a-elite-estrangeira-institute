@@ -1,6 +1,8 @@
 # Cabo Verde (CV)
 
-**Key judgment:** Cabo Verde is reserved, with no operation here until its own declaration is written.
+Cabo Verde is reserved, with no operation here until its own declaration is written.
+
+High confidence that the place is reserved and that no operation is authorised here yet; no confidence is claimed on local duties, benefits, or burdens for Cabo Verde until every item below is verified and recorded in its own declaration.
 
 ## State
 
@@ -22,5 +24,3 @@ Verify and record:
 - artificial intelligence duties
 - language of record
 - the benefit and burden only this country carries
-
-**Confidence and gaps:** High confidence that the place is reserved and that no operation is authorised here yet; no confidence is claimed on local duties, benefits, or burdens for Cabo Verde until every item above is verified and recorded in its own declaration.
