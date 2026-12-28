@@ -3,7 +3,7 @@ defmodule AEliteEstrangeira.AccessControl do
 
   require Logger
 
-  alias AEliteEstrangeira.{Alerts, EtsRegistry, OperatorTool}
+  alias AEliteEstrangeira.{Alerts, EtsRegistry, OperatorCommand}
 
   @registry EtsRegistry
   @default_ttl_ms 3_600_000
@@ -225,7 +225,7 @@ defmodule AEliteEstrangeira.AccessControl do
   @spec security_kpi_persisted(keyword()) :: {:ok, map()} | {:error, term()}
   def security_kpi_persisted(opts \\ []) do
     if Keyword.get(opts, :enabled, database_configured?()) do
-      runner = Keyword.get(opts, :runner, &OperatorTool.run/3)
+      runner = Keyword.get(opts, :runner, &OperatorCommand.run/3)
 
       case runner.("security_kpi_event", %{kind: "counts"}, @kpi_record_timeout_ms) do
         {:ok, %{"ok" => true, "counts" => counts}} when is_map(counts) ->
@@ -250,7 +250,7 @@ defmodule AEliteEstrangeira.AccessControl do
   defp persist_kpi(event, opts) do
     if Keyword.get(opts, :enabled, database_configured?()) do
       payload = security_kpi_payload(event, opts)
-      runner = Keyword.get(opts, :runner, &OperatorTool.run/3)
+      runner = Keyword.get(opts, :runner, &OperatorCommand.run/3)
 
       if Keyword.get(opts, :sync, false) do
         run_kpi_record(runner, payload)

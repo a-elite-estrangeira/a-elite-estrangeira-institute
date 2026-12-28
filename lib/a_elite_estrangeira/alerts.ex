@@ -92,7 +92,7 @@ defmodule AEliteEstrangeira.Alerts do
       state
       | last_event_at: now,
         flatline_alerted: false,
-        interval_stats: AEliteEstrangeira.Stats.push(state.interval_stats, interval)
+        interval_stats: AEliteEstrangeira.RunningStats.push(state.interval_stats, interval)
     }
 
     state = maybe_roll_error_window(state, now)
@@ -150,7 +150,7 @@ defmodule AEliteEstrangeira.Alerts do
       denied_window_start: now_ms(),
       flatline_alerted: false,
       supervisor_pids: %{},
-      interval_stats: AEliteEstrangeira.Stats.new(100)
+      interval_stats: AEliteEstrangeira.RunningStats.new(100)
     }
   end
 

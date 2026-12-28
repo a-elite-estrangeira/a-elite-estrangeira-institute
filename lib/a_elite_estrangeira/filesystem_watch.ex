@@ -5,7 +5,7 @@ defmodule AEliteEstrangeira.FilesystemWatch do
 
   require Logger
 
-  alias AEliteEstrangeira.OperatorTool
+  alias AEliteEstrangeira.OperatorCommand
 
   @content_schema "skeleton-v1"
   @map_rel "config/filesystem_watch_hashes.json"
@@ -129,7 +129,7 @@ defmodule AEliteEstrangeira.FilesystemWatch do
     state = %{
       root: find_root(opts),
       interval_ms: Keyword.get(opts, :interval_ms, @default_interval_ms),
-      runner: Keyword.get(opts, :runner, &OperatorTool.run/3),
+      runner: Keyword.get(opts, :runner, &OperatorCommand.run/3),
       record: Keyword.get(opts, :record, true),
       state: "starting",
       watched: 0,

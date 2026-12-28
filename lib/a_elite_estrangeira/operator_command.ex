@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.OperatorTool do
+defmodule AEliteEstrangeira.OperatorCommand do
   @moduledoc false
 
   def run(command, payload, timeout_ms, opts \\ [])

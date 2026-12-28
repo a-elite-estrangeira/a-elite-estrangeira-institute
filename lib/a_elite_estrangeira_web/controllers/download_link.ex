@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.Downloader do
+defmodule AEliteEstrangeiraWeb.DownloadLink do
   @moduledoc false
 
   @mime %{

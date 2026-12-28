@@ -6,7 +6,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   alias AEliteEstrangeira.CareerFileExplorer
   alias AEliteEstrangeira.CareerJobSearch
   alias AEliteEstrangeira.CareerResume
-  alias AEliteEstrangeira.OperatorTool
+  alias AEliteEstrangeira.OperatorCommand
 
   @max_steps 50
   @timeout_ms 120_000
@@ -145,7 +145,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   end
 
   defp execute_chunk(steps) do
-    case OperatorTool.run("surface_run", steps, @timeout_ms,
+    case OperatorCommand.run("surface_run", steps, @timeout_ms,
            timeout_error: "surface event timed out"
          ) do
       {:ok, result} when is_map(result) ->
@@ -198,7 +198,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
            {:ok, _result} <-
              CareerFileExplorer.select(resume.path, resume_dir: resume_dir()),
            {:ok, result} when is_map(result) <-
-             OperatorTool.run(
+             OperatorCommand.run(
                "resume_swap",
                %{files: [resume.path], method: "drop"},
                @drop_timeout_ms,
@@ -235,7 +235,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     detail =
       with {:ok, config} <- CareerJobSearch.config(params),
            {:ok, result} when is_map(result) <-
-             OperatorTool.run("job_search", config, @job_timeout_ms,
+             OperatorCommand.run("job_search", config, @job_timeout_ms,
                timeout_error: "job search timed out"
              ) do
         if result["ok"] == true do

@@ -4,7 +4,7 @@ defmodule AEliteEstrangeira.Detection.ScanHistory do
   require Logger
 
   alias AEliteEstrangeira.Detection.DetectionLifecycle
-  alias AEliteEstrangeira.OperatorTool
+  alias AEliteEstrangeira.OperatorCommand
 
   @record_timeout_ms 15_000
 
@@ -91,7 +91,7 @@ defmodule AEliteEstrangeira.Detection.ScanHistory do
   end
 
   def record(payload, opts \\ []) when is_map(payload) do
-    runner = Keyword.get(opts, :runner, &OperatorTool.run/3)
+    runner = Keyword.get(opts, :runner, &OperatorCommand.run/3)
 
     case runner.("dwb_scan_history", payload, @record_timeout_ms) do
       {:ok, %{"ok" => true} = result} ->

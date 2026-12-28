@@ -8,7 +8,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   alias AEliteEstrangeira.CareerJobSearch
   alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.CareerSession
-  alias AEliteEstrangeira.OperatorTool
+  alias AEliteEstrangeira.OperatorCommand
 
   @actions [
     "import",
@@ -153,7 +153,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
 
     case CareerJobSearch.config(params) do
       {:ok, config} ->
-        case OperatorTool.run("job_search", config, @job_search_timeout_ms,
+        case OperatorCommand.run("job_search", config, @job_search_timeout_ms,
                timeout_error: "job search timed out"
              ) do
           {:ok, result} when is_map(result) ->
@@ -231,7 +231,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   defp swap(generated) do
     files = Enum.map(generated.resumes, & &1.path)
 
-    case OperatorTool.run("resume_swap", %{files: files}, @swap_timeout_ms,
+    case OperatorCommand.run("resume_swap", %{files: files}, @swap_timeout_ms,
            timeout_error: "resume swap timed out"
          ) do
       {:ok, result} when is_map(result) -> swap_result(generated, result)

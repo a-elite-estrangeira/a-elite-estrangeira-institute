@@ -243,7 +243,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
         filename = "dwb-monitoring-#{folder_name(folder)}.json"
 
         href =
-          AEliteEstrangeiraWeb.Downloader.data_uri(filename, Jason.encode!(data, pretty: true))
+          AEliteEstrangeiraWeb.DownloadLink.data_uri(filename, Jason.encode!(data, pretty: true))
 
         {:noreply, assign(socket, download_href: href, download_filename: filename)}
     end
@@ -407,7 +407,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
             )
           end
 
-        href = AEliteEstrangeiraWeb.Downloader.data_uri(filename, content)
+        href = AEliteEstrangeiraWeb.DownloadLink.data_uri(filename, content)
 
         ScanHistory.record_async(
           ScanHistory.report_payload(

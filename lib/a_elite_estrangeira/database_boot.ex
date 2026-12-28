@@ -5,7 +5,7 @@ defmodule AEliteEstrangeira.DatabaseBoot do
 
   require Logger
 
-  alias AEliteEstrangeira.OperatorTool
+  alias AEliteEstrangeira.OperatorCommand
 
   @max_attempts 3
   @retry_ms 30_000
@@ -95,7 +95,7 @@ defmodule AEliteEstrangeira.DatabaseBoot do
       error: nil,
       boot_started_at: nil,
       ready_at: nil,
-      runner: Keyword.get(opts, :runner, &OperatorTool.run/3),
+      runner: Keyword.get(opts, :runner, &OperatorCommand.run/3),
       timeout_s: Keyword.get(opts, :timeout_s, @default_timeout_s),
       autostart: Keyword.get(opts, :autostart, configured?())
     }
