@@ -15,10 +15,25 @@ import time
 import urllib.error
 import urllib.request
 
-MAX_OUTPUT_BYTES = 262144
-MAX_SCREENSHOT_BYTES = 32 * 1024 * 1024
-MAX_EXPRESSION_CHARS = 100000
-MAX_SELECTOR_CHARS = 10000
+_OPERATOR_DIR = os.path.dirname(os.path.abspath(__file__))
+if _OPERATOR_DIR not in sys.path:
+    sys.path.insert(0, _OPERATOR_DIR)
+
+from operator_common import (
+    MAX_EXPRESSION_CHARS,
+    MAX_OUTPUT_BYTES,
+    MAX_SCREENSHOT_BYTES,
+    MAX_SELECTOR_CHARS,
+    PHASES,
+    CdpError,
+    PhaseLog,
+    _as_list,
+    _cap_log_value,
+    _cap_str,
+    _migrate_legacy_file,
+    emit,
+)
+
 
 USAGE = """usage: cdp.py <command> [args]
 
@@ -84,32 +99,46 @@ COMMANDS = {
 }
 
 
-class CdpError(Exception):
 
-    def __init__(self, kind, message, details=None):
-        super().__init__(message)
-        self.kind = kind
-        self.message = _cap_str(message, 2000)
-        self.details = details or {}
+_LAZY_EXPORTS = {
+    "ARIA_ROLES": "web_surface",
+    "HEAL_IMAGE_THRESHOLD": "image_template",
+    "HEAL_IMAGE_TIE_EPSILON": "image_template",
+    "HEAL_JS": "web_surface",
+    "HTML_ROLES": "web_surface",
+    "INPUT_ROLES": "web_surface",
+    "PATH_JS": "web_surface",
+    "RECORD_JS": "web_surface",
+    "SURFACE_JS": "web_surface",
+    "SYNONYMS": "web_surface",
+    "_read_png": "image_template",
+    "heal_image_act": "image_template",
+    "rank_template_matches": "image_template",
+}
 
-    def as_dict(self):
-        return {"kind": self.kind, "message": self.message,
-                "details": self.details}
+
+def __getattr__(name):
+    module_name = _LAZY_EXPORTS.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    import importlib
+    return getattr(importlib.import_module(module_name), name)
 
 
-def _cap_str(value: object, limit: int) -> str:
-    text = value if isinstance(value, str) else str(value)
-    return text if len(text) <= limit else text[:limit] + "...[truncated]"
+def surface(cdp):
+    import web_surface
+    return web_surface.surface(cdp)
 
 
-def emit(value: object) -> None:
-    text = json.dumps(value, ensure_ascii=False, default=str)
-    size = len(text.encode("utf-8", "replace"))
-    if size > MAX_OUTPUT_BYTES:
-        text = json.dumps({"truncated": True, "bytes": size,
-                           "capBytes": MAX_OUTPUT_BYTES,
-                           "preview": text[:4000]}, ensure_ascii=False)
-    print(text)
+def heal_candidates(cdp, role, text):
+    import web_surface
+    return web_surface.heal_candidates(cdp, role, text)
+
+
+def heal_image(template_path, top_n=5, screen_path=None):
+    import image_template
+    return image_template.heal_image(
+        template_path, top_n=top_n, screen_path=screen_path)
 
 
 def _env_port() -> int:
@@ -387,20 +416,6 @@ def _validate_query_result(value):
     }
 
 
-def _cap_log_value(value):
-    if isinstance(value, list):
-        return [_cap_str(item, 2000) if isinstance(item, str)
-                else _cap_log_value(item) for item in value[:200]]
-    if isinstance(value, str):
-        return _cap_str(value, 20000)
-    if isinstance(value, dict):
-        return {_cap_str(k, 100): _cap_log_value(v)
-                for k, v in list(value.items())[:100]}
-    return value
-
-
-PHASES = ("Planning", "Collection", "Processing", "Analysis",
-          "Dissemination")
 DESKTOP_ACT_MAX_ATTEMPTS = 3
 DESKTOP_MAX_NODES = 4000
 DESKTOP_BRANCH_MAX_NODES = 1500
@@ -411,276 +426,15 @@ DESKTOP_CACHE_TTL_DEFAULT = 30.0
 DESKTOP_CACHE_MAX_BYTES = 8 * 1024 * 1024
 _DESKTOP_BRANCH_CACHE = {}
 SURFACE_RENAME_MAX_ATTEMPTS = 4
-HEAL_IMAGE_TIE_EPSILON = 0.001
-HEAL_IMAGE_THRESHOLD = 0.9
 
 
-class PhaseLog:
-    def __init__(self):
-        self.entries = []
-
-    def record(self, phase, ok, detail="", **checks):
-        entry = {"phase": phase,
-                 "status": "ok" if ok else "failed",
-                 "detail": _cap_str(detail, 500)}
-        entry.update(checks)
-        self.entries.append(entry)
-        return ok
-
-    def skip_remaining(self, after_phase, reason):
-        start = PHASES.index(after_phase) + 1
-        for phase in PHASES[start:]:
-            if phase not in [entry["phase"] for entry in self.entries]:
-                self.entries.append({"phase": phase, "status": "skipped",
-                                     "detail": _cap_str(reason, 500)})
-
-    def as_list(self):
-        return list(self.entries)
-
-    def all_ok(self):
-        return all(entry["status"] == "ok" for entry in self.entries)
 
 
 def _catalog_module():
-    here = os.path.dirname(os.path.abspath(__file__))
-    if here not in sys.path:
-        sys.path.insert(0, here)
     import element_catalog
     return element_catalog
 
 
-HTML_ROLES = {
-    "a": "link", "button": "button", "form": "form", "img": "picture",
-    "li": "listitem", "ol": "list", "option": "listitem",
-    "progress": "progressbar", "select": "combobox", "table": "table",
-    "tbody": "container", "td": "cell", "textarea": "text",
-    "th": "column", "tr": "row", "ul": "list",
-}
-INPUT_ROLES = {
-    "button": "button", "checkbox": "checkbox", "date": "datetime",
-    "datetime-local": "datetime", "image": "picture", "month": "datetime",
-    "number": "numberpicker", "radio": "radiobutton", "range": "slider",
-    "submit": "button", "text": "text", "time": "datetime", "week": "datetime",
-}
-ARIA_ROLES = {
-    "button": "button", "link": "link", "checkbox": "checkbox",
-    "radio": "radiobutton", "combobox": "combobox", "listbox": "combobox",
-    "menu": "contextmenu", "menubar": "menubar", "menuitem": "menuitem",
-    "tab": "tabpage", "tablist": "tabpagelist", "tree": "tree",
-    "treeitem": "treeiem", "grid": "table", "row": "row", "cell": "cell",
-    "columnheader": "column", "slider": "slider",
-    "progressbar": "progressbar", "tooltip": "tooltip", "toolbar": "toolbar",
-    "separator": "separator", "scrollbar": "scrollbar", "img": "picture",
-    "textbox": "text", "spinbutton": "numberpicker", "switch": "checkbox",
-    "dialog": "form", "status": "statusbar", "list": "list",
-    "listitem": "listitem",
-}
-ROLES = [
-    "button", "cell", "checkbox", "column", "combobox", "container",
-    "contextmenu", "datetime", "desktop", "form", "grip", "host",
-    "indicator", "link", "list", "listitem", "menubar", "menuitem",
-    "numberpicker", "picture", "progressbar", "radiobutton", "row",
-    "scrollbar", "separator", "slider", "statusbar", "table", "tabpage",
-    "tabpagelist", "text", "tittlebar", "toolbar", "tooltip", "tree",
-    "treeiem", "element",
-]
-
-SURFACE_JS = """(() => {
-  const htmlRoles = %s;
-  const inputRoles = %s;
-  const ariaRoles = %s;
-  const counts = {};
-  %s.forEach((role) => { counts[role] = 0; });
-  const items = [];
-  for (const el of document.querySelectorAll("*")) {
-    const tag = (el.tagName || "").toLowerCase();
-    const explicit = el.getAttribute && el.getAttribute("role");
-    let role = null;
-    if (explicit && ariaRoles[explicit]) role = ariaRoles[explicit];
-    else if (tag === "input") role = inputRoles[(el.getAttribute("type") || "text").toLowerCase()] || "text";
-    else if (htmlRoles[tag]) role = htmlRoles[tag];
-    if (!role || counts[role] === undefined) continue;
-    counts[role] += 1;
-    if (["button", "link", "checkbox", "radiobutton", "combobox", "text", "menuitem", "tabpage", "slider", "numberpicker", "datetime"].includes(role)) {
-      const r = el.getBoundingClientRect();
-      items.push({
-        role, tag,
-        name: (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80),
-        id: el.id || "",
-        visible: r.width > 0 && r.height > 0,
-        disabled: !!el.disabled,
-        rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
-      });
-    }
-  }
-  const types = Object.keys(counts).filter((role) => counts[role] > 0);
-  return {
-    path: location.pathname, title: document.title,
-    elements: types.reduce((sum, role) => sum + counts[role], 0),
-    elementTypes: types.length,
-    counts: Object.fromEntries(types.map((role) => [role, counts[role]])),
-    actionable: items.slice(0, 300),
-  };
-})()""" % (json.dumps(HTML_ROLES), json.dumps(INPUT_ROLES),
-           json.dumps(ARIA_ROLES), json.dumps(ROLES))
-
-
-PATH_JS = """((role, text) => {
-  const htmlRoles = %s;
-  const inputRoles = %s;
-  const ariaRoles = %s;
-  const roleOf = (el) => {
-    const tag = (el.tagName || "").toLowerCase();
-    const explicit = el.getAttribute && el.getAttribute("role");
-    if (explicit && ariaRoles[explicit]) return ariaRoles[explicit];
-    if (tag === "input") return inputRoles[(el.getAttribute("type") || "text").toLowerCase()] || "text";
-    return htmlRoles[tag] || "element";
-  };
-  const nameOf = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-  let target = null;
-  for (const el of document.querySelectorAll("*")) {
-    if (roleOf(el) === role && nameOf(el).toLowerCase().includes(text)) { target = el; break; }
-  }
-  if (!target) return null;
-  const chain = [];
-  for (let el = target; el && el !== document.documentElement; el = el.parentElement) {
-    chain.unshift({
-      role: roleOf(el), tag: (el.tagName || "").toLowerCase(),
-      name: nameOf(el).slice(0, 40), id: el.id || "",
-    });
-  }
-  return chain;
-})(%s, %s)"""
-
-
-SYNONYMS = {
-    "espiar": ["spy", "inspect", "watch"],
-    "spy": ["espiar", "inspect"],
-    "evento": ["event", "events"],
-    "eventos": ["events", "event"],
-    "events": ["eventos", "saved"],
-    "salvo": ["saved"],
-    "salvos": ["saved"],
-    "buscar": ["search", "find"],
-    "pesquisar": ["search"],
-    "search": ["buscar", "pesquisar"],
-    "entrar": ["sign in", "login", "enter"],
-    "login": ["sign in", "entrar"],
-    "sair": ["sign out", "logout", "exit", "close"],
-    "fechar": ["close", "dismiss"],
-    "abrir": ["open"],
-    "enviar": ["send", "submit"],
-    "send": ["enviar"],
-    "parar": ["stop", "cancel"],
-    "stop": ["parar"],
-    "cancelar": ["cancel"],
-    "rodar": ["run", "start", "play"],
-    "run": ["rodar", "executar"],
-    "executar": ["run"],
-    "editar": ["edit"],
-    "edit": ["editar"],
-    "apagar": ["delete", "remove"],
-    "delete": ["apagar", "excluir"],
-    "excluir": ["delete"],
-    "salvar": ["save"],
-    "save": ["salvar"],
-    "pergunta": ["question", "ask"],
-    "ask": ["perguntar", "question"],
-    "mensagem": ["message"],
-    "message": ["mensagem"],
-    "preco": ["price", "pricing"],
-    "pricing": ["preco", "preços"],
-    "produto": ["product", "products"],
-    "products": ["produtos"],
-    "recurso": ["resource", "resources"],
-    "resources": ["recursos"],
-    "solucao": ["solution", "solutions"],
-    "solutions": ["soluções"],
-    "empresa": ["company", "companies"],
-    "companies": ["empresas"],
-    "inicio": ["home", "start"],
-    "home": ["inicio"],
-    "voltar": ["back"],
-    "continuar": ["continue", "next"],
-    "proximo": ["next"],
-    "anterior": ["previous", "back"],
-    "confirmar": ["confirm", "ok"],
-    "comprar": ["buy", "purchase"],
-    "baixar": ["download"],
-    "download": ["baixar"],
-}
-
-HEAL_JS = """((role, text, synonyms) => {
-  const htmlRoles = %s;
-  const inputRoles = %s;
-  const ariaRoles = %s;
-  const roleOf = (el) => {
-    const tag = (el.tagName || "").toLowerCase();
-    const explicit = el.getAttribute && el.getAttribute("role");
-    if (explicit && ariaRoles[explicit]) return ariaRoles[explicit];
-    if (tag === "input") return inputRoles[(el.getAttribute("type") || "text").toLowerCase()] || "text";
-    return htmlRoles[tag] || "element";
-  };
-  const nameOf = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-  const tokens = text.split(/[^a-z0-9]+/).filter(Boolean);
-  synonyms = synonyms || [];
-  const scored = [];
-  for (const el of document.querySelectorAll("*")) {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) continue;
-    const name = nameOf(el);
-    if (!name) continue;
-    const lower = name.toLowerCase();
-    let score = 0;
-    if (roleOf(el) === role) score += 40;
-    if (lower === text) score += 60;
-    else if (lower.includes(text)) score += 45;
-    else score += tokens.filter((tok) => lower.includes(tok)).length * 15;
-    if (synonyms.some((syn) => lower === syn || lower.includes(syn))) score += 50;
-    if (score >= 40) scored.push({ role: roleOf(el), name, score,
-      rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] });
-  }
-  return scored.sort((a, b) => b.score - a.score).slice(0, 5);
-})(%s, %s, %s)"""
-
-RECORD_JS = """(() => {
-  if (window.__record) return "already";
-  window.__record = [];
-  const htmlRoles = %s;
-  const inputRoles = %s;
-  const ariaRoles = %s;
-  const roleOf = (el) => {
-    const tag = (el.tagName || "").toLowerCase();
-    const explicit = el.getAttribute && el.getAttribute("role");
-    if (explicit && ariaRoles[explicit]) return ariaRoles[explicit];
-    if (tag === "input") return inputRoles[(el.getAttribute("type") || "text").toLowerCase()] || "text";
-    return htmlRoles[tag] || "element";
-  };
-  const nameOf = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.title || "").trim().slice(0, 80);
-  window.__recordClick = (event) => {
-    const el = event.target.closest("button, a, input, select, textarea, [role]") || event.target;
-    window.__record.push({ action: "click", role: roleOf(el), text: nameOf(el) });
-  };
-  window.__recordKey = (event) => {
-    if (event.key === "Enter" || event.key === "Tab" || event.key === "Escape") {
-      window.__record.push({ action: "key", key: event.key });
-    }
-  };
-  document.addEventListener("click", window.__recordClick, true);
-  document.addEventListener("keydown", window.__recordKey, true);
-  return "recording";
-})()""" % (json.dumps(HTML_ROLES), json.dumps(INPUT_ROLES), json.dumps(ARIA_ROLES))
-
-
-def heal_candidates(cdp, role, text):
-    expanded = []
-    for token in re.split(r"[^a-z0-9]+", text.lower()):
-        expanded.extend(SYNONYMS.get(token, []))
-    expanded.extend(SYNONYMS.get(text.lower(), []))
-    return cdp.evaluate(HEAL_JS % (
-        json.dumps(HTML_ROLES), json.dumps(INPUT_ROLES),
-        json.dumps(ARIA_ROLES), json.dumps(role), json.dumps(text),
-        json.dumps(sorted(set(expanded)))))
 
 
 DESKTOP_PS = r"""
@@ -1562,10 +1316,6 @@ def _run_desktop_ps(mode, arg=""):
                     f"head={out[:200]} tail={out[-300:]}", 900)}
 
 
-def _as_list(value):
-    if value is None:
-        return []
-    return value if isinstance(value, list) else [value]
 
 
 def _normalize_desktop_node(raw, stats):
@@ -1737,16 +1487,6 @@ def _desktop_branch_cap():
     return cap if 50 <= cap <= 20000 else DESKTOP_BRANCH_MAX_NODES
 
 
-def _migrate_legacy_file(path):
-    try:
-        if path and not os.path.exists(path):
-            legacy = os.path.join(os.path.dirname(path),
-                                  "elite-" + os.path.basename(path))
-            if os.path.exists(legacy):
-                os.replace(legacy, path)
-    except Exception:
-        pass
-    return path
 
 def _desktop_cache_path(cache_path=None):
     if cache_path:
@@ -6826,243 +6566,6 @@ def surface_run(steps, runner=None):
     return result
 
 
-def _read_png(path):
-    import struct as _struct
-    import zlib as _zlib
-    with open(path, "rb") as handle:
-        data = handle.read()
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise CdpError("heal_image", f"not a PNG: {path}")
-    pos = 8
-    width = height = bit_depth = color_type = None
-    idat = b""
-    palette = None
-    while pos < len(data):
-        length = _struct.unpack(">I", data[pos:pos + 4])[0]
-        kind = data[pos + 4:pos + 8]
-        chunk = data[pos + 8:pos + 8 + length]
-        if kind == b"IHDR":
-            width, height, bit_depth, color_type = _struct.unpack(
-                ">IIBB", chunk[:10])
-        elif kind == b"PLTE":
-            palette = chunk
-        elif kind == b"IDAT":
-            idat += chunk
-        elif kind == b"IEND":
-            break
-        pos += 12 + length
-    if bit_depth != 8 or color_type not in (0, 2, 3, 4, 6):
-        raise CdpError("heal_image",
-                       f"unsupported PNG depth={bit_depth} type={color_type}")
-    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
-    raw = _zlib.decompress(idat)
-    stride = width * channels
-    pixels = bytearray(width * height)
-    prev = bytearray(stride)
-    offset = 0
-    for y in range(height):
-        filt = raw[offset]
-        line = bytearray(raw[offset + 1:offset + 1 + stride])
-        offset += 1 + stride
-        if filt == 1:
-            for i in range(channels, stride):
-                line[i] = (line[i] + line[i - channels]) & 0xFF
-        elif filt == 2:
-            for i in range(stride):
-                line[i] = (line[i] + prev[i]) & 0xFF
-        elif filt == 3:
-            for i in range(stride):
-                left = line[i - channels] if i >= channels else 0
-                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 0xFF
-        elif filt == 4:
-            for i in range(stride):
-                a = line[i - channels] if i >= channels else 0
-                b = prev[i]
-                c = prev[i - channels] if i >= channels else 0
-                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
-                pred = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[i] = (line[i] + pred) & 0xFF
-        prev = line
-        for x in range(width):
-            base = x * channels
-            if color_type == 0:
-                pixels[y * width + x] = line[base]
-            elif color_type == 3:
-                idx = line[base] * 3
-                if palette and idx + 2 < len(palette):
-                    pixels[y * width + x] = (
-                        palette[idx] * 299 + palette[idx + 1] * 587
-                        + palette[idx + 2] * 114) // 1000
-            else:
-                pixels[y * width + x] = (
-                    line[base] * 299 + line[base + 1] * 587
-                    + line[base + 2] * 114) // 1000
-    return width, height, pixels
-
-
-def rank_template_matches(screen, screen_width, screen_height,
-                          template, template_width, template_height,
-                          top_n=5, step=2, sample_step=2):
-    if template_width > screen_width or template_height > screen_height:
-        return []
-    scored = []
-    for y in range(0, screen_height - template_height + 1, step):
-        for x in range(0, screen_width - template_width + 1, step):
-            diff = 0
-            count = 0
-            for ty in range(0, template_height, sample_step):
-                srow = (y + ty) * screen_width + x
-                trow = ty * template_width
-                for tx in range(0, template_width, sample_step):
-                    diff += abs(screen[srow + tx] - template[trow + tx])
-                    count += 1
-            score = 1.0 - (diff / max(count, 1)) / 255.0
-            scored.append((score, x, y))
-            if len(scored) >= 50000:
-                scored.sort(reverse=True)
-                scored = scored[:5000]
-    scored.sort(reverse=True)
-    candidates = []
-    for score, x, y in scored:
-        overlaps = any(
-            abs(x - kept["rect"][0]) < template_width
-            and abs(y - kept["rect"][1]) < template_height
-            for kept in candidates)
-        if overlaps:
-            continue
-        candidates.append({
-            "rank": len(candidates) + 1,
-            "score": round(score, 4),
-            "rect": [x, y, template_width, template_height],
-            "center": [x + template_width // 2,
-                       y + template_height // 2],
-        })
-        if len(candidates) >= top_n:
-            break
-    return candidates
-
-
-def heal_image(template_path, top_n=5, screen_path=None):
-    phases = PhaseLog()
-    if not isinstance(top_n, int) or isinstance(top_n, bool) \
-            or not 1 <= top_n <= 20:
-        phases.record("Planning", False,
-                      f"top_n out of range 1-20: {top_n!r}")
-        phases.skip_remaining("Planning", "planning check failed")
-        return {"ok": False, "error": "top_n out of range 1-20",
-                "candidates": [], "ambiguous": False,
-                "phases": phases.as_list()}
-    try:
-        tw, th, template = _read_png(template_path)
-    except (OSError, CdpError) as exc:
-        phases.record("Planning", False, f"template unreadable: {exc}")
-        phases.skip_remaining("Planning", "planning check failed")
-        return {"ok": False, "error": _cap_str(exc, 500),
-                "candidates": [], "ambiguous": False,
-                "phases": phases.as_list()}
-    phases.record("Planning", True,
-                  f"template {tw}x{th}, top {top_n} candidates",
-                  topN=top_n, threshold=HEAL_IMAGE_THRESHOLD,
-                  tieEpsilon=HEAL_IMAGE_TIE_EPSILON)
-    if screen_path is None:
-        import subprocess
-        import tempfile
-        shot = os.path.join(tempfile.gettempdir(), "heal-screen.png")
-        ps = (
-            "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; "
-            "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
-            "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height; "
-            "$g=[System.Drawing.Graphics]::FromImage($bmp); "
-            "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); "
-            f"$bmp.Save('{shot}',[System.Drawing.Imaging.ImageFormat]::Png); "
-            "$b.Width.ToString()+'x'+$b.Height.ToString()")
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-             "-Command", ps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
-        if result.returncode != 0 or not os.path.exists(shot):
-            phases.record("Collection", False,
-                          _cap_str(result.stderr, 500) or "no screenshot")
-            phases.skip_remaining("Collection", "collection failed")
-            return {"ok": False, "error": _cap_str(result.stderr, 500),
-                    "candidates": [], "ambiguous": False,
-                    "phases": phases.as_list()}
-        screen_path = shot
-    try:
-        sw, sh, screen = _read_png(screen_path)
-    except (OSError, CdpError) as exc:
-        phases.record("Collection", False, f"screen unreadable: {exc}")
-        phases.skip_remaining("Collection", "collection failed")
-        return {"ok": False, "error": _cap_str(exc, 500),
-                "candidates": [], "ambiguous": False,
-                "phases": phases.as_list()}
-    phases.record("Collection", True, f"screen {sw}x{sh} collected",
-                  screen=[sw, sh])
-    candidates = rank_template_matches(screen, sw, sh, template, tw, th,
-                                       top_n=top_n)
-    phases.record("Processing", True,
-                  f"{len(candidates)} non-overlapping candidate(s) scored",
-                  candidates=len(candidates))
-    if not candidates:
-        phases.record("Analysis", False,
-                      "template larger than screen or no position scored")
-        phases.record("Dissemination", True, "empty ranking reported")
-        return {"ok": False, "score": 0.0, "rect": None, "center": None,
-                "screen": [sw, sh], "candidates": [],
-                "ambiguous": False, "confident": False,
-                "actionable": False,
-                "actionRefusal": "no candidate scored",
-                "tieMargin": None, "phases": phases.as_list()}
-    best = candidates[0]
-    tie_margin = None
-    ambiguous = False
-    if len(candidates) > 1:
-        tie_margin = round(best["score"] - candidates[1]["score"], 4)
-        ambiguous = tie_margin <= HEAL_IMAGE_TIE_EPSILON
-    ok = best["score"] >= HEAL_IMAGE_THRESHOLD
-    phases.record(
-        "Analysis", True,
-        f"best score {best['score']}"
-        + (f"; tie/ambiguity with rank 2 (margin {tie_margin})"
-           if ambiguous else
-           f"; margin over rank 2: {tie_margin}"),
-        ambiguous=ambiguous, tieMargin=tie_margin)
-    phases.record("Dissemination", True,
-                  f"top {len(candidates)} candidate(s) reported")
-    confident = ok and not ambiguous
-    return {"ok": ok, "confident": confident, "actionable": confident,
-            "actionRefusal": None if confident else (
-                "ambiguous tie between top candidates" if ambiguous
-                else "best score below threshold"),
-            "score": best["score"], "rect": best["rect"],
-            "center": best["center"], "screen": [sw, sh],
-            "candidates": candidates, "ambiguous": ambiguous,
-            "tieMargin": tie_margin, "topN": top_n,
-            "phases": phases.as_list()}
-
-
-def heal_image_act(template_path, click, top_n=5, screen_path=None):
-    result = heal_image(template_path, top_n=top_n, screen_path=screen_path)
-    if not result.get("confident") or not result.get("center"):
-        return {"ok": False, "acted": False, "refused": True,
-                "ambiguous": bool(result.get("ambiguous")),
-                "confident": False,
-                "tieMargin": result.get("tieMargin"),
-                "candidates": result.get("candidates") or [],
-                "error": result.get("actionRefusal")
-                or result.get("error")
-                or "heal_image result is not confident enough to act"}
-    center = result["center"]
-    click(center)
-    return {"ok": True, "acted": True, "refused": False,
-            "ambiguous": False, "confident": True,
-            "tieMargin": result.get("tieMargin"),
-            "score": result.get("score"), "rect": result.get("rect"),
-            "center": center,
-            "candidates": result.get("candidates") or []}
-
-
-def surface(cdp):
-    return cdp.evaluate(SURFACE_JS)
 
 
 def targets(port: int, timeout: float) -> list:
@@ -7364,7 +6867,6 @@ def _dispatch(cdp, command, parsed, timeout):
         emit(surface(cdp))
     elif command == "catalog":
         try:
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             import element_catalog
             emit({
                 "families": {name: len(values) for name, values
@@ -7431,9 +6933,12 @@ def _dispatch(cdp, command, parsed, timeout):
         emit({"event": "end", "seconds": parsed["seconds"]})
     elif command == "path":
         role, text = parsed["role"].lower(), parsed["text"].lower()
-        chain = cdp.evaluate(PATH_JS % (
-            json.dumps(HTML_ROLES), json.dumps(INPUT_ROLES),
-            json.dumps(ARIA_ROLES), json.dumps(role), json.dumps(text)))
+        import web_surface
+        chain = cdp.evaluate(web_surface.PATH_JS % (
+            json.dumps(web_surface.HTML_ROLES),
+            json.dumps(web_surface.INPUT_ROLES),
+            json.dumps(web_surface.ARIA_ROLES),
+            json.dumps(role), json.dumps(text)))
         emit({"role": role, "text": parsed["text"], "path": chain})
     elif command == "heal":
         role, text = parsed["role"].lower(), parsed["text"].lower()
@@ -7441,7 +6946,8 @@ def _dispatch(cdp, command, parsed, timeout):
         emit({"role": role, "text": parsed["text"],
               "candidates": candidates})
     elif command == "record":
-        emit({"record": cdp.evaluate(RECORD_JS)})
+        import web_surface
+        emit({"record": cdp.evaluate(web_surface.RECORD_JS)})
         time.sleep(parsed["seconds"])
         steps = cdp.evaluate(
             "(()=>{const steps=window.__record||[];"
