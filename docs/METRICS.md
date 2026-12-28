@@ -14,3 +14,7 @@ row, with owner and acknowledgement time, so each equation above reads
 recorded times instead of estimates.
 
 Update checks record policy state and outcome; a notify outcome is never counted as an installed update.
+
+Skeleton metrics are declared state, not estimates:
+files watched, divergences, hooks, goals and database
+schema completeness are read from the backend APIs.

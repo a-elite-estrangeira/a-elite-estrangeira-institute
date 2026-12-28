@@ -47,3 +47,29 @@ Single entry point for the Institute operations. Naming rules live in [NAMING.md
 - [illuminati_whatsapp_leads](products/illuminati_whatsapp_leads.md)
 - [illuminati_lvt_workspace](products/illuminati_lvt_workspace.md) - charter only; not implemented.
 - [illuminati_bhv_telegram](products/illuminati_bhv_telegram.md)
+
+## Skeleton
+
+The institute carries a living skeleton: identity and memory
+at the root, declared surfaces, channels, agents, skills,
+goals, hooks and schedules in their places, all watched by
+content hash. The engine (Elixir core, Rust shell) lives
+inside it; station schemas live in `priv/repo/migrations/`;
+tools are only tools (`tools/operator`, provisioning, iso).
+
+- [memory.md](memory.md) - living memory, governed writes.
+- [goals.md](goals.md) - a mission's own home.
+- [scheduling-and-watching.md](scheduling-and-watching.md) -
+  heartbeat, declared cron, hash watching.
+- [connectors.md](connectors.md) - declared surfaces.
+- [browser.md](browser.md) - embedded surface doctrine.
+- [client-surfaces.md](client-surfaces.md) - live surfaces.
+- [chat-connections.md](chat-connections.md) - declared channels.
+- [files-and-library.md](files-and-library.md) - file places.
+- [data-handling.md](data-handling.md) - record and reading.
+- [privacy-and-credentials.md](privacy-and-credentials.md) -
+  grants, vault, known gaps.
+- Root files: `AGENTS.md` operation manual, `SOUL.md`
+  persona, `IDENTITY.md` name and identity, `USER.md` owner,
+  `MEMORY.md` curated memory, `TOOLS.md` local notes,
+  `HEARTBEAT.md` periodic checks.

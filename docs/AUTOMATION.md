@@ -419,5 +419,45 @@ append-only record remains the supporting ring during migration.
   the queue flushes with a declared bound at exit, and overflow
   drops are counted, never silent. Element names and text never
   enter the tunnel. Stations evaluated and kept outside the
-  database, with the reason measured before: saved events,
-  simulated WhatsApp and hot session state.
+  database, with the reason measured before: simulated
+  WhatsApp and hot session state. Saved events left browser
+  storage for hook definitions in the skeleton.
+
+## Skeleton, Heartbeat and Hooks
+
+The institute lives in a skeleton, and automation operates
+with it, not only inside a panel.
+
+- Root files carry identity and memory: `AGENTS.md`,
+  `SOUL.md`, `IDENTITY.md`, `USER.md`, `MEMORY.md`,
+  `TOOLS.md`, `HEARTBEAT.md`. Memory writes are governed:
+  valid section, deduplicated, secret-like text refused,
+  daily log entry in `memory/log/`.
+- Saved mission events are hook definitions in
+  `hooks/definitions/`, read and merged by the panel and
+  saved or deleted on both sides; live event state is in
+  `hooks/state/`, the runtime declared in `hooks/runtime/`.
+  An event survives closing the panel because its home is
+  a file, not browser storage.
+- Missions have goal folders in `workspace/goals/` with
+  documents, working state, briefs, crons and references.
+- `HEARTBEAT.md` declares the periodic checks;
+  `workspace/cron.d/` declares schedules by cadence. The
+  code remains the owner of each timer; the declaration
+  is the map, so nothing runs on a hidden schedule.
+- The filesystem watch maps the skeleton to content
+  hashes, rescans on its declared cadence and declares
+  created, changed and removed files at
+  `GET /api/v1/filesystem-watch`. Skeleton state and
+  governed actions live at `/api/v1/skeleton`.
+- Surfaces, channels, agents and skills are declared in
+  `workspace/custom-connectors/`, `channels/`, `agents/`
+  and `workspace/custom-skills/`; the code stays in the
+  engine, the declaration is the contract.
+- Possibilities this opens, each only when built and
+  proved: a mission reconfigures memory and the next
+  answer already knows; a declared schedule runs a hook
+  between conversations and the result lands in the goal
+  folder and the daily log; one governed synchronization
+  brings the skeleton between copies by hash. None is
+  claimed before it runs.

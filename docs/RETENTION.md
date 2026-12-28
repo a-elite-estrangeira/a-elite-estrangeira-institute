@@ -9,3 +9,8 @@ Retention, custody, legal hold and deletion rules for catalog data and redacted 
 - Cold retention: catalog, fingerprints and manifests.
 - Legal hold suspends deletion until released by the owner.
 - Deletion requires owner instruction.
+
+Memory retention: curated memory in `MEMORY.md`, daily
+log in `memory/log/`, topics per subject. The database
+is the structured record; memory files are its curated
+reading. Secret-like text never enters either.

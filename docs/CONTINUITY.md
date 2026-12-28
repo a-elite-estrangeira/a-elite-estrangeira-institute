@@ -9,6 +9,12 @@
   SLA; tools persist in the workspace.
 - Process failure: the supervisor restarts what falls;
   a hung shell is closed and reopened.
+- Skeleton continuity: memory, hook definitions, goal
+  folders and declared schedules are files in the three
+  copies, watched by content hash; a divergence between
+  copies is declared by hash, never absorbed in silence.
+  A live mission event resumes from `hooks/state/` after
+  reload or restart.
 - Secret leak: regenerate the secret, reconnect through
   the secure vault, rotate dependent sessions.
 - Certificate expiry: generated in memory at boot,

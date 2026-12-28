@@ -21,3 +21,8 @@ Severity, SLA, pre-decided action and lifecycle state come from one
 server definition consumed by the monitoring screen, the dispatch payload
 and the session alert API. State is the canonical lifecycle value;
 status is derived from state for external consumers.
+
+Reusable procedures also live as skills in
+`workspace/custom-skills/` (surface automation, easy
+apply, detection), each a governed playbook the operator
+follows; this document remains the response doctrine.

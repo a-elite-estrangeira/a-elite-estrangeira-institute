@@ -13,3 +13,10 @@ Application logic runs server-side in Elixir, including interface decisions; app
 Native shell: lib/a_elite_estrangeira/shell/ holds 15 files, main.rs is a 6-line entry point, and open pub declarations are 0.
 BhV Telegram QR navigation is allowed only to the exact host web.telegram.org over HTTPS on port 443; subdomains and lookalike hosts are rejected.
 Update policy is notify as an operational state held outside the repository; the former release was deleted, no published release is asserted, and automatic update stays off until the updater fix is proven.
+
+Skeleton: identity and memory at the root, declarations in
+their places, station schemas in `priv/repo/migrations/`,
+operator in `tools/operator`, provisioning and iso as
+tools only. The filesystem watch hashes the skeleton and
+declares change; heartbeat and declared cron state what
+runs periodically and when.
