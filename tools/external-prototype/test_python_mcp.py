@@ -867,10 +867,13 @@ class ResumeSwapTests(unittest.TestCase):
 
     def test_pdf_names_and_stop_marker_helpers(self):
         names = ["Resume Final.pdf", "Uploaded: old.PDF - 2026",
-                 "resume final.pdf", "notes.txt", "a.pdf, b.pdf"]
+                 "resume final.pdf", "notes.txt", "a.pdf, b.pdf",
+                 "PDF lean-2026-12-27.pdf",
+                 "Download lean-2026-12-27.pdf"]
         self.assertEqual(
             cdp._resume_pdf_names(names),
-            ["Resume Final.pdf", "old.PDF", "a.pdf", "b.pdf"])
+            ["Resume Final.pdf", "old.PDF", "a.pdf", "b.pdf",
+             "lean-2026-12-27.pdf"])
         self.assertEqual(
             cdp._resume_stop_marker(["Security Checkpoint"]),
             "checkpoint")
@@ -1207,10 +1210,10 @@ class HealImageRankingTests(unittest.TestCase):
             self.assertEqual(clicks, [[6, 6]])
 
     def test_heal_image_top_n_validation_and_server(self):
-        parsed = cdp._validate_args("heal_image", ["/tmp/x.png", "3"])
+        parsed = cdp._validate_args("heal_image", [str(pathlib.Path(tempfile.gettempdir()) / "x.png"), "3"])
         self.assertEqual(parsed["top_n"], 3)
         with self.assertRaises(ValueError):
-            cdp._validate_args("heal_image", ["/tmp/x.png", "0"])
+            cdp._validate_args("heal_image", [str(pathlib.Path(tempfile.gettempdir()) / "x.png"), "0"])
         captured = {}
 
         def fake_call(tool, arguments):
@@ -1268,8 +1271,12 @@ class FakeJobSurface:
                  "kaua-silbershlach-parodes-resume-lean-2026-12-20.pdf"),
                 ("radiobutton",
                  "kaua-silbershlach-parodes-resume-full-2026-12-27.pdf"),
-                ("button", "Next")])
-        if job.get("question"):
+                ("button", job.get("advance_label", "Next"))])
+        if job.get("questions"):
+            stages.append(
+                [("text", question) for question in job["questions"]]
+                + [("button", "Review")])
+        elif job.get("question"):
             stages.append([("text", job["question"]),
                            ("button", "Next")])
         stages.append([("button", "Review")])
@@ -1289,11 +1296,13 @@ class FakeJobSurface:
         if self.page == "confirm":
             return [("text", "Application sent"), ("button", "Done")]
         elements = [
+            ("link", "Job tracker"),
             ("text", "Describe the job you want"),
             ("text", "22 results"),
             ("button", "All filters"),
             ("button", "Filter by Date posted"),
             ("checkbox", "Filter by Easy Apply"),
+            ("text", "Easy Apply"),
             ("button", "Filter by Workplace type"),
             ("button", "Filter by Experience level"),
             ("button", "Filter by Employment type"),
@@ -1327,16 +1336,30 @@ class FakeJobSurface:
         if self.page == "detail" and self.current is not None:
             job = self.jobs[self.current]
             elements.append(("text", job["title"]))
+            elements.append(("text", job["company"]))
             if job.get("applied"):
                 elements.append(("button", "Applied"))
+            elif job.get("continue_link"):
+                elements.append(("link", "Continue"))
+                elements.append(
+                    ("text", "You last modified this application "
+                             "40 minutes ago"))
             elif job.get("easy"):
                 elements.append(("button", "Easy Apply"))
             else:
                 elements.append(("link", "Apply on company website"))
         if self.page == "apply" and self.current is not None:
             job = self.jobs[self.current]
+            stages = self.stages(job)
             elements.append(("button", "Dismiss"))
-            elements += self.stages(job)[self.stage]
+            elements.append(
+                ("text", f"{self.stage + 1}/{len(stages)} pages"))
+            elements += stages[self.stage]
+        if self.page == "tracker":
+            applied = sum(1 for job in self.jobs if job.get("applied"))
+            elements = [("text", "Job tracker"),
+                        ("button", "Saved · 1"),
+                        ("button", f"Applied · {applied}")]
         return elements
 
     def match(self, selector):
@@ -1365,7 +1388,10 @@ class FakeJobSurface:
             found = self.match(text)
             return {"ok": True, "total": len(found),
                     "ambiguous": len(found) > 1,
-                    "found": [{"name": name, "rect": [0, 0, 10, 10]}
+                    "found": [{"name": name, "rect": [0, 0, 10, 10],
+                               "checked": (self.selected_resume == name
+                                           if name.endswith(".pdf")
+                                           else None)}
                               for _, name in found]}
         if mode == "set":
             if not self.match(text):
@@ -1374,15 +1400,19 @@ class FakeJobSurface:
             return {"ok": True, "set": True, "value": value,
                     "verified": True}
         if mode in ("act", "click"):
+            if "//text[name='Easy Apply']" in text:
+                return {"ok": False, "error": "no pattern on text"}
             found = self.match(text)
             if not found:
                 return {"ok": False, "error": "not found"}
-            self.act(found[0][1])
+            self.act(found[0][1], mode)
             return {"ok": True, "acted": {"name": found[0][1]}}
         raise AssertionError(mode)
 
-    def act(self, name):
-        if name == "Jobs":
+    def act(self, name, mode="act"):
+        if name == "Job tracker":
+            self.page = "tracker"
+        elif name == "Jobs":
             self.page = "jobs"
         elif name == "All filters":
             self.filters_modal = True
@@ -1407,7 +1437,16 @@ class FakeJobSurface:
         elif name == "Easy Apply" and self.page == "detail":
             self.page = "apply"
             self.stage = 0
-        elif name in ("Next", "Review"):
+            self.selected_resume = None
+        elif name == "Continue" and self.page == "detail":
+            self.page = "apply"
+            self.stage = 0
+            self.selected_resume = None
+        elif name in ("Next", "Review") or "next step" in name.lower():
+            job = self.jobs[self.current]
+            if (job.get("resume_choice") and self.stage == 1
+                    and not self.selected_resume):
+                return
             self.stage += 1
         elif name == "Submit application":
             job = self.jobs[self.current]
@@ -1424,6 +1463,9 @@ class FakeJobSurface:
             self.page = "results"
             self.current = None
         elif name.endswith(".pdf"):
+            job = self.jobs[self.current]
+            if job.get("resume_click_only") and mode != "click":
+                return
             self.selected_resume = name
 
     def acts(self):
@@ -1571,8 +1613,7 @@ class JobSearchTests(unittest.TestCase):
              "easy": False, "verified": True},
             {"title": "Elixir Engineer", "company": "Gamma",
              "easy": True,
-             "question": "How many years of experience do you have "
-                         "with Elixir?"},
+             "question": "What is your expected salary?"},
             {"title": "Rust Engineer", "company": "Delta",
              "easy": True, "confirm": False},
         ]
@@ -1581,9 +1622,17 @@ class JobSearchTests(unittest.TestCase):
         result = self.run_search(surface, self.payload(), events)
         self.assertTrue(result["ok"], result)
         self.assertEqual(
-            [event["ring"] for event in events],
+            [event["ring"] for event in events
+             if event["ring"] != "apply_stage"],
             ["configure_filters", "search", "collect",
-             "apply", "apply", "apply", "apply"])
+             "apply", "apply", "apply"])
+        stage_events = [event for event in events
+                        if event["ring"] == "apply_stage"]
+        self.assertTrue(stage_events)
+        self.assertEqual(stage_events[0]["label"], "1/4")
+        self.assertIn("2/4", [event["label"]
+                              for event in stage_events])
+        self.assertEqual(result["tracker"], {})
         self.assertEqual(surface.query,
                          "Elixir Phoenix developer remote")
         self.assertGreaterEqual(surface.enters, 1)
@@ -1598,18 +1647,88 @@ class JobSearchTests(unittest.TestCase):
         self.assertEqual(result["count"], 4)
         self.assertEqual(
             [item["status"] for item in result["applications"]],
-            ["sent", "skipped_not_easy_apply", "blocked_question",
-             "sent_unverified"])
+            ["sent", "skipped_not_easy_apply", "pending_question"])
         self.assertEqual(result["sent_count"], 1)
         sent = result["applications"][0]
         self.assertTrue(sent["verified"])
+        self.assertEqual(
+            [entry["label"] for entry in sent["stages"]],
+            ["1/4", "2/4", "3/4", "4/4"])
+        self.assertEqual(sent["stage"], 4)
+        self.assertEqual(sent["stage_total"], 4)
         self.assertEqual(sent["submitted_at"], "2026-12-27T15:40:00-0300")
         self.assertEqual(
             sent["resume_used"],
             "kaua-silbershlach-parodes-resume-full-2026-12-27.pdf")
         blocked = result["applications"][2]
-        self.assertIn("How many years", blocked["question"])
+        self.assertIn("expected salary", blocked["question"])
+        self.assertEqual(blocked["pending_question"],
+                         blocked["question"])
         self.assertNotIn("Elixir Engineer", surface.submitted)
+
+    def test_resume_advance_recovers_click_only_and_label_variant(self):
+        jobs = [{"title": "Elixir Engineer", "company": "Acme",
+                 "easy": True, "resume_choice": True,
+                 "resume_click_only": True,
+                 "advance_label": "Continue to next step",
+                 "question": "How many years of work experience "
+                             "do you have with Python "
+                             "(Programming Language)?",
+                 "confirm": True}]
+        surface = FakeJobSurface(jobs, page="results")
+        result = self.run_search(surface, self.payload())
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["sent_count"], 1)
+        application = result["applications"][0]
+        self.assertEqual(application["status"], "sent")
+        self.assertIn("Submit application",
+                      application["modal_controls"])
+        self.assertIn("years:python=5",
+                      application["answers_used"])
+
+    def test_continue_link_beats_easy_apply_chip_text(self):
+        jobs = [{"title": "Software Engineer (Elixir)",
+                 "company": "Alchemy Global Talent Solutions",
+                 "easy": True, "continue_link": True,
+                 "resume_choice": True, "confirm": True}]
+        surface = FakeJobSurface(jobs, page="results")
+        result = self.run_search(surface, self.payload())
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["sent_count"], 1)
+        self.assertEqual(result["applications"][0]["status"], "sent")
+        self.assertEqual(
+            result["applications"][0]["resume_used"],
+            "kaua-silbershlach-parodes-resume-full-2026-12-27.pdf")
+
+    def test_all_stage_questions_answered_before_advance(self):
+        jobs = [{"title": "Software Engineer (Elixir)",
+                 "company": "Alchemy Global Talent Solutions",
+                 "easy": True, "continue_link": True,
+                 "resume_choice": True, "confirm": True,
+                 "questions": [
+                     "How many years of work experience do you have "
+                     "with SQL?",
+                     "How many years of work experience do you have "
+                     "with Python (Programming Language)?"]}]
+        surface = FakeJobSurface(jobs, page="results")
+        result = self.run_search(surface, self.payload())
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["sent_count"], 1)
+        answers = result["applications"][0]["answers_used"]
+        self.assertIn("years:sql=5", answers)
+        self.assertIn("years:python=5", answers)
+
+    def test_parse_modal_stage_and_tracker_counts(self):
+        self.assertEqual(
+            cdp.parse_modal_stage(["Resume*", "2/4 pages", "Next"]),
+            {"stage": 2, "stage_total": 4, "label": "2/4"})
+        self.assertEqual(
+            cdp.parse_modal_stage(["Step 3 of 4"])["label"], "3/4")
+        self.assertIsNone(cdp.parse_modal_stage(["22 results"]))
+        self.assertEqual(
+            cdp.parse_tracker_counts(
+                ["Saved · 1", "Applied · 2", "Interview · 0"]),
+            {"saved": 1, "applied": 2, "interview": 0})
 
     def test_application_cap_respected(self):
         jobs = [{"title": f"Elixir Engineer {position}",

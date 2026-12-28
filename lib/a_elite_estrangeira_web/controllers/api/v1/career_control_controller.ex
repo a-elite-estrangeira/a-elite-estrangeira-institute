@@ -174,6 +174,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
               count: result["count"] || length(result["jobs"] || []),
               applications: result["applications"] || [],
               sent_count: result["sent_count"] || 0,
+              tracker: result["tracker"] || %{},
               rings: result["rings"] || [],
               recoveries: result["recoveries"] || [],
               elapsed_ms:
