@@ -3,7 +3,7 @@ pub mod autofill;
 pub mod browser_profile;
 pub mod convergence;
 pub mod domain_detect;
-#[path = "matrices/matrix_catalog/mod.rs"]
+#[path = "matrix_catalog/mod.rs"]
 pub mod matrix_catalog;
 
 pub mod google_accounts;
