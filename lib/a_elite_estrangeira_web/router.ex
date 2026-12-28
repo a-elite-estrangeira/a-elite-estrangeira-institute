@@ -26,7 +26,7 @@ defmodule AEliteEstrangeiraWeb.Router do
   scope "/", AEliteEstrangeiraWeb do
     pipe_through :browser
 
-    live "/", PageController
+    live "/", HomeLive
     live "/illuminati-dwb-monitoring", IlluminatiDwbMonitoringLive
     live "/illuminati-mission-control", IlluminatiMissionControlLive
     live "/illuminati-career-control", IlluminatiCareerControlLive

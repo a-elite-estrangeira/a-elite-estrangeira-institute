@@ -1,9 +1,7 @@
-defmodule AEliteEstrangeiraWeb.PageController do
+defmodule AEliteEstrangeiraWeb.HomeLive do
   @moduledoc false
 
   use AEliteEstrangeiraWeb, :live_view
-
-  embed_templates "page_html/*"
 
   @impl true
   def mount(_params, _session, socket) do
@@ -13,10 +11,5 @@ defmodule AEliteEstrangeiraWeb.PageController do
   @impl true
   def handle_event("toggle_account_menu", _params, socket) do
     {:noreply, assign(socket, account_menu_open: not socket.assigns.account_menu_open)}
-  end
-
-  @impl true
-  def render(assigns) do
-    home(assigns)
   end
 end

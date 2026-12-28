@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.PageControllerTest do
+defmodule AEliteEstrangeiraWeb.HomeLiveTest do
   use AEliteEstrangeiraWeb.ConnCase
 
   import Phoenix.LiveViewTest
