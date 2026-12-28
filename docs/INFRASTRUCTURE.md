@@ -20,3 +20,9 @@ operator in `tools/operator`, provisioning and iso as
 tools only. The filesystem watch hashes the skeleton and
 declares change; heartbeat and declared cron state what
 runs periodically and when.
+
+Private network: workspace and owner machine are members of
+one closed, identity-bound network; traffic is encrypted,
+nothing is published publicly, and the operator in
+`tools/operator` is the working end of the link. Continuity
+never depends on the link being up.

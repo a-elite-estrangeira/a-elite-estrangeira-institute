@@ -10,3 +10,7 @@
   copy and export attempts are counted.
 - Second factor is not yet implemented; it is a known gap
   until the owner decides otherwise.
+- The private network link carries operation, never
+  custody: no client data, session value or secret crosses
+  it, and its bearer lives only in the vault and a local
+  file on the owner machine.

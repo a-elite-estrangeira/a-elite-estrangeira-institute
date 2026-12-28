@@ -14,3 +14,11 @@ with a contract per surface; channels in `channels/`,
 agents in `agents/`, skills in `workspace/custom-skills/`.
 A declaration is not an integration: readiness is scored
 as above before anything counts as containment.
+
+The private network link between the development workspace
+and the owner machine is a working integration, scored like
+the others: membership identity, revocation by the owner,
+encrypted traffic, bearer authentication from the vault,
+health refusal without the token. The operator inside the
+institute is its working end; there is no loose agent. See
+`docs/devices/tailscale.md`.
