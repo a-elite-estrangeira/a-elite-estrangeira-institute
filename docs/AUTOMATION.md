@@ -116,7 +116,7 @@ types in 18 families and 9 axes.
 
 ## Operator Tool
 
-The external prototype is the operator's hand. It senses, acts and
+The operator tool is the operator's hand. It senses, acts and
 verifies; a click without a verified effect is not done.
 
 - spy: map the current surface by role, with actionable elements,
@@ -318,7 +318,7 @@ append-only record remains the supporting ring during migration.
   events, questions, current profile answers, answers given per
   application and tracker snapshots are structured tables with
   indexes by lookup use. The schema lives in
-  `tools/database/career_schema.sql`.
+  `tools/database/career/schema.sql`.
 - Before applying, the operator consults current profile answers.
   A years-of-experience answer therefore comes from declared
   history with its basis, not from loose memory. Each application

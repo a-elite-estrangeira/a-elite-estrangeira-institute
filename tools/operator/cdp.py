@@ -3881,8 +3881,8 @@ def database_start(timeout_s=240):
             "elapsed_ms": elapsed()}
 
 
-DATABASE_SCHEMA_FILES = ("career_schema.sql", "security_kpi_schema.sql",
-                         "dwb_scan_schema.sql", "course_index_schema.sql")
+DATABASE_SCHEMA_FILES = ("career/schema.sql", "security/schema.sql",
+                         "dwb/schema.sql", "courses/schema.sql")
 
 
 def _database_schema_dir():

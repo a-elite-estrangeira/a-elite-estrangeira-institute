@@ -68,6 +68,6 @@ defmodule AEliteEstrangeira.OperatorTool do
     |> Stream.iterate(&Path.dirname/1)
     |> Enum.take(9)
     |> Enum.uniq()
-    |> Enum.map(&Path.join([&1, "tools", "external-prototype", "cdp.py"]))
+    |> Enum.map(&Path.join([&1, "tools", "operator", "cdp.py"]))
   end
 end
