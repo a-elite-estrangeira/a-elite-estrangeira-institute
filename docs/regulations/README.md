@@ -1,0 +1,63 @@
+# Regulations — International
+
+One core, a declared version per country. The institute
+does not ship one build and hope it fits every
+jurisdiction: capabilities switch on or off by
+declaration, so the program is regular in each place it
+runs, keeping every benefit a country grants and
+respecting every burden it imposes. A capability lawful
+in one country is not assumed lawful in the next.
+
+## How the map is built
+
+Languages cross borders and countries hold many
+languages: the world counts more than seven thousand
+living languages across more than one hundred ninety
+countries and regions, in well over one hundred
+scripts, while machine translation covers only a
+fraction of them. So the regulation map is built by
+country, and the language map is built inside each
+country declaration: language of record, notice
+language, rights-channel language and script are
+verified per engagement, never assumed from a
+neighbour.
+
+## Coverage, stated plainly
+
+- Written in full: [Brazil](brazil.md),
+  [Gulf](gulf.md) as a family of state declarations,
+  [India](india.md), [Korea](korea.md) and
+  [UK and EU](uk-eu.md).
+- Declared by those documents: 37 countries and territories, each with its own entry in [countries/](countries/) pointing at the governing declaration.
+- Place reserved: 212 countries and territories, each with its own entry in [countries/](countries/) stating what must be verified before operating. No regulatory claim is made for them yet, and the institute does not operate there until the declaration is written.
+- Total structure: 249 country and territory entries, one per code, so no country is missing from the map and none is claimed covered before it is.
+
+## What each declaration must contain
+
+What the law allows, what it prohibits or restricts,
+the benefit only that country grants, the burden only
+it imposes, how the institute regularizes there by
+capability declaration over the one core, and what
+remains to verify before operating. Unknown law is
+declared to verify; it is never invented to fill a page.
+
+## Order of writing
+
+Declarations are written in the order engagements
+arrive, not alphabetically: a country moves from place
+reserved to declared when a client, a partner or the
+owner's own operation reaches it, and the writing is
+verified against the law in force at that time. The
+structure exists for all; the claim exists only where
+the work was done.
+
+## Next ring: language
+
+Translation is the next ring, declared here and not
+yet executed. Scope when it starts: the whole site and
+the whole document set into complete English first,
+then per-country language of record for notices,
+rights channels and client records, in the order
+engagements arrive. A language is claimed covered only
+when its text was translated, reviewed and proved on
+the surface, the same rule as a country declaration.
