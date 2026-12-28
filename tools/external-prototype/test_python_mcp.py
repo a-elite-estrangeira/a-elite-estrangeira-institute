@@ -1911,6 +1911,31 @@ class JobSearchTests(unittest.TestCase):
         self.assertEqual(result["counts"]["screen_locked"], 0)
         self.assertEqual(len(result["counts"]), 10)
 
+    def test_log_event_validation_and_sql(self):
+        cleaned = cdp.validate_log_event({
+            "surface": "filesystem_watch",
+            "event_type": "skeleton_change",
+            "created": [], "changed": ["MEMORY.md"], "removed": [],
+            "watched": 164, "raw": "must-not-pass"})
+        self.assertNotIn("must-not-pass", str(cleaned))
+        sql = cdp._database_log_event_sql(cleaned)
+        self.assertIn("INSERT INTO institute_log_event", sql)
+        self.assertIn("'filesystem_watch'", sql)
+        self.assertIn("MEMORY.md", sql)
+        for bad in ({"surface": "Bad Surface",
+                     "event_type": "skeleton_change"},
+                    {"surface": "filesystem_watch",
+                     "event_type": "skeleton_change",
+                     "changed": "MEMORY.md"},
+                    {"surface": "filesystem_watch",
+                     "event_type": "skeleton_change",
+                     "watched": -1}):
+            with self.assertRaises(ValueError):
+                cdp.validate_log_event(bad)
+        payload = base64.b64encode(json.dumps(cleaned).encode()).decode()
+        parsed = cdp._validate_args("log_event", [payload])
+        self.assertEqual(parsed["log_event"], cleaned)
+
     def test_application_cap_respected(self):
         jobs = [{"title": f"Elixir Engineer {position}",
                  "company": f"Company{position}", "easy": True,

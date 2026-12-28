@@ -52,6 +52,7 @@ commands:
   job_search <base64-json>     search jobs and apply in rings, JSONL events
   dwb_scan_history <base64-json> record scan history counts in the database
   security_kpi_event <base64-json> record or count security kpi events
+  log_event <base64-json>      record an institute log event
   database_status [base64-json]  local database readiness and services
   database_start [base64-json]   start local database, wait until ready
   surface_run <base64-json>    run surface steps, verify each on disk
@@ -80,6 +81,7 @@ COMMANDS = {
     "desktop_find": (1, 1), "desktop_act": (1, 1),
     "desktop_set": (2, 2), "resume_swap": (1, 1), "job_search": (1, 1),
     "dwb_scan_history": (1, 1), "security_kpi_event": (1, 1),
+    "log_event": (1, 1),
     "database_status": (0, 1), "database_start": (0, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
@@ -224,6 +226,17 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError(
                 f"security_kpi_event argument is not base64 JSON: {exc}")
         parsed["security_kpi_event"] = validate_security_kpi_event(payload)
+    elif command == "log_event":
+        _check_text_arg("log_event argument", args[0],
+                        MAX_EXPRESSION_CHARS)
+        try:
+            payload = json.loads(base64.b64decode(
+                args[0], validate=True).decode("utf-8"))
+        except (binascii.Error, UnicodeDecodeError,
+                ValueError) as exc:
+            raise ValueError(
+                f"log_event argument is not base64 JSON: {exc}")
+        parsed["log_event"] = validate_log_event(payload)
     elif command in ("database_status", "database_start"):
         payload = {}
         if args:
@@ -1739,7 +1752,6 @@ def _migrate_legacy_file(path):
     except Exception:
         pass
     return path
-
 
 def _desktop_cache_path(cache_path=None):
     if cache_path:
@@ -4690,6 +4702,54 @@ FROM (SELECT event_type, COUNT(*) AS cnt
             "elapsed_ms": result.get("elapsed_ms")}
 
 
+def validate_log_event(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("log_event payload must be an object")
+    surface = payload.get("surface")
+    if not isinstance(surface, str) or not re.fullmatch(
+            r"[a-z0-9_]{1,60}", surface):
+        raise ValueError("log_event surface not allowed")
+    event_type = payload.get("event_type")
+    if not isinstance(event_type, str) or not re.fullmatch(
+            r"[a-z0-9_]{1,60}", event_type):
+        raise ValueError("log_event event_type not allowed")
+    cleaned = {"surface": surface, "event_type": event_type}
+    for key in ("created", "changed", "removed"):
+        value = payload.get(key) or []
+        if not isinstance(value, list) or len(value) > 200 or not all(
+                isinstance(item, str) and 1 <= len(item) <= 300
+                and "\x00" not in item for item in value):
+            raise ValueError(f"log_event {key} must be a path list")
+        cleaned[key] = value
+    watched = payload.get("watched")
+    if watched is not None and (not isinstance(watched, int)
+                                or isinstance(watched, bool)
+                                or not 0 <= watched <= 100000):
+        raise ValueError("log_event watched must be a count")
+    cleaned["watched"] = watched
+    return cleaned
+
+
+def _database_log_event_sql(payload):
+    context = json.dumps(
+        {key: payload.get(key)
+         for key in ("created", "changed", "removed", "watched")},
+        separators=(",", ":"))
+    message = (
+        f"created={len(payload.get('created') or [])} "
+        f"changed={len(payload.get('changed') or [])} "
+        f"removed={len(payload.get('removed') or [])}")
+    return (
+        "INSERT INTO institute_log_event "
+        "(surface, \"level\", event_type, message_sanitized, "
+        "context_json) VALUES ("
+        + _database_literal(payload["surface"], 60) + ", 'info', "
+        + _database_literal(payload["event_type"], 60) + ", "
+        + _database_literal(message, 80)
+        + ", JSON(" + _database_literal(context, 1000) + "));\n"
+        "COMMIT;\nSELECT 'DATABASE_OK' FROM dual;")
+
+
 def _database_call(action, payload):
     if action == "profile_answers":
         return _database_profile_answers()
@@ -4699,6 +4759,8 @@ def _database_call(action, payload):
         result = _database_run(_database_tracker_sql(payload))
     elif action == "record_dwb_scan_history":
         result = _database_run(_database_dwb_scan_history_sql(payload))
+    elif action == "record_log_event":
+        result = _database_run(_database_log_event_sql(payload))
     elif action == "record_security_kpi_event":
         result = _database_run(_database_security_kpi_sql(payload))
     elif action == "security_kpi_counts":
@@ -7152,7 +7214,7 @@ def main(argv: list | None = None) -> int:
         if command in ("catalog", "desktop", "desktop_find",
                        "desktop_act", "desktop_set", "resume_swap",
                        "job_search", "dwb_scan_history",
-                       "security_kpi_event", "database_status",
+                       "security_kpi_event", "log_event", "database_status",
                        "database_start", "heal_image",
                        "surface_run"):
             code = _dispatch(None, command, parsed, timeout)
@@ -7458,6 +7520,10 @@ def _dispatch(cdp, command, parsed, timeout):
         action = ("security_kpi_counts" if payload["kind"] == "counts"
                   else "record_security_kpi_event")
         result = _database_call(action, payload)
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "log_event":
+        result = _database_call("record_log_event", parsed["log_event"])
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "database_status":

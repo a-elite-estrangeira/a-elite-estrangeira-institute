@@ -64,3 +64,7 @@ __pycache__/
 /tools/iso/output/
 
 /priv/local/
+
+/config/filesystem_watch_hashes.json
+/config/filesystem_watch_hashes.json.tmp
+/config/filesystem_watch_hashes.initialized

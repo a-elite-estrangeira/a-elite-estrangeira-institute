@@ -23,6 +23,7 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.SessionState,
       AEliteEstrangeira.SurfaceBackend,
       AEliteEstrangeira.DatabaseBoot,
+      AEliteEstrangeira.FilesystemWatch,
       {Task.Supervisor, name: AEliteEstrangeira.TaskSupervisor},
       AEliteEstrangeiraWeb.Endpoint
     ]

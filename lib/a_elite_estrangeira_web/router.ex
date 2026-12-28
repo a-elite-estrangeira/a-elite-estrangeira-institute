@@ -52,6 +52,8 @@ defmodule AEliteEstrangeiraWeb.Router do
     post "/v1/dwb-monitoring/actions", Api.V1.DwbMonitoringController, :run_action
     get "/v1/database", Api.V1.DatabaseController, :index
     post "/v1/database/actions", Api.V1.DatabaseController, :run_action
+    get "/v1/filesystem-watch", Api.V1.FilesystemWatchController, :index
+    post "/v1/filesystem-watch/actions", Api.V1.FilesystemWatchController, :run_action
   end
 
   scope "/api/v1/admin/access", AEliteEstrangeiraWeb do
