@@ -2168,7 +2168,9 @@ pub(crate) const PAGE_JS: &str = concat!(
     include_str!("scripts/theme_boot.js"),
     include_str!("scripts/spa_state.js"),
     include_str!("scripts/spa_policy.js"),
+    "document.addEventListener('DOMContentLoaded',function(){\n",
     include_str!("scripts/agent_md.js"),
+    "});\n",
     include_str!("scripts/navigation_hover.js"),
     include_str!("scripts/site_sound.js"),
     include_str!("scripts/ui_overlay_manager.js"),
@@ -2188,6 +2190,22 @@ pub(crate) const PAGE_JS: &str = concat!(
 );
 
 pub(crate) const TELEGRAM_CLONE_JS: &str = include_str!("scripts/telegram_clone.js");
+
+#[cfg(test)]
+mod page_js_tests {
+    use super::PAGE_JS;
+
+    #[test]
+    fn deferred_scripts_each_own_their_dom_ready_registration() {
+        assert!(!PAGE_JS.contains("});\n;\ndocument.addEventListener"));
+        assert_eq!(
+            PAGE_JS
+                .matches("\ndocument.addEventListener('DOMContentLoaded',function(){\n")
+                .count(),
+            19
+        );
+    }
+}
 
 #[cfg(test)]
 mod telegram_clone_tests {
