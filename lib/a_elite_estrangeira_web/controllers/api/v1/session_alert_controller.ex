@@ -65,6 +65,9 @@ defmodule AEliteEstrangeiraWeb.Api.V1.SessionAlertController do
 
     conn
     |> put_status(:accepted)
-    |> json(%{alert: Map.delete(alert, :signals), analytics: AEliteEstrangeira.Detection.Analytics.alert_summary(dispatch_alert)})
+    |> json(%{
+      alert: Map.delete(alert, :signals),
+      analytics: AEliteEstrangeira.Detection.Analytics.alert_summary(dispatch_alert)
+    })
   end
 end

@@ -1,7 +1,10 @@
 defmodule AEliteEstrangeira.Detection.Lolbin do
   @moduledoc false
 
-  @expected %{"wsmprovhost.exe" => ["svchost.exe"], "powershell.exe" => ["explorer.exe", "cmd.exe"]}
+  @expected %{
+    "wsmprovhost.exe" => ["svchost.exe"],
+    "powershell.exe" => ["explorer.exe", "cmd.exe"]
+  }
   @watch ~w(cmd.exe rar.exe at.exe schtasks.exe psexec.exe wmic.exe net.exe reg.exe sc.exe mofcomp.exe scrcons.exe vssadmin.exe bcdedit.exe wbadmin.exe ntdsutil.exe procdump.exe rundll32.exe winrs.exe)
 
   def check(parent, child) do

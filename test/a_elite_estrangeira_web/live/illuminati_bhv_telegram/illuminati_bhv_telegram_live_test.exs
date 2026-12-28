@@ -81,7 +81,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
       |> Enum.map_join("\n", &File.read!/1)
 
     assert css =~ "#muse-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
-    assert css =~ "#telegram-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
+
+    assert css =~
+             "#telegram-internal{height:calc(100vh - 105px)!important;min-height:0!important}"
+
     assert css =~ "body:has(#telegram-internal) footer{display:none!important}"
   end
 
@@ -89,14 +92,19 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
     html = build_conn() |> get(~p"/illuminati-bhv-telegram") |> html_response(200)
 
     assert html =~ ~s(data-direction-known="Telegram surface opens inside BhV")
-    assert html =~ ~s(data-direction-to-discover="Which conversations need a reply or follow-up today?")
+
+    assert html =~
+             ~s(data-direction-to-discover="Which conversations need a reply or follow-up today?")
+
     assert html =~ ~s(data-direction-check="ready to collect, default direction")
   end
 
   test "declared objective is processed into the direction" do
     html =
       build_conn()
-      |> get("/illuminati-bhv-telegram?objective=" <> URI.encode_www_form("  who   needs a reply? "))
+      |> get(
+        "/illuminati-bhv-telegram?objective=" <> URI.encode_www_form("  who   needs a reply? ")
+      )
       |> html_response(200)
 
     assert html =~ ~s(data-direction-to-discover="who needs a reply?")

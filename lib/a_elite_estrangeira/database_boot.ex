@@ -71,8 +71,7 @@ defmodule AEliteEstrangeira.DatabaseBoot do
   end
 
   defp registry_value(name) do
-    case System.cmd("reg", ["query", "HKCU\\Environment", "/v", name],
-           stderr_to_stdout: true) do
+    case System.cmd("reg", ["query", "HKCU\\Environment", "/v", name], stderr_to_stdout: true) do
       {output, 0} -> parse_registry_value(output, name)
       _ -> nil
     end
@@ -181,7 +180,10 @@ defmodule AEliteEstrangeira.DatabaseBoot do
 
   @impl true
   def terminate(_reason, state) do
-    Logger.info("database boot stopping with institute; database left running state=#{state.state}")
+    Logger.info(
+      "database boot stopping with institute; database left running state=#{state.state}"
+    )
+
     :ok
   end
 

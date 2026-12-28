@@ -21,8 +21,15 @@ defmodule AEliteEstrangeira.CareerSession do
     |> Enum.join(" ")
     |> String.slice(0, 160)
     |> case do
-      "" -> %{known: @known, to_discover: @default_to_discover, check: "ready to collect, default direction"}
-      value -> %{known: @known, to_discover: value, check: "ready to collect"}
+      "" ->
+        %{
+          known: @known,
+          to_discover: @default_to_discover,
+          check: "ready to collect, default direction"
+        }
+
+      value ->
+        %{known: @known, to_discover: value, check: "ready to collect"}
     end
   end
 

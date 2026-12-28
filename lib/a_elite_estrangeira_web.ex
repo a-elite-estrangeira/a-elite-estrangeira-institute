@@ -16,10 +16,12 @@ defmodule AEliteEstrangeiraWeb do
 
   defmacro __using__(which) do
     raise ArgumentError,
-      "unknown AEliteEstrangeiraWeb usage #{inspect(which)}, expected one of: :router, :channel, :controller, :live_view, :live_component, :html, :verified_routes"
+          "unknown AEliteEstrangeiraWeb usage #{inspect(which)}, expected one of: :router, :channel, :controller, :live_view, :live_component, :html, :verified_routes"
   end
 
-  def static_paths, do: ~w(crl assets fonts images src footer navigation yESTcHK.ico robots.txt NxQEvVh8bqucGd42ozMQGhytaLTtH1X9Yb6dn79RdeQxFTsB-MXJDoJeQktip_osioPDESqps608yqhvlrvVJw.css enterprise.html pricing.html sales.html login.html signup.html index.html)
+  def static_paths,
+    do:
+      ~w(crl assets fonts images src footer navigation yESTcHK.ico robots.txt NxQEvVh8bqucGd42ozMQGhytaLTtH1X9Yb6dn79RdeQxFTsB-MXJDoJeQktip_osioPDESqps608yqhvlrvVJw.css enterprise.html pricing.html sales.html login.html signup.html index.html)
 
   def router do
     quote do

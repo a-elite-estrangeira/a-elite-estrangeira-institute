@@ -22,6 +22,7 @@ defmodule AEliteEstrangeiraWeb.Endpoint do
   defp content_security_policy(nonce) do
     "default-src 'self'; script-src 'self' 'nonce-#{nonce}'; style-src 'self' 'nonce-#{nonce}'; style-src-attr 'unsafe-inline'; img-src 'self'; media-src 'self' https://res.cloudinary.com; font-src 'self' https://res.cloudinary.com; connect-src 'self' wss://localhost:666 ws://localhost:666 wss://127.0.0.1:666; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
   end
+
   @permissions_policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), picture-in-picture=(), display-capture=(), clipboard-read=(), clipboard-write=(), web-share=(), bluetooth=(), serial=(), hid=(), midi=(), encrypted-media=(), xr-spatial-tracking=()"
 
   socket "/live", Phoenix.LiveView.Socket,
@@ -32,7 +33,8 @@ defmodule AEliteEstrangeiraWeb.Endpoint do
     plug Plug.SSL, host: "localhost:666", hsts: false, exclude: [paths: ["/crl/local-ca.crl"]]
   end
 
-  plug Plug.Static, cache_control_for_vsn_requests: "public, max-age=31536000, immutable",
+  plug Plug.Static,
+    cache_control_for_vsn_requests: "public, max-age=31536000, immutable",
     at: "/",
     from: :a_elite_estrangeira,
     gzip: not code_reloading?,
@@ -69,6 +71,7 @@ defmodule AEliteEstrangeiraWeb.Endpoint do
           "content-security-policy",
           content_security_policy(conn.private[:csp_nonce])
         )
+
       conn = put_resp_header(conn, "permissions-policy", @permissions_policy)
       conn = put_resp_header(conn, "x-content-type-options", "nosniff")
       conn = put_resp_header(conn, "referrer-policy", "no-referrer")

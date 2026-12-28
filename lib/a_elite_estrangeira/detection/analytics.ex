@@ -20,13 +20,19 @@ defmodule AEliteEstrangeira.Detection.Analytics do
     token = Map.get(alert, :token_hash) || Map.get(alert, "token_hash") || ""
 
     %{
-      detected_at_utc: Event.normalize_ts(Map.get(alert, :detected_at) || Map.get(alert, "detected_at")),
-      token_frequency_score: if(is_binary(token), do: Float.round(FrequencyScore.score(token), 2), else: 0.0),
+      detected_at_utc:
+        Event.normalize_ts(Map.get(alert, :detected_at) || Map.get(alert, "detected_at")),
+      token_frequency_score:
+        if(is_binary(token), do: Float.round(FrequencyScore.score(token), 2), else: 0.0),
       signal_total: Enum.sum(Map.values(signals)),
       signals: signals,
       host_score: host.score,
       host_tag: to_string(host.tag),
-      phase_score: PhaseScore.score(phase_for(Map.get(alert, :type) || Map.get(alert, "type")), host.tag == :red),
+      phase_score:
+        PhaseScore.score(
+          phase_for(Map.get(alert, :type) || Map.get(alert, "type")),
+          host.tag == :red
+        ),
       evidence_sha256: Evidence.seal(inspect({signals, host.score})).sha256
     }
   end
@@ -35,7 +41,12 @@ defmodule AEliteEstrangeira.Detection.Analytics do
     top = EventAggregate.top_keys(detection, & &1.type, 5)
     tail = EventAggregate.long_tail(detection, & &1.type, 1)
     critical = Enum.count(detection, &(&1.severity == "critical"))
-    signals = %{active_malware: critical, persistence: Enum.count(detection, &(&1.severity == "high"))}
+
+    signals = %{
+      active_malware: critical,
+      persistence: Enum.count(detection, &(&1.severity == "high"))
+    }
+
     host = HostScore.score(signals)
 
     %{

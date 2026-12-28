@@ -7,6 +7,7 @@ defmodule Mix.Tasks.Tree.Audit do
   def run(_args) do
     root = File.cwd!()
     files = walk(root, root)
+
     checks = [
       {"residue", residue(files)},
       {"duplicated_names", duplicated(files)},
@@ -61,7 +62,9 @@ defmodule Mix.Tasks.Tree.Audit do
           text
           |> String.split("\n")
           |> Enum.with_index(1)
-          |> Enum.filter(fn {line, _} -> Regex.match?(~r/^\s*(#|\/\/)\s+\S/, line) and not String.contains?(line, "#!") end)
+          |> Enum.filter(fn {line, _} ->
+            Regex.match?(~r/^\s*(#|\/\/)\s+\S/, line) and not String.contains?(line, "#!")
+          end)
           |> Enum.map(fn {_line, n} -> "#{file}:#{n}" end)
 
         _ ->

@@ -35,6 +35,7 @@ defmodule AEliteEstrangeira.AccessControlTest do
     assert {:error, :loopback_not_bannable} = AccessControl.ban_ip({127, 0, 0, 1})
     assert {:error, :loopback_not_bannable} = AccessControl.ban_ip("127.5.0.9")
     assert {:error, :loopback_not_bannable} = AccessControl.ban_ip({0, 0, 0, 0, 0, 0, 0, 1})
+
     assert {:error, :loopback_not_bannable} =
              AccessControl.ban_ip({0, 0, 0, 0, 0, 0xFFFF, 0x7F00, 0x0001})
 
@@ -107,8 +108,10 @@ defmodule AEliteEstrangeira.AccessControlTest do
   test "member grant is capped at seven minutes and expires" do
     account_id = unique_id("grant")
     assert AccessControl.member_grant_ttl_ms() == 420_000
+
     assert {:ok, %{ttl_ms: 420_000}} =
              AccessControl.issue_member_grant(account_id, 999_999_999)
+
     assert AccessControl.member_grant_active?(account_id)
 
     short = unique_id("grant-short")
@@ -180,6 +183,7 @@ defmodule AEliteEstrangeira.AccessControlTest do
     assert_received {:kpi_record, "security_kpi_event", payload}
     assert payload.event_type == "admin_block"
     assert payload.member_ref_hash =~ ~r/^[a-f0-9]{64}$/
+
     assert AccessControl.security_kpi()["admin_block"] ==
              before["admin_block"] + 1
 

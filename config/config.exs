@@ -25,8 +25,7 @@ node_path = [Path.expand("../deps", __DIR__), Mix.Project.build_path()]
 config :esbuild,
   version: "0.25.4",
   a_elite_estrangeira: [
-    args:
-      ~w(
+    args: ~w(
         js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js
         --external:/fonts/* --external:/images/* --alias:@=.
       ),

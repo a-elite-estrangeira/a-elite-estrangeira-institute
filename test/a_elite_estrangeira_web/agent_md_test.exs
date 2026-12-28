@@ -20,7 +20,9 @@ defmodule AEliteEstrangeiraWeb.AgentMdTest do
     js = AgentMd.js()
 
     assert js =~ "window.__askAiType=function(v){if(cookieMode(t)||telegramMode(t))return;"
-    assert js =~ "window.__askAiTelegramType=function(v){if(cookieMode(t)||!telegramMode(t))return;"
+
+    assert js =~
+             "window.__askAiTelegramType=function(v){if(cookieMode(t)||!telegramMode(t))return;"
   end
 
   test "js/0 resolves the pending Ask AI request only for its own target" do

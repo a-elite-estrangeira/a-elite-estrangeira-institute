@@ -285,7 +285,7 @@ defmodule AEliteEstrangeira.EtsRegistry do
     end
   end
 
-  @spec fetch(name(), key(), non_neg_integer() | nil, (() -> term())) :: {:ok, term()}
+  @spec fetch(name(), key(), non_neg_integer() | nil, (-> term())) :: {:ok, term()}
   def fetch(name, key, ttl_ms \\ nil, fun) when is_atom(name) and is_function(fun, 0) do
     case get(name, key) do
       {:ok, value} ->

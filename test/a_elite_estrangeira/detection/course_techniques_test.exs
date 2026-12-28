@@ -1,6 +1,30 @@
 defmodule AEliteEstrangeira.Detection.CourseTechniquesTest do
   use ExUnit.Case, async: true
-  alias AEliteEstrangeira.Detection.{EventAggregate, BaselineDiff, CoverageCheck, LineDedupe, EventEnrich, Event, Evidence, FrequencyScore, HostScore, Hunt, Incident, Injection, IocStore, LateralMovement, LogIntegrity, LogPipeline, Lolbin, MultilineJoin, PhaseScore, SpillQueue, RareStack, Allowlist}
+
+  alias AEliteEstrangeira.Detection.{
+    EventAggregate,
+    BaselineDiff,
+    CoverageCheck,
+    LineDedupe,
+    EventEnrich,
+    Event,
+    Evidence,
+    FrequencyScore,
+    HostScore,
+    Hunt,
+    Incident,
+    Injection,
+    IocStore,
+    LateralMovement,
+    LogIntegrity,
+    LogPipeline,
+    Lolbin,
+    MultilineJoin,
+    PhaseScore,
+    SpillQueue,
+    RareStack,
+    Allowlist
+  }
 
   test "canonical timestamp and pipeline drop reasons" do
     assert Event.normalize_ts(0) == "1970-01-01T00:00:00Z"
@@ -45,13 +69,21 @@ defmodule AEliteEstrangeira.Detection.CourseTechniquesTest do
     assert Lolbin.check("explorer.exe", "rundll32.exe") == {:watch, :legitimate_tool}
     assert Lolbin.check("explorer.exe", "winrs.exe") == {:watch, :legitimate_tool}
     assert Injection.score(%{dst: "lsass.exe", src_path: "C:/Temp/x", access: :all}) == 100
-    assert LateralMovement.stages([%{kind: :logon_type3}, %{kind: :special_logon}, %{kind: :executed}]).suspect
+
+    assert LateralMovement.stages([
+             %{kind: :logon_type3},
+             %{kind: :special_logon},
+             %{kind: :executed}
+           ]).suspect
+
     assert RareStack.rare([%{value_hash: "v", host_hash: "h1"}]) == [{"v", 1}]
     assert IocStore.match([%{value_hash: "v", expires_at: 10}], "v", 5)
     refute IocStore.match([%{value_hash: "v", expires_at: 10}], "v", 15)
     assert Hunt.evaluate(%{min_evidence: 2}, 2) == :supported
     assert HostScore.score(%{valid_logon_abuse: 3}).tag == :green
-    assert Incident.transition(%{scope: %{}, stage: :identification}, :containment) == {:error, :no_scope}
+
+    assert Incident.transition(%{scope: %{}, stage: :identification}, :containment) ==
+             {:error, :no_scope}
 
     assert Incident.stages() == [
              :preparation,
@@ -142,13 +174,36 @@ defmodule AEliteEstrangeira.Detection.CourseTechniquesTest do
 
     assert :preparation_updates_absent in lesson_gaps
     assert Evidence.verify("x", Evidence.seal("x"))
-    assert LogIntegrity.scan([%{record_id: 1, event_id: 1, ts: 1}, %{record_id: 4, event_id: 1102, ts: 2}]).cleared
+
+    assert LogIntegrity.scan([
+             %{record_id: 1, event_id: 1, ts: 1},
+             %{record_id: 4, event_id: 1102, ts: 2}
+           ]).cleared
+
     assert Allowlist.check("SCM Event Consumer", ["SCM Event Log Consumer"]) == :similar
-    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1"}], [%{name_hash: "a", path_hash: "p2"}]).known_changed == ["a"]
-    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1", content_hash: "c1", mode: 0o644}], [%{name_hash: "a", path_hash: "p1", content_hash: "c2", mode: 0o644}]).known_changed == ["a"]
-    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1", mode: 0o644}], [%{name_hash: "a", path_hash: "p1", mode: 0o666}]).known_changed == ["a"]
-    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1"}, %{name_hash: "b", path_hash: "p2"}], [%{name_hash: "a", path_hash: "p1"}]).removed == ["b"]
-    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1"}], [%{name_hash: "a", path_hash: "p1"}]) == %{unknown: [], known_changed: [], removed: []}
+
+    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1"}], [
+             %{name_hash: "a", path_hash: "p2"}
+           ]).known_changed == ["a"]
+
+    assert BaselineDiff.diff(
+             [%{name_hash: "a", path_hash: "p1", content_hash: "c1", mode: 0o644}],
+             [%{name_hash: "a", path_hash: "p1", content_hash: "c2", mode: 0o644}]
+           ).known_changed == ["a"]
+
+    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1", mode: 0o644}], [
+             %{name_hash: "a", path_hash: "p1", mode: 0o666}
+           ]).known_changed == ["a"]
+
+    assert BaselineDiff.diff(
+             [%{name_hash: "a", path_hash: "p1"}, %{name_hash: "b", path_hash: "p2"}],
+             [%{name_hash: "a", path_hash: "p1"}]
+           ).removed == ["b"]
+
+    assert BaselineDiff.diff([%{name_hash: "a", path_hash: "p1"}], [
+             %{name_hash: "a", path_hash: "p1"}
+           ]) == %{unknown: [], known_changed: [], removed: []}
+
     assert CoverageCheck.collapsed?(10, 100)
     assert PhaseScore.score(:lateral, true) == 10
   end

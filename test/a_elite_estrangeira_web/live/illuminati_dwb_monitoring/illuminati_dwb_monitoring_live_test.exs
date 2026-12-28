@@ -183,6 +183,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLiveTest do
 
     if File.ln_s(outside, link) == :ok do
       on_exit(fn -> File.rmdir(link) end)
+
       Application.put_env(
         :a_elite_estrangeira,
         :dwb_monitoring_allowed_folders,

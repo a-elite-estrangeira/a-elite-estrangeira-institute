@@ -130,5 +130,4 @@ defmodule AEliteEstrangeiraWeb.BrowserOpenerHookTest do
     assert js =~ ~s|panel.querySelectorAll("[data-telegram-toggle]")|
     refute js =~ ~s|document.querySelector("[data-telegram-toggle]")|
   end
-
 end

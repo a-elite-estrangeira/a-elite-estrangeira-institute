@@ -65,7 +65,12 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
         host = String.downcase(host)
         loopback = host in @loopback_hosts
         transport = scheme == "https" or (scheme == "http" and loopback)
-        segment = if Application.get_env(:a_elite_estrangeira, :island_mode, true), do: loopback, else: true
+
+        segment =
+          if Application.get_env(:a_elite_estrangeira, :island_mode, true),
+            do: loopback,
+            else: true
+
         transport and segment
 
       _ ->
@@ -241,6 +246,7 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
   defp normalize_alert(alert) when is_map(alert) do
     type = alert |> Map.get(:type, "Other log") |> to_string() |> String.trim()
     type = if type == "", do: "Other log", else: type
+
     %{severity: severity, sla: sla, action: action} =
       AEliteEstrangeira.Detection.DetectionLifecycle.for_type(type)
 
@@ -256,7 +262,6 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
       acknowledged_at: timestamp_or_nil(Map.get(alert, :acknowledged_at))
     }
   end
-
 
   defp evidence?(alert, key) do
     Map.get(alert, key) == true or Map.get(alert, Atom.to_string(key)) == true

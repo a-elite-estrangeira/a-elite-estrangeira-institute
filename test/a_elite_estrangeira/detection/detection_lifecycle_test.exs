@@ -34,8 +34,9 @@ defmodule AEliteEstrangeira.Detection.DetectionLifecycleTest do
         DetectionLifecycle.next_state(state)
       end)
 
-    assert states == tl(DetectionLifecycle.states()) ++
-             ["monitored_for_recurrence", "monitored_for_recurrence"]
+    assert states ==
+             tl(DetectionLifecycle.states()) ++
+               ["monitored_for_recurrence", "monitored_for_recurrence"]
   end
 
   test "status is derived from state and legacy status normalizes back" do

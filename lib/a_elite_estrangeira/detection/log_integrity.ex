@@ -5,6 +5,7 @@ defmodule AEliteEstrangeira.Detection.LogIntegrity do
 
   def scan(records) do
     ids = Enum.map(records, & &1.record_id)
+
     %{
       cleared: Enum.any?(records, &(&1.event_id in [1102, 104])),
       gaps: Enum.zip(ids, tl(ids)) |> Enum.count(fn {a, b} -> b > a + 1 end),

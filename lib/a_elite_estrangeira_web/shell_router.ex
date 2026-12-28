@@ -37,7 +37,13 @@ defmodule AEliteEstrangeiraWeb.ShellRouter do
       resyncGlobal: "ThemeResync",
       setterGlobal: "setSiteTheme"
     },
-    topLevelFullPages: ["/illuminati-dwb-monitoring", "/illuminati-mission-control", "/illuminati-career-control", "/illuminati-bhv-telegram", "/illuminati-whatsapp-leads"],
+    topLevelFullPages: [
+      "/illuminati-dwb-monitoring",
+      "/illuminati-mission-control",
+      "/illuminati-career-control",
+      "/illuminati-bhv-telegram",
+      "/illuminati-whatsapp-leads"
+    ],
     framePaths: %{
       "/pricing" => "pricing",
       "/pricing.html" => "pricing",

@@ -35,13 +35,11 @@ defmodule AEliteEstrangeiraWeb.Api.AskAiController do
     })
   end
 
-
   def create(conn, %{"mode" => mode}) when is_map_key(@modes, mode) do
     json(conn, %{content: @modes[mode]})
   end
 
   def create(conn, _params), do: json(conn, %{content: "Ask AI is ready."})
-
 
   defp mission_content(%{"surface" => surface} = context) do
     "Mission Mode ready. Surface: #{surface} (#{context["path"]}). " <>
@@ -50,5 +48,4 @@ defmodule AEliteEstrangeiraWeb.Api.AskAiController do
   end
 
   defp mission_content(_context), do: "Mission Mode ready."
-
 end

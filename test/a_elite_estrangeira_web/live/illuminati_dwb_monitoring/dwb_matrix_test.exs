@@ -5,13 +5,18 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringMatrixTest do
 
   setup do
     old = Application.get_env(:a_elite_estrangeira, :dwb_monitoring_allowed_folders)
-    dir = Path.join(System.tmp_dir!(), "dwb_matrix_#{System.unique_integer([:positive])}") |> String.replace("\\", "/")
+
+    dir =
+      Path.join(System.tmp_dir!(), "dwb_matrix_#{System.unique_integer([:positive])}")
+      |> String.replace("\\", "/")
+
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
     Application.put_env(:a_elite_estrangeira, :dwb_monitoring_allowed_folders, [dir])
 
     on_exit(fn ->
       File.rm_rf!(dir)
+
       if old == nil,
         do: Application.delete_env(:a_elite_estrangeira, :dwb_monitoring_allowed_folders),
         else: Application.put_env(:a_elite_estrangeira, :dwb_monitoring_allowed_folders, old)
@@ -28,7 +33,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringMatrixTest do
   end
 
   test "all detection types severities sla and actions render", %{conn: conn, dir: dir} do
-    for name <- ~w(cookies.log passwords.log autofill.log information.log domain.log google.log notice.log history.log login.log other.log) do
+    for name <-
+          ~w(cookies.log passwords.log autofill.log information.log domain.log google.log notice.log history.log login.log other.log) do
       File.write!(Path.join(dir, name), "a\nb\n")
     end
 
@@ -36,11 +42,32 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringMatrixTest do
     html = render(view)
 
     for expected <- [
-          "Cookies", "Passwords", "Autofill", "Information", "Domain detect",
-          "Google accounts", "Notice", "History", "Logins", "Other log",
-          "critical", "high", "medium", "low", "15 min", "1 h", "4 h", "24 h",
-          "revoke session", "force reset", "notify owner", "record",
-          "observed", "unassigned", "pending", "Analytics:"
+          "Cookies",
+          "Passwords",
+          "Autofill",
+          "Information",
+          "Domain detect",
+          "Google accounts",
+          "Notice",
+          "History",
+          "Logins",
+          "Other log",
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "15 min",
+          "1 h",
+          "4 h",
+          "24 h",
+          "revoke session",
+          "force reset",
+          "notify owner",
+          "record",
+          "observed",
+          "unassigned",
+          "pending",
+          "Analytics:"
         ] do
       assert html =~ expected, "missing #{expected}"
     end
@@ -69,7 +96,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringMatrixTest do
     File.write!(Path.join(dir, "cookies.log"), "a\n")
     view = scan(conn, dir)
 
-    for state <- ~w(validated correlated notified revocation_requested revoked swept eradicated monitored_for_recurrence monitored_for_recurrence) do
+    for state <-
+          ~w(validated correlated notified revocation_requested revoked swept eradicated monitored_for_recurrence monitored_for_recurrence) do
       render_click(view, "advance", %{"type" => "Cookies"})
       assert render(view) =~ state
     end

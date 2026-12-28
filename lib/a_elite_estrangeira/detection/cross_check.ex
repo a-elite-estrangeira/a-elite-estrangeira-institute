@@ -72,12 +72,20 @@ defmodule AEliteEstrangeira.Detection.CrossCheck do
       []
       |> then(fn gaps ->
         if processed.invalid > 0,
-          do: gaps ++ ["#{processed.invalid} execution record(s) had no usable process hash and were dropped; collect them again with the hash."],
+          do:
+            gaps ++
+              [
+                "#{processed.invalid} execution record(s) had no usable process hash and were dropped; collect them again with the hash."
+              ],
           else: gaps
       end)
       |> then(fn gaps ->
         if processed.unmapped > 0,
-          do: gaps ++ ["#{processed.unmapped} source value(s) could not be mapped to a known family; map them before treating corroboration as settled."],
+          do:
+            gaps ++
+              [
+                "#{processed.unmapped} source value(s) could not be mapped to a known family; map them before treating corroboration as settled."
+              ],
           else: gaps
       end)
 

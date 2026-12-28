@@ -105,9 +105,12 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
     refute js =~ "!knownValue"
     refute js =~ "!toDiscoverValue"
   end
+
   test "ask ai formats markdown, keeps past chats selector on top and spy out of the header" do
     js = File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai.js")
-    panel = File.read!("lib/a_elite_estrangeira_web/components/site_layout/ask_ai_panel.html.heex")
+
+    panel =
+      File.read!("lib/a_elite_estrangeira_web/components/site_layout/ask_ai_panel.html.heex")
 
     assert js =~ "function renderMarkdown(text)"
     assert js =~ "white-space:pre"
