@@ -1,9 +1,13 @@
-defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLive do
+defmodule AEliteEstrangeiraWeb.IlluminatiWhatsAppLeadsLive do
   @moduledoc false
 
   use AEliteEstrangeiraWeb, :live_view
 
-  alias AEliteEstrangeira.Whatsapp.Workspace
+  alias AEliteEstrangeira.WhatsApp.Workspace
+
+  embed_templates "*.html"
+
+  def render(assigns), do: illuminati_whatsapp_leads_live(assigns)
 
   def mount(_params, _session, socket) do
     overview = Workspace.overview()

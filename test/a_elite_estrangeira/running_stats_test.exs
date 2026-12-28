@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.StatsTest do
+defmodule AEliteEstrangeira.RunningStatsTest do
   use ExUnit.Case, async: true
 
   alias AEliteEstrangeira.RunningStats

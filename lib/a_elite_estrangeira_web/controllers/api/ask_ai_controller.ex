@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.Api.AskAiController do
+defmodule AEliteEstrangeiraWeb.Api.AskAIController do
   @moduledoc false
 
   use AEliteEstrangeiraWeb, :controller

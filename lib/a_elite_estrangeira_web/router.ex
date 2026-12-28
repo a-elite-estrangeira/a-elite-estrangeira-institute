@@ -32,20 +32,20 @@ defmodule AEliteEstrangeiraWeb.Router do
     live "/illuminati-career-control", IlluminatiCareerControlLive
     live "/illuminati-career-control/files", IlluminatiCareerControlLive, :files
     live "/illuminati-bhv-telegram", IlluminatiBhvTelegramLive
-    live "/illuminati-whatsapp-leads", IlluminatiWhatsappLeadsLive
+    live "/illuminati-whatsapp-leads", IlluminatiWhatsAppLeadsLive
   end
 
   scope "/api", AEliteEstrangeiraWeb do
     pipe_through :api
-    post "/ask-ai", Api.AskAiController, :create
+    post "/ask-ai", Api.AskAIController, :create
     post "/surface-events/run", Api.SurfaceEventController, :run
     get "/v1/session/state", Api.V1.SessionStateController, :show
     post "/v1/session-alerts", Api.V1.SessionAlertController, :create
     get "/v1/career-control", Api.V1.CareerControlController, :index
     post "/v1/career-control/actions", Api.V1.CareerControlController, :run_action
-    get "/v1/whatsapp", Api.V1.WhatsappController, :index
-    post "/v1/whatsapp/preview", Api.V1.WhatsappController, :preview
-    post "/v1/whatsapp/actions", Api.V1.WhatsappController, :run_action
+    get "/v1/whatsapp", Api.V1.WhatsAppController, :index
+    post "/v1/whatsapp/preview", Api.V1.WhatsAppController, :preview
+    post "/v1/whatsapp/actions", Api.V1.WhatsAppController, :run_action
     get "/v1/bhv-telegram", Api.V1.BhvTelegramController, :index
     post "/v1/bhv-telegram/actions", Api.V1.BhvTelegramController, :run_action
     get "/v1/mission-control", Api.V1.MissionControlController, :index

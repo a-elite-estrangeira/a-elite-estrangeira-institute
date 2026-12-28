@@ -253,7 +253,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiDwbMonitoringLive do
     dispatch =
       AEliteEstrangeira.Detection.SiemDispatcher.simulate(
         socket.assigns.detection,
-        AEliteEstrangeira.Whatsapp.Workspace.users(),
+        AEliteEstrangeira.WhatsApp.Workspace.users(),
         min_severity: "medium",
         gate: true,
         integrity: socket.assigns.integrity,

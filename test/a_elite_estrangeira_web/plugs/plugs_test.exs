@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.PlugsTest do
+defmodule AEliteEstrangeiraWeb.Plugs.PlugsTest do
   use ExUnit.Case, async: true
   import Plug.Test
   alias AEliteEstrangeiraWeb.Plugs.{CspNonce, SharedClock, ThemeBoot}

@@ -6,7 +6,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.DwbMonitoringController do
   alias AEliteEstrangeira.Detection.Phases
   alias AEliteEstrangeira.Detection.SiemDispatcher
   alias AEliteEstrangeira.SurfaceBackend
-  alias AEliteEstrangeira.Whatsapp.Workspace
+  alias AEliteEstrangeira.WhatsApp.Workspace
 
   def index(conn, _params) do
     json(conn, overview())

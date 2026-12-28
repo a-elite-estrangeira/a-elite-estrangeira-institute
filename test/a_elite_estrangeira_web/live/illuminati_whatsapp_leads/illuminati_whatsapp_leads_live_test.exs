@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.IlluminatiWhatsappLeadsLiveTest do
+defmodule AEliteEstrangeiraWeb.IlluminatiWhatsAppLeadsLiveTest do
   use AEliteEstrangeiraWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest

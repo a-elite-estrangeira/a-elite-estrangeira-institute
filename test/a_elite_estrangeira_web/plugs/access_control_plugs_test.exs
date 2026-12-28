@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeiraWeb.AccessControlPlugsTest do
+defmodule AEliteEstrangeiraWeb.Plugs.AccessControlPlugsTest do
   use ExUnit.Case, async: false
 
   import Plug.Conn

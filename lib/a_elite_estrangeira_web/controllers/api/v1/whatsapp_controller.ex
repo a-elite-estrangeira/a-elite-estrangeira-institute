@@ -1,9 +1,9 @@
-defmodule AEliteEstrangeiraWeb.Api.V1.WhatsappController do
+defmodule AEliteEstrangeiraWeb.Api.V1.WhatsAppController do
   @moduledoc false
 
   use AEliteEstrangeiraWeb, :controller
 
-  alias AEliteEstrangeira.Whatsapp.Workspace
+  alias AEliteEstrangeira.WhatsApp.Workspace
 
   def index(conn, _params) do
     json(conn, Workspace.overview())

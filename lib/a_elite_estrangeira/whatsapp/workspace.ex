@@ -1,4 +1,4 @@
-defmodule AEliteEstrangeira.Whatsapp.Workspace do
+defmodule AEliteEstrangeira.WhatsApp.Workspace do
   @moduledoc false
 
   alias AEliteEstrangeira.Detection.SiemDispatcher

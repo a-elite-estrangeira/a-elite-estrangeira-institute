@@ -1,7 +1,7 @@
-defmodule AEliteEstrangeira.Whatsapp.WorkspaceTest do
+defmodule AEliteEstrangeira.WhatsApp.WorkspaceTest do
   use ExUnit.Case, async: true
 
-  alias AEliteEstrangeira.Whatsapp.Workspace
+  alias AEliteEstrangeira.WhatsApp.Workspace
 
   test "overview is simulation with users channels communities groups" do
     overview = Workspace.overview()
