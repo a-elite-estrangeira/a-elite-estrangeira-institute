@@ -38,43 +38,6 @@ pub enum FileType {
     Unknown,
 }
 
-impl FileType {
-    pub fn module(&self) -> &'static str {
-        match self {
-            FileType::BrowserProfile | FileType::JsonArtifact => "browser_profile",
-            FileType::Cookies | FileType::CookieRestore => "netscape",
-            FileType::Autofill => "autofill",
-            FileType::AppArtifacts
-            | FileType::UserDocument
-            | FileType::LevelDbStore
-            | FileType::GameConfig
-            | FileType::VpnConfig
-            | FileType::MailArtifact
-            | FileType::FtpArtifact
-            | FileType::ClientTokens => "app_artifacts",
-            FileType::Credentials => "passwords_txt",
-            FileType::AccountToken | FileType::RestoreToken => "google_accounts",
-            FileType::ChannelImage
-            | FileType::SourceMarker
-            | FileType::Screenshot
-            | FileType::TextArtifact => "convergence",
-            FileType::Notice => "notice",
-            FileType::DomainDetect => "domain_detect",
-            FileType::HostTelemetry | FileType::DebugLog => "information_txt",
-            FileType::History => "history",
-            FileType::LoginsJson => "logins_json",
-            FileType::CheckerArtifact
-            | FileType::GrabberArtifact
-            | FileType::KeyData
-            | FileType::ExecutableArtifact
-            | FileType::ConfigArtifact => "app_artifacts",
-            FileType::NumericId => "convergence",
-            FileType::BrowserDatabase => "browser_profile",
-            FileType::Unknown => "none",
-        }
-    }
-}
-
 pub fn classify_file_type(path: &str) -> FileType {
     let lower = path.to_lowercase().replace('\\', "/");
     let name = lower.rsplit('/').next().unwrap_or("");
@@ -292,50 +255,4 @@ pub const CATALOG_CENSUS: &[(FileType, usize, usize)] = &[
     (FileType::JsonArtifact, 3, 3),
     (FileType::LevelDbStore, 3, 3),
     (FileType::FtpArtifact, 1, 2),
-];
-
-pub const EXTENSION_CENSUS: &[(&str, usize, usize)] = &[
-    (".txt", 2024, 27062),
-    ("(none)", 650, 1842),
-    (".vdf", 193, 777),
-    (".json", 229, 653),
-    (".pdf", 92, 94),
-    (".docx", 59, 59),
-    (".ldb", 58, 59),
-    (".log", 32, 32),
-    (".old", 21, 25),
-    (".dll", 19, 19),
-    (".tsv", 1, 19),
-    (".jpg", 12, 15),
-    (".conf", 12, 12),
-    (".db", 12, 12),
-    (".pem", 10, 10),
-    (".metadata-v2", 10, 10),
-    (".py", 9, 9),
-    (".xlsx", 7, 9),
-    (".dat", 5, 6),
-    (".tmp", 6, 6),
-    (".url", 5, 5),
-    (".reg", 1, 4),
-    (".inf", 4, 4),
-    (".js", 4, 4),
-    (".png", 3, 4),
-    (".bat", 4, 4),
-    (".h", 3, 3),
-    (".config", 3, 3),
-    (".wal", 3, 3),
-    (".xrm-ms", 2, 2),
-    (".seco", 2, 2),
-    (".pyc", 2, 2),
-    (".download", 2, 2),
-    (".webp", 2, 2),
-    (".vrmanifest", 2, 2),
-    (".css", 1, 1),
-    (".fp", 1, 1),
-    (".mjs", 1, 1),
-    (".mcmeta", 1, 1),
-    (".def", 1, 1),
-    (".jpeg", 1, 1),
-    (".zip", 1, 1),
-    (".yaml", 1, 1),
 ];

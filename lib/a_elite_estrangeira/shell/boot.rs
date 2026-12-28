@@ -307,7 +307,7 @@ pub(crate) fn boot() {
                 };
                 send_coalesced(&overlay_state, &proxy, BrowserEvent::OverlayRegion(rects));
             } else if let Some(rest) = body.strip_prefix("telegram_internal\n") {
-                match parse_telegram_internal(rest) {
+                match parse_child_surface(rest) {
                     Some((visible, x, y, width, height)) => {
                         send_coalesced(
                             &telegram_state,
@@ -326,7 +326,7 @@ pub(crate) fn boot() {
                     }
                 }
             } else if let Some(rest) = body.strip_prefix("linkedin_internal\n") {
-                match parse_linkedin_internal(rest) {
+                match parse_child_surface(rest) {
                     Some((visible, x, y, width, height)) => {
                         send_coalesced(
                             &linkedin_state,

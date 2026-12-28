@@ -13,7 +13,7 @@ use crate::shell::crypto::{
 use crate::shell::ipc::{
     IPC_LOCAL_ORIGINS, LINKEDIN_OUTBOUND, TELEGRAM_OUTBOUND, ipc_muse_origin_allowed,
     ipc_origin_allowed, ipc_throttle_ok, muse_outbound_allowlist,
-    outbound_allowlist_entry_allowed, parse_linkedin_internal, parse_telegram_internal,
+    outbound_allowlist_entry_allowed, parse_child_surface,
 };
 use crate::shell::scripts::{ERROR_HTML, TELEGRAM_CLONE_JS};
 use crate::shell::security::{delete_marker_file, read_marker_file, write_marker_file};
@@ -556,27 +556,27 @@ fn telegram_navigation_exact_origin_only() {
 #[test]
 fn telegram_internal_ipc_carries_no_url() {
     assert_eq!(
-        parse_telegram_internal("true\n10,20,800,600"),
+        parse_child_surface("true\n10,20,800,600"),
         Some((true, 10.0, 20.0, 800.0, 600.0))
     );
     assert_eq!(
-        parse_telegram_internal("false\n0,0,0,0"),
+        parse_child_surface("false\n0,0,0,0"),
         Some((false, 0.0, 0.0, 0.0, 0.0))
     );
     assert_eq!(
-        parse_telegram_internal("false"),
+        parse_child_surface("false"),
         Some((false, 0.0, 0.0, 0.0, 0.0))
     );
     assert_eq!(
-        parse_telegram_internal("https://web.telegram.org/\ntrue\n0,0,1,1"),
+        parse_child_surface("https://web.telegram.org/\ntrue\n0,0,1,1"),
         None
     );
-    assert_eq!(parse_telegram_internal("yes\n0,0,1,1"), None);
-    assert_eq!(parse_telegram_internal("true\n1,2,3"), None);
-    assert_eq!(parse_telegram_internal("true\n1,2,3,4,5"), None);
-    assert_eq!(parse_telegram_internal("true\nNaN,0,1,1"), None);
-    assert_eq!(parse_telegram_internal("true\ninf,0,1,1"), None);
-    assert_eq!(parse_telegram_internal(""), None);
+    assert_eq!(parse_child_surface("yes\n0,0,1,1"), None);
+    assert_eq!(parse_child_surface("true\n1,2,3"), None);
+    assert_eq!(parse_child_surface("true\n1,2,3,4,5"), None);
+    assert_eq!(parse_child_surface("true\nNaN,0,1,1"), None);
+    assert_eq!(parse_child_surface("true\ninf,0,1,1"), None);
+    assert_eq!(parse_child_surface(""), None);
 }
 
 #[test]
@@ -618,27 +618,27 @@ fn linkedin_navigation_exact_origin_only() {
 #[test]
 fn linkedin_internal_ipc_carries_no_url() {
     assert_eq!(
-        parse_linkedin_internal("true\n10,20,800,600"),
+        parse_child_surface("true\n10,20,800,600"),
         Some((true, 10.0, 20.0, 800.0, 600.0))
     );
     assert_eq!(
-        parse_linkedin_internal("false\n0,0,0,0"),
+        parse_child_surface("false\n0,0,0,0"),
         Some((false, 0.0, 0.0, 0.0, 0.0))
     );
     assert_eq!(
-        parse_linkedin_internal("false"),
+        parse_child_surface("false"),
         Some((false, 0.0, 0.0, 0.0, 0.0))
     );
     assert_eq!(
-        parse_linkedin_internal("https://www.linkedin.com/\ntrue\n0,0,1,1"),
+        parse_child_surface("https://www.linkedin.com/\ntrue\n0,0,1,1"),
         None
     );
-    assert_eq!(parse_linkedin_internal("yes\n0,0,1,1"), None);
-    assert_eq!(parse_linkedin_internal("true\n1,2,3"), None);
-    assert_eq!(parse_linkedin_internal("true\n1,2,3,4,5"), None);
-    assert_eq!(parse_linkedin_internal("true\nNaN,0,1,1"), None);
-    assert_eq!(parse_linkedin_internal("true\ninf,0,1,1"), None);
-    assert_eq!(parse_linkedin_internal(""), None);
+    assert_eq!(parse_child_surface("yes\n0,0,1,1"), None);
+    assert_eq!(parse_child_surface("true\n1,2,3"), None);
+    assert_eq!(parse_child_surface("true\n1,2,3,4,5"), None);
+    assert_eq!(parse_child_surface("true\nNaN,0,1,1"), None);
+    assert_eq!(parse_child_surface("true\ninf,0,1,1"), None);
+    assert_eq!(parse_child_surface(""), None);
 }
 
 

@@ -3,7 +3,7 @@ use tao::window::Window;
 use wry::Rect;
 
 use crate::shell::webviews::BrowserEvent;
-use crate::shell::webviews::profile_base_dir_pub;
+use crate::shell::webviews::profile_base_dir;
 
 pub(crate) fn classify_title(title: &str) -> &'static str {
     let lower = title.to_lowercase();
@@ -24,7 +24,7 @@ pub(crate) fn imported_profile_dir() -> Option<String> {
         .ok()
         .and_then(|path| path.parent().map(|dir| dir.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
-    let base = profile_base_dir_pub(&exe_dir);
+    let base = profile_base_dir(&exe_dir);
     let metadata = base
         .join("browser-data")
         .join("imported")

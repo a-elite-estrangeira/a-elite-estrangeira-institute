@@ -233,8 +233,6 @@ struct BrowserIdentity {
 
 pub(crate) struct BrowserProfile {
     name: &'static str,
-    width: u32,
-    height: u32,
     proxy: Option<ProxyConfig>,
     identity: BrowserIdentity,
 }
@@ -275,8 +273,6 @@ fn canvas_script(identity: &BrowserIdentity) -> String {
 pub(crate) fn default_profile() -> BrowserProfile {
     BrowserProfile {
         name: "default",
-        width: BROWSER_WIDTH,
-        height: BROWSER_HEIGHT,
         proxy: None,
         identity: default_identity(),
     }
@@ -289,10 +285,6 @@ fn dir_name_is(dir: &Path, expected: &str) -> bool {
         .and_then(|name| name.to_str())
         .map(|name| name.eq_ignore_ascii_case(expected))
         .unwrap_or(false)
-}
-
-pub(crate) fn profile_base_dir_pub(exe_dir: &Path) -> PathBuf {
-    profile_base_dir(exe_dir)
 }
 
 pub(crate) fn profile_base_dir(exe_dir: &Path) -> PathBuf {
@@ -682,7 +674,6 @@ pub(crate) fn build_browser_webview(
                 }
             }
         }
-        log("warning", &decode(EVENT_NAVIGATION_BLOCKED), &nav_id);
         let blocked_host = url_host(&nav_url).unwrap_or("no-host");
         let event = format!("{} host={}", decode(EVENT_NAVIGATION_BLOCKED), blocked_host);
         log("warning", &event, &nav_id);

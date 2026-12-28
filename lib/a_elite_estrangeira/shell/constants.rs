@@ -270,7 +270,6 @@ pub(crate) const BROWSER_WIDTH: u32 = 1280;
 pub(crate) const BROWSER_HEIGHT: u32 = 720;
 pub(crate) const IDENTITY_AUDIO_RATE: u32 = 48000;
 pub(crate) const IDENTITY_CANVAS_STEP: u32 = 97;
-pub(crate) const HEALTH_ATTEMPTS: u32 = 10;
 pub(crate) const HEALTH_DELAY: Duration = Duration::from_secs(1);
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 pub(crate) const CHECK_INTERVAL: Duration = Duration::from_secs(2);

@@ -149,15 +149,7 @@ pub(crate) fn ipc_muse_origin_allowed(uri: &str) -> bool {
     )
 }
 
-pub(crate) fn parse_telegram_internal(rest: &str) -> Option<(bool, f64, f64, f64, f64)> {
-    parse_child_internal(rest)
-}
-
-pub(crate) fn parse_linkedin_internal(rest: &str) -> Option<(bool, f64, f64, f64, f64)> {
-    parse_child_internal(rest)
-}
-
-fn parse_child_internal(rest: &str) -> Option<(bool, f64, f64, f64, f64)> {
+pub(crate) fn parse_child_surface(rest: &str) -> Option<(bool, f64, f64, f64, f64)> {
     let mut parts = rest.trim().splitn(2, '\n');
     let visible = match parts.next()?.trim() {
         "true" => true,

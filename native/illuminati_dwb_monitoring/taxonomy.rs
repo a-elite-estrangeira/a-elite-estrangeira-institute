@@ -1,20 +1,5 @@
 use crate::shannon::TokenCategory;
 
-pub mod subcategory {
-    pub const FEDERATED_AUTH: u16 = 1 << 0;
-    pub const PRIVILEGE_ELEVATION: u16 = 1 << 1;
-    pub const BOT_DEFENSE: u16 = 1 << 2;
-    pub const DURABLE_IDENTIFIER: u16 = 1 << 3;
-    pub const REGIONAL_ROUTING: u16 = 1 << 4;
-    pub const CONSENT_STATE: u16 = 1 << 5;
-    pub const EXPERIMENTATION: u16 = 1 << 6;
-    pub const SEARCH_INTENT: u16 = 1 << 7;
-    pub const CONTACT_CHANNEL: u16 = 1 << 8;
-    pub const POSTAL_ADDRESS: u16 = 1 << 9;
-    pub const GOVERNMENT_ID: u16 = 1 << 10;
-    pub const PAYMENT_IDENTITY: u16 = 1 << 11;
-}
-
 pub const USER_IDENTITY: &[&str] = &[
     ".MSA.Auth",
     "ACCOUNT_CHOOSER",
@@ -390,27 +375,6 @@ pub const ANALYTICS_TRACKING: &[&str] = &[
 
 fn contains(sorted: &[&str], name: &str) -> bool {
     sorted.binary_search(&name).is_ok()
-}
-
-pub fn subcategory_flags(name: &str) -> u16 {
-    use subcategory::*;
-    match name {
-        "ACCOUNT_CHOOSER" | "__Host-GAPS" | "__Host-GMAIL_SCH_GML" | "__Host-GMAIL_SCH_GMN"
-        | "__Host-GMAIL_SCH_GMS" => FEDERATED_AUTH,
-        "sudo" | "bits_sudo" | "sid_guard" => PRIVILEGE_ELEVATION,
-        "AEC" | "JSHP" | "msToken" | "cmpl_token" | "d_ticket" => BOT_DEFENSE,
-        "unique_id_durable" | "ttwid" | "odin_tt" | "mid" => DURABLE_IDENTIFIER,
-        "store-idc" | "tt-target-idc" | "store-country-code" | "store-country-code-src"
-        | "ig_direct_region_hint" => REGIONAL_ROUTING,
-        "OptanonConsent" | "OptanonAlertBoxClosed" | "ig_nrcb" => CONSENT_STATE,
-        "experiment_overrides" | "PPLState" => EXPERIMENTATION,
-        "referrer_url" => SEARCH_INTENT,
-        "cookie-consent" | "receive-cookie-deprecation" | "CookieConsent" | "euconsent-v2" | "usprivacy" => {
-            CONSENT_STATE
-        }
-        "cf_clearance" | "__cf_bm" | "_abck" | "MSPTC" => BOT_DEFENSE,
-        _ => 0,
-    }
 }
 
 pub fn classify_exact(name: &str) -> Option<TokenCategory> {
