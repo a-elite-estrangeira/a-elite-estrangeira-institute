@@ -1,3 +1,4 @@
+pub(crate) mod ban_marker;
 pub(crate) mod boot;
 pub(crate) mod browser_event;
 pub(crate) mod browser_profiles;
