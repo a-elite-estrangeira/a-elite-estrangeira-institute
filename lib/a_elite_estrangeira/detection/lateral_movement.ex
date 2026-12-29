@@ -6,5 +6,4 @@ defmodule AEliteEstrangeira.Detection.LateralMovement do
     present = Enum.filter(@stages, &(&1 in Enum.map(events, fn e -> e.kind end)))
     %{matched: length(present), suspect: length(present) >= 3}
   end
-
 end

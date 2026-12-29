@@ -17,6 +17,10 @@ defmodule AEliteEstrangeira.CareerResume do
     Path.join([System.user_home!(), "Downloads", "A Elite Estrangeira Resumes"])
   end
 
+  def configured_dir do
+    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || default_dir()
+  end
+
   def file_name(variant, date \\ Date.utc_today()) when variant in @variants do
     "kaua-silbershlach-parodes-resume-#{variant}-#{Date.to_iso8601(date)}.pdf"
   end

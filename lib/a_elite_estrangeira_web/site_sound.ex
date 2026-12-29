@@ -543,7 +543,6 @@ window.addEventListener("load",render,{once:true});
 
   @audio_data_uri "data:text/javascript;base64," <> Base.encode64(@audio_js)
   @toggle_data_uri "data:text/javascript;base64," <> Base.encode64(@toggle_js)
-  @loader_data_uri "data:text/javascript;base64," <> Base.encode64(@loader_js)
 
   def audio_js, do: @audio_js
 

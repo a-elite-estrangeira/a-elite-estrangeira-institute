@@ -3,6 +3,7 @@ defmodule AEliteEstrangeira.Detection.ScanHistory do
 
   require Logger
 
+  alias AEliteEstrangeira.DatabaseBoot
   alias AEliteEstrangeira.Detection.DetectionLifecycle
   alias AEliteEstrangeira.OperatorCommand
 
@@ -112,13 +113,9 @@ defmodule AEliteEstrangeira.Detection.ScanHistory do
   end
 
   def enabled?(opts \\ []) do
-    Keyword.get(opts, :enabled, database_configured?())
+    Keyword.get(opts, :enabled, DatabaseBoot.configured?())
   end
 
-  defp database_configured? do
-    System.get_env("DATABASE_DISABLED") != "1" and
-      System.get_env("DATABASE_SERVICE") not in [nil, ""]
-  end
 
   defp detection_row(row) do
     %{

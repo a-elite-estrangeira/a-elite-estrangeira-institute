@@ -60,7 +60,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   end
 
   def run_action(conn, %{"action" => "generate_resumes"}) do
-    case CareerResume.generate(dir: resume_dir()) do
+    case CareerResume.generate(dir: CareerResume.configured_dir()) do
       {:ok, generated} ->
         json(conn, %{
           action: "generate_resumes",
@@ -85,7 +85,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   end
 
   def run_action(conn, %{"action" => "list_files"} = params) do
-    case CareerFileExplorer.list(params["path"], resume_dir: resume_dir()) do
+    case CareerFileExplorer.list(params["path"], resume_dir: CareerResume.configured_dir()) do
       {:ok, listing} ->
         json(conn, %{action: "list_files", ok: true, explorer: listing})
 
@@ -97,7 +97,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   end
 
   def run_action(conn, %{"action" => "select_file", "path" => path}) do
-    case CareerFileExplorer.select(path, resume_dir: resume_dir()) do
+    case CareerFileExplorer.select(path, resume_dir: CareerResume.configured_dir()) do
       {:ok, result} ->
         json(conn, %{action: "select_file", ok: true, selected: result.selected})
 
@@ -109,14 +109,14 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   end
 
   def run_action(conn, %{"action" => "clear_selection"}) do
-    {:ok, result} = CareerFileExplorer.clear_selection(resume_dir: resume_dir())
+    {:ok, result} = CareerFileExplorer.clear_selection(resume_dir: CareerResume.configured_dir())
     json(conn, %{action: "clear_selection", ok: true, selected: result.selected})
   end
 
   def run_action(conn, %{"action" => "swap_resumes"}) do
-    case CareerFileExplorer.selected_paths(resume_dir: resume_dir()) do
+    case CareerFileExplorer.selected_paths(resume_dir: CareerResume.configured_dir()) do
       [] ->
-        case CareerResume.generate(dir: resume_dir()) do
+        case CareerResume.generate(dir: CareerResume.configured_dir()) do
           {:ok, generated} ->
             json(conn, swap(generated))
 
@@ -284,9 +284,6 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   defp error_text(nil), do: "operator reported failure"
   defp error_text(error), do: inspect(error)
 
-  defp resume_dir do
-    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || CareerResume.default_dir()
-  end
 
   defp overview(objective) do
     profiles = BrowserProfileImport.detect()
@@ -306,10 +303,10 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
       profiles: Enum.map(profiles, &Map.delete(&1, :path)),
       personal_detected: personal != nil,
       import_status: BrowserProfileImport.import_status(),
-      resumes: CareerResume.existing(dir: resume_dir()),
+      resumes: CareerResume.existing(dir: CareerResume.configured_dir()),
       explorer: %{
-        roots: CareerFileExplorer.roots(resume_dir: resume_dir()),
-        selected: CareerFileExplorer.selected(resume_dir: resume_dir())
+        roots: CareerFileExplorer.roots(resume_dir: CareerResume.configured_dir()),
+        selected: CareerFileExplorer.selected(resume_dir: CareerResume.configured_dir())
       },
       actions: @actions
     }

@@ -174,11 +174,11 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     started = System.monotonic_time(:millisecond)
 
     detail =
-      with {:ok, generated} <- CareerResume.generate(dir: resume_dir()),
+      with {:ok, generated} <- CareerResume.generate(dir: CareerResume.configured_dir()),
            resume when not is_nil(resume) <-
              Enum.find(generated.resumes, &(&1.variant == variant)),
            {:ok, _result} <-
-             CareerFileExplorer.select(resume.path, resume_dir: resume_dir()) do
+             CareerFileExplorer.select(resume.path, resume_dir: CareerResume.configured_dir()) do
         {:ok, "selected #{resume.name} in the internal explorer"}
       else
         nil -> {:error, "resume variant not generated: #{variant}"}
@@ -192,11 +192,11 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     started = System.monotonic_time(:millisecond)
 
     detail =
-      with {:ok, generated} <- CareerResume.generate(dir: resume_dir()),
+      with {:ok, generated} <- CareerResume.generate(dir: CareerResume.configured_dir()),
            resume when not is_nil(resume) <-
              Enum.find(generated.resumes, &(&1.variant == variant)),
            {:ok, _result} <-
-             CareerFileExplorer.select(resume.path, resume_dir: resume_dir()),
+             CareerFileExplorer.select(resume.path, resume_dir: CareerResume.configured_dir()),
            {:ok, result} when is_map(result) <-
              OperatorCommand.run(
                "resume_swap",
@@ -315,7 +315,4 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     end
   end
 
-  defp resume_dir do
-    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || CareerResume.default_dir()
-  end
 end

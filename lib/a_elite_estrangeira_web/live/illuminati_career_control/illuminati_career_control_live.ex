@@ -58,7 +58,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   end
 
   def handle_event("select_file", %{"path" => path}, socket) do
-    case CareerFileExplorer.select(path, resume_dir: resume_dir()) do
+    case CareerFileExplorer.select(path, resume_dir: CareerResume.configured_dir()) do
       {:ok, _result} ->
         {:noreply, load_explorer(socket, current_explorer_path(socket))}
 
@@ -68,7 +68,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   end
 
   def handle_event("clear_selection", _params, socket) do
-    CareerFileExplorer.clear_selection(resume_dir: resume_dir())
+    CareerFileExplorer.clear_selection(resume_dir: CareerResume.configured_dir())
     {:noreply, load_explorer(socket, current_explorer_path(socket))}
   end
 
@@ -228,9 +228,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
     do:
       "Import Brave Personal, then the embedded surface opens below. No new sign-in is requested here."
 
-  defp resume_dir do
-    Application.get_env(:a_elite_estrangeira, :career_resume_dir) || CareerResume.default_dir()
-  end
 
   defp current_explorer_path(socket) do
     case socket.assigns.explorer do
@@ -240,7 +237,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
   end
 
   defp load_explorer(socket, path) do
-    case CareerFileExplorer.list(path, resume_dir: resume_dir()) do
+    case CareerFileExplorer.list(path, resume_dir: CareerResume.configured_dir()) do
       {:ok, listing} ->
         assign(socket, explorer: listing, explorer_error: nil)
 
