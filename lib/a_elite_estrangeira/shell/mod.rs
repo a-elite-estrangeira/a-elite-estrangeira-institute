@@ -9,6 +9,7 @@ pub(crate) mod crypto;
 pub(crate) mod defensive_tests;
 pub(crate) mod embedded_brave;
 pub(crate) mod event_loop;
+pub(crate) mod hardware_identity;
 pub(crate) mod ipc;
 pub(crate) mod overlay;
 pub(crate) mod phoenix_process;
