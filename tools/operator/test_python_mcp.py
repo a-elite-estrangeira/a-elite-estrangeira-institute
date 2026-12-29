@@ -24,6 +24,9 @@ def load(name):
 server = load("operator_server")
 cdp = load("cdp")
 catalog = load("element_catalog")
+navigation = load("navigation")
+database_oracle = load("database_oracle")
+database_records = load("database_records")
 
 
 class ServerTests(unittest.TestCase):
@@ -1901,7 +1904,7 @@ class JobSearchTests(unittest.TestCase):
             {"kind": "counts"}).encode()).decode()
         parsed = cdp._validate_args("security_kpi_event", [payload])
         self.assertEqual(parsed["security_kpi_event"], {"kind": "counts"})
-        with mock.patch.object(cdp, "_database_run", return_value={
+        with mock.patch.object(database_records, "_database_run", return_value={
                 "ok": True, "elapsed_ms": 7,
                 "output": json.dumps({"copy_denied": 2})}):
             result = cdp._database_call("security_kpi_counts",
@@ -2016,11 +2019,11 @@ class DatabaseBootTests(unittest.TestCase):
     def test_database_start_already_ready_starts_nothing(self):
         with mock.patch.dict(os.environ,
                              {"DATABASE_SERVICE": "TESTPDB1"}), \
-                mock.patch.object(cdp, "_database_ready",
+                mock.patch.object(database_oracle, "_database_ready",
                                   return_value=True), \
-                mock.patch.object(cdp, "_database_ensure_schema",
+                mock.patch.object(database_oracle, "_database_ensure_schema",
                                   return_value={"ok": True, "tables_expected": 24, "tables_present": 24, "missing": [], "created": []}), \
-                mock.patch.object(cdp, "_database_service_start") as start:
+                mock.patch.object(database_oracle, "_database_service_start") as start:
             result = cdp.database_start(60)
         self.assertTrue(result["ok"])
         self.assertTrue(result["already_running"])
@@ -2033,13 +2036,13 @@ class DatabaseBootTests(unittest.TestCase):
                 "DATABASE_SERVICE": "TESTPDB1",
                 "DATABASE_LISTENER_SERVICE": "ListenerSvc",
                 "DATABASE_INSTANCE_SERVICE": "InstanceSvc"}), \
-                mock.patch.object(cdp, "_database_ready",
+                mock.patch.object(database_oracle, "_database_ready",
                                   side_effect=lambda **kw: next(ready)), \
-                mock.patch.object(cdp, "_database_service_state",
+                mock.patch.object(database_oracle, "_database_service_state",
                                   return_value="stopped"), \
-                mock.patch.object(cdp, "_database_ensure_schema",
+                mock.patch.object(database_oracle, "_database_ensure_schema",
                                   return_value={"ok": True, "tables_expected": 24, "tables_present": 24, "missing": [], "created": []}), \
-                mock.patch.object(cdp, "_database_service_start",
+                mock.patch.object(database_oracle, "_database_service_start",
                                   return_value={"ok": True}) as start:
             result = cdp.database_start(60)
         self.assertTrue(result["ok"])
@@ -2082,8 +2085,8 @@ class DatabaseBootTests(unittest.TestCase):
         def fake_present(tables):
             return present.pop(0) if present else tables
 
-        with mock.patch.object(cdp, "_database_run", fake_run), \
-                mock.patch.object(cdp, "_database_tables_present",
+        with mock.patch.object(database_oracle, "_database_run", fake_run), \
+                mock.patch.object(database_oracle, "_database_tables_present",
                                   side_effect=[[], None]) as probe:
             probe.side_effect = [[], [
                 name for name in
@@ -2100,7 +2103,7 @@ class DatabaseBootTests(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"DATABASE_SERVICE": "TESTPDB1"}), \
                 mock.patch.object(
-                    cdp, "_database_run",
+                    database_oracle, "_database_run",
                     side_effect=lambda sql, timeout=10.0: (
                         written.append(sql),
                         {"ok": True, "output": ""})[1]):
