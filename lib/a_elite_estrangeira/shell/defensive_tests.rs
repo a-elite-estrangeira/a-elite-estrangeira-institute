@@ -813,11 +813,9 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
         );
     }
 
-    let internal = segment(
-        webviews,
-        "pub(crate) fn build_internal_webview",
-        "pub(crate) fn build_browser_webview",
-    );
+    let internal = &webviews[webviews
+        .find("pub(crate) fn build_internal_webview")
+        .expect("internal builder missing")..];
     assert!(internal.contains(".with_initialization_script(decode(MONITOR_JS))"));
     assert!(internal.contains(".with_initialization_script(CAMOUFLAGE_JS)"));
     assert!(!internal.contains(".with_initialization_script(TELEGRAM_CLONE_JS)"));
@@ -893,8 +891,13 @@ fn muse_camouflage_keeps_dark_without_balance_or_3d() {
         );
     }
 
+    let browser_webview = include_str!("browser_webview.rs");
     assert!(
-        webviews.matches(".with_initialization_script(CAMOUFLAGE_JS)").count() >= 2,
+        webviews.matches(".with_initialization_script(CAMOUFLAGE_JS)").count()
+            + browser_webview
+                .matches(".with_initialization_script(CAMOUFLAGE_JS)")
+                .count()
+            >= 2,
         "Camouflage must stay installed on the internal and browser children"
     );
 }

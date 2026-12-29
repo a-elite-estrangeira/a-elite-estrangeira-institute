@@ -2,6 +2,7 @@ pub(crate) mod ban_marker;
 pub(crate) mod boot;
 pub(crate) mod browser_event;
 pub(crate) mod browser_profiles;
+pub(crate) mod browser_webview;
 pub(crate) mod classification;
 pub(crate) mod constants;
 pub(crate) mod crypto;
