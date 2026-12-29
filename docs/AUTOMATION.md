@@ -62,6 +62,114 @@ trusts the previous one without verifying it.
    with verified analysis. A new question starts the cycle again
    at Planning and Direction.
 
+## Microtask arms
+
+The institute senses itself through microtask arms: one read-only
+arm per organ, each declaring its phase in the cycle, what is
+known, what it goes to discover, and that it is allowed to read
+and nothing else. `sense_skeleton` plans and directs from what
+the skeleton declares; `collect_filesystem` and
+`collect_database` collect; `process_pressure` processes, the
+suspension of the house, absorbing load against declared limits
+and counting what was shed; `analyze_security` analyzes the
+security counters and alert state; `disseminate_tabs` delivers
+the mission tab state back to the owner. Every arm report carries
+measured milliseconds and a predict: the next arm in cycle order,
+its phase and its declared budget, with the basis stated. Predict
+never invents a probability; the budget is declared before, the
+measurement lands in the report after.
+
+Definitions compose arms the way a catalog composes parts, one
+folder per family and a short name that reflects the content:
+`hooks/definitions/microtask/` holds `open-ask-ai`, the institute
+pulse over every organ, the suspension check, the custody watch
+and the mission dissemination check; `hooks/definitions/surface/`
+holds the surface missions. A definition is known, to discover
+and allowed in its own text, steps are arms, and the same
+surface-event path runs them in real time. An arm with
+parameters is refused; an arm outside the catalog is refused.
+New arms enter only with a real organ behind them and a
+definition that uses them.
+
+Level one is command: "open Ask AI" runs the `open_ask_ai` arm
+through the catalog, the panel opens, and the measured
+milliseconds are recorded with the run. Level two is context:
+the house senses the current surface before offering, so the
+offered arm changes with the page — security on the monitoring
+and account surfaces, tabs on mission control, database on
+career control, pressure on the messaging surfaces, and
+`open_ask_ai` elsewhere. Offering never runs an arm; only a
+command does, inside the allowed declared for that arm.
+
+Level three is predict: the measured run history on the
+current surface names the likely arm before the click. A
+prediction needs at least three scored runs on that surface,
+a single winner with at least three, and at least sixty
+percent of the scored total; a tie predicts nothing. The
+warm arm is offered with its basis declared in the open —
+score, total, runs and ignores — and warm means prepared,
+never executed: one tap confirms, ignoring teaches by
+subtracting from that arm's score, and running a different
+arm or leaving the surface with the panel open counts as an
+ignore. Predict prepares; the owner still commands.
+
+Level four is self-improvement: measured time and error over
+the last twenty recorded runs become statistics per arm, and a
+lesson becomes a rule with its evidence and effect declared. An
+arm with at least two errors whose last run failed is demoted
+until a run succeeds: ranked last, never predicted warm, still
+runnable by command, and the block is stated in the offer basis
+instead of hidden. An arm with at least two runs over its
+declared budget is watched and ranked below arms inside budget;
+the budget is never loosened to hide slowness. An arm with at
+least three clean runs averaging under a quarter of its budget
+has its effective budget tightened to twice the measured
+average, floored at fifty milliseconds, until measurement says
+otherwise. The catalog reorders by measurement — demoted last,
+watched below inside-budget, then error rate, then average
+milliseconds, then declared order — and the ranked order and
+active lesson count are declared on the document. No history
+means no lessons and the declared order stands; self-improvement
+never invents a measurement, and a success clears the demotion
+the failures earned.
+
+## Mission Heartbeat
+
+The heartbeat is the tunnel machine moving on its own inside the
+institute: a supervised process that advances one piston per beat,
+each piston one microtask arm in intelligence cycle order, six
+pistons seating one ring before the next ring begins. It needs no
+surface open and no click: known, to discover and allowed
+read-only are declared for the current piston, every advance
+writes the scanner state to `hooks/state/mission-heartbeat.json`
+(ring, piston, cycles, last report, history), and a restart
+resumes from the ring and piston the state declares instead of
+from zero. The continue marker never completes the mission; it
+completes rings. Three consecutive arm failures stop the machine
+outside normal bounds with the reason declared, and the owner
+starts, stops, ticks one piston or runs a whole ring through the
+mission control backend. Arms stay read-only inside the heartbeat:
+the machine senses and reports, the owner still approves anything
+irreversible.
+
+Every start and every piston also announces a message for the
+mission surface: ring, piston, cycle, the arm with its phase,
+organ and measured time, detail, known, to discover, allowed
+read-only and the predicted next arm. A whole ring run announces
+one message with all six arms together instead of six separate
+sends. When the mission surface is open, the first message arms
+the monitor and sends through the same arm-and-send path as a
+manual run; later pistons send on the armed monitor. The reply
+marker only acknowledges the message: the heartbeat owns the
+advance, so an acknowledgement never sends a duplicate step, and
+a stop marker stops the machine as well as the monitor. Delivery
+is declared in the backend and on the surface document:
+awaiting surface while no surface can receive, pushed to surface
+once sent, acknowledged once the reply marker returns. A message
+that waited while the surface was closed is delivered when the
+surface opens on a running heartbeat, latest report first, with
+the full history still in the scanner state.
+
 ## Continuous Advance
 
 The five phases run as a continuous advance, not as batches

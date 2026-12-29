@@ -16,4 +16,7 @@ config :phoenix,
   plug_init_mode: :runtime,
   sort_verified_routes_query_params: true
 
+config :a_elite_estrangeira, mission_heartbeat: [interval_ms: nil, persist: false]
 config :a_elite_estrangeira, whatsapp_state_path: nil
+config :a_elite_estrangeira, accounts_state_path: nil
+config :a_elite_estrangeira, accounts_password_iterations: 1_000

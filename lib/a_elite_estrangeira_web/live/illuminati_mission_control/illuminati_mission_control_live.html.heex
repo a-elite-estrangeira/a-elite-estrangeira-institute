@@ -17,11 +17,33 @@
       data-monitor-retries={@monitor_consecutive_retries}
       data-monitor-armed={to_string(@monitor_armed)}
       data-monitor-closed={to_string(@monitor_closed)}
-      data-monitor-mission={if @monitor_mission_id, do: "Mission #{@monitor_mission_id} · checkpoints #{@monitor_checkpoints} · stage #{@analytics.hunt_stage} · host #{@analytics.host_tag} #{@analytics.host_score}"}
-      data-monitor-browser={if @monitor_last_browser_action, do: "Browser: #{@monitor_last_browser_action}"}
+      data-monitor-mission={
+        if @monitor_mission_id,
+          do:
+            "Mission #{@monitor_mission_id} · checkpoints #{@monitor_checkpoints} · stage #{@analytics.hunt_stage} · host #{@analytics.host_tag} #{@analytics.host_score}"
+      }
+      data-monitor-browser={
+        if @monitor_last_browser_action, do: "Browser: #{@monitor_last_browser_action}"
+      }
       data-monitor-ui-snapshot={@monitor_ui_snapshot}
       data-monitor-error={if @error, do: "Error: #{@error}"}
-      data-monitor-closed-summary={if @monitor_closed, do: "Run closed: #{@monitor_status}. Cycles #{@monitor_cycles}/#{@monitor_max_cycles}, checkpoints #{@monitor_checkpoints}."}
+      data-monitor-closed-summary={
+        if @monitor_closed,
+          do:
+            "Run closed: #{@monitor_status}. Cycles #{@monitor_cycles}/#{@monitor_max_cycles}, checkpoints #{@monitor_checkpoints}."
+      }
+      data-heartbeat-state={@heartbeat.state}
+      data-heartbeat-ring={@heartbeat.ring}
+      data-heartbeat-piston={@heartbeat.piston}
+      data-heartbeat-cycles={@heartbeat.cycles}
+      data-heartbeat-action={@heartbeat.current_action}
+      data-heartbeat-delivery={@heartbeat.delivery.state}
+      data-heartbeat-message-seq={@heartbeat.message_seq}
+      data-heartbeat-message={@heartbeat.message}
+      data-heartbeat-active={to_string(@heartbeat_active)}
+      data-mission-core={AEliteEstrangeira.MissionTabs.core()}
+      data-mission-session={AEliteEstrangeira.MissionTabs.session()}
+      data-mission-tabs={Enum.map_join(@mission_tabs, ",", &"#{&1.id}:#{&1.kind}:#{&1.slot}")}
       aria-label={"Mission Control. Status: #{@monitor_status}."}
     >
     </div>

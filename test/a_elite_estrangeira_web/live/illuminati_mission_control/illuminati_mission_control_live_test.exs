@@ -721,6 +721,48 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLiveTest do
     assert html =~ "Stop the current run first"
   end
 
+  test "heartbeat arms and sends each piston to Muse and continue only acknowledges", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
+    assert_push_event(view, "open_browser", %{url: "https://muse.ai"})
+
+    AEliteEstrangeira.MissionHeartbeat.tick()
+    html = render(view)
+    assert_push_event(view, "monitor_send", %{text: text})
+    assert text =~ "Step"
+    assert text =~ "Mission heartbeat piston report"
+    assert text =~ "Known:"
+    assert text =~ "Allowed: read_only"
+    assert html =~ "Heartbeat armed and sent to Muse"
+    assert html =~ ~s(data-heartbeat-delivery="pushed_to_surface")
+    assert html =~ ~s(data-heartbeat-active="true")
+
+    html = render_hook(view, "monitor_response", %{"text" => "judged [CONTINUE]"})
+    assert html =~ "Heartbeat message acknowledged by Muse"
+    assert html =~ ~s(data-heartbeat-delivery="acknowledged_by_muse")
+    refute_push_event(view, "monitor_send", %{})
+
+    AEliteEstrangeira.MissionHeartbeat.tick()
+    html = render(view)
+    assert_push_event(view, "monitor_send", %{text: next_text})
+    assert next_text =~ "Mission heartbeat piston report"
+    assert html =~ "sent to Muse"
+
+    send(
+      view.pid,
+      {:mission_heartbeat, AEliteEstrangeira.MissionHeartbeat.status(), :advance}
+    )
+
+    render(view)
+    refute_push_event(view, "monitor_send", %{})
+
+    body = build_conn() |> get("/api/v1/mission-control") |> json_response(200)
+    assert body["heartbeat"]["delivery"]["state"] == "pushed_to_surface"
+    assert body["monitor"]["heartbeat_active"] == true
+    render_click(view, "monitor_cancel", %{})
+  end
+
   test "backend actions configure and stop the open surface", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/illuminati-mission-control")
     assert_push_event(view, "open_browser", %{url: "https://muse.ai"})

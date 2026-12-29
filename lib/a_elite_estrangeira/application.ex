@@ -21,9 +21,12 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.Backpressure,
       AEliteEstrangeira.Alerts,
       AEliteEstrangeira.SessionState,
+      AEliteEstrangeira.Accounts,
       AEliteEstrangeira.SurfaceBackend,
+      AEliteEstrangeira.MissionTabs,
       AEliteEstrangeira.DatabaseBoot,
       AEliteEstrangeira.FilesystemWatch,
+      AEliteEstrangeira.MissionHeartbeat,
       {Task.Supervisor, name: AEliteEstrangeira.TaskSupervisor},
       AEliteEstrangeiraWeb.Endpoint
     ]

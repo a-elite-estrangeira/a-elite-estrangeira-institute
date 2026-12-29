@@ -68,3 +68,5 @@ __pycache__/
 /config/filesystem_watch_hashes.json
 /config/filesystem_watch_hashes.json.tmp
 /config/filesystem_watch_hashes.initialized
+
+/hooks/state/mission-heartbeat.json

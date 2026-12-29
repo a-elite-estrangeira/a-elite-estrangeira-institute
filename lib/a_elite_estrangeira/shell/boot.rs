@@ -185,6 +185,7 @@ pub(crate) fn boot() {
             let fast = body.starts_with("monitor_type\n")
                 || body.starts_with("monitor_typed\n")
                 || body.starts_with("monitor_send\n")
+                || body.starts_with("mission_relay\n")
                 || body.starts_with("telegram_type\n")
                 || body.starts_with("telegram_send\n");
             let state = body.starts_with("overlay_region\n")
@@ -202,7 +203,32 @@ pub(crate) fn boot() {
                 log("warning", &decode(EVENT_IPC_THROTTLED), &ipc_id);
                 return;
             }
-            if let Some(rest) = body.strip_prefix("muse_cookies_apply\n") { let _ = proxy.send_event(BrowserEvent::ApplyCookies(rest.to_string())); } else if let Some(rest) = body.strip_prefix("overlay_region\n") {
+            if let Some(rest) = body.strip_prefix("mission_open_tab\n") {
+                if let Some((tab, url)) = rest.split_once('\n') {
+                    if tab.starts_with("external-") {
+                        if let Some(url) = browser_url(url) {
+                            let _ = proxy.send_event(BrowserEvent::OpenTab {
+                                tab: tab.to_string(),
+                                url,
+                            });
+                        }
+                    }
+                }
+            } else if let Some(tab) = body.strip_prefix("mission_close_tab\n") {
+                let tab = tab.trim();
+                if tab == "internal" || tab.starts_with("external-") {
+                    let _ = proxy.send_event(BrowserEvent::MissionCloseTab(tab.to_string()));
+                }
+            } else if let Some(rest) = body.strip_prefix("mission_relay\n") {
+                if let Some((tab, text)) = rest.split_once('\n') {
+                    if tab == "internal" || tab.starts_with("external-") {
+                        let _ = proxy.send_event(BrowserEvent::MissionRelay {
+                            tab: tab.to_string(),
+                            text: text.to_string(),
+                        });
+                    }
+                }
+            } else if let Some(rest) = body.strip_prefix("muse_cookies_apply\n") { let _ = proxy.send_event(BrowserEvent::ApplyCookies(rest.to_string())); } else if let Some(rest) = body.strip_prefix("overlay_region\n") {
                 let rest = rest.trim();
                 let rects: Vec<(f64, f64, f64, f64)> = if rest.is_empty() || rest == "none" {
                     Vec::new()

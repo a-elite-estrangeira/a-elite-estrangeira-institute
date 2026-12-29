@@ -3,15 +3,67 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
 
   use AEliteEstrangeiraWeb, :controller
 
+  alias AEliteEstrangeira.MissionHeartbeat
+  alias AEliteEstrangeira.MissionTabs
   alias AEliteEstrangeira.SurfaceBackend
 
-  @actions ["configure", "arm", "stop", "next_question"]
+  @surface_actions ["configure", "arm", "stop", "next_question"]
+  @tab_actions ["open_tab", "close_tab", "relay", "ping_pong"]
+  @heartbeat_actions [
+    "heartbeat_start",
+    "heartbeat_stop",
+    "heartbeat_tick",
+    "heartbeat_run_ring"
+  ]
+  @actions @surface_actions ++ @tab_actions ++ @heartbeat_actions
 
-  def index(conn, _params) do
-    json(conn, overview())
+  def index(conn, params) do
+    json(conn, overview(params))
   end
 
-  def run_action(conn, %{"action" => action} = params) when action in @actions do
+  def run_action(conn, %{"action" => action} = params) when action in @tab_actions do
+    case tab_action(action, params) do
+      {:ok, result} ->
+        delivery = deliver(action, params, result)
+
+        conn
+        |> put_status(202)
+        |> json(%{
+          action: action,
+          state: "accepted",
+          delivery: delivery,
+          result: result,
+          overview: overview(params)
+        })
+
+      {:error, reason} ->
+        conn
+        |> put_status(422)
+        |> json(%{action: action, error: to_string(reason), overview: overview(params)})
+    end
+  end
+
+  def run_action(conn, %{"action" => action} = params)
+      when action in @heartbeat_actions do
+    heartbeat =
+      case action do
+        "heartbeat_start" -> MissionHeartbeat.start()
+        "heartbeat_stop" -> MissionHeartbeat.stop()
+        "heartbeat_tick" -> MissionHeartbeat.tick()
+        "heartbeat_run_ring" -> MissionHeartbeat.run_ring()
+      end
+
+    conn
+    |> put_status(202)
+    |> json(%{
+      action: action,
+      state: "accepted",
+      heartbeat: heartbeat,
+      overview: overview(params)
+    })
+  end
+
+  def run_action(conn, %{"action" => action} = params) when action in @surface_actions do
     if SurfaceBackend.surface_open?(:mission_control) do
       Phoenix.PubSub.broadcast(
         AEliteEstrangeira.PubSub,
@@ -21,11 +73,11 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
 
       conn
       |> put_status(202)
-      |> json(%{action: action, state: "accepted", overview: overview()})
+      |> json(%{action: action, state: "accepted", overview: overview(params)})
     else
       conn
       |> put_status(409)
-      |> json(%{action: action, state: "surface_not_open", overview: overview()})
+      |> json(%{action: action, state: "surface_not_open", overview: overview(params)})
     end
   end
 
@@ -35,11 +87,120 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     |> json(%{error: "unknown action", actions: @actions})
   end
 
-  defp overview do
+  defp tab_action("open_tab", params) do
+    with {:ok, kind} <- parse_kind(params["kind"]),
+         id when is_binary(id) <- params["tab"] do
+      MissionTabs.open_tab(id, kind,
+        url: params["url"],
+        core: params["core"] || MissionTabs.core(),
+        session: params["session"] || MissionTabs.session()
+      )
+    else
+      _ -> {:error, :invalid_tab}
+    end
+  end
+
+  defp tab_action("close_tab", params) do
+    case params["tab"] do
+      id when is_binary(id) ->
+        case MissionTabs.close_tab(id) do
+          :ok -> {:ok, %{tab: id, closed: true}}
+          {:error, reason} -> {:error, reason}
+        end
+
+      _ ->
+        {:error, :invalid_tab}
+    end
+  end
+
+  defp tab_action("relay", params) do
+    with from when is_binary(from) <- params["from"],
+         to when is_binary(to) <- params["to"],
+         text when is_binary(text) <- params["text"] do
+      MissionTabs.relay(from, to, text)
+    else
+      _ -> {:error, :invalid_relay}
+    end
+  end
+
+  defp tab_action("ping_pong", params) do
+    with first when is_binary(first) <- params["from"],
+         second when is_binary(second) <- params["to"],
+         text when is_binary(text) <- params["text"],
+         {rounds, ""} <- Integer.parse(to_string(params["rounds"] || 1)) do
+      case MissionTabs.ping_pong(first, second, text, rounds) do
+        {:ok, hops} -> {:ok, %{hops: hops}}
+        {:error, reason} -> {:error, reason}
+      end
+    else
+      _ -> {:error, :invalid_ping_pong}
+    end
+  end
+
+  defp deliver(action, params, _result) when action in ["open_tab", "close_tab"] do
+    broadcast_tab_action(action, params)
+  end
+
+  defp deliver("relay", _params, hop) do
+    Phoenix.PubSub.broadcast(
+      AEliteEstrangeira.PubSub,
+      "mission-control-backend",
+      {:mission_tab_relay, hop}
+    )
+
+    if SurfaceBackend.surface_open?(:mission_control),
+      do: "pushed_to_surface",
+      else: "recorded_only"
+  end
+
+  defp deliver("ping_pong", _params, %{hops: hops}) do
+    Enum.each(hops, fn hop ->
+      Phoenix.PubSub.broadcast(
+        AEliteEstrangeira.PubSub,
+        "mission-control-backend",
+        {:mission_tab_relay, hop}
+      )
+    end)
+
+    if SurfaceBackend.surface_open?(:mission_control),
+      do: "pushed_to_surface",
+      else: "recorded_only"
+  end
+
+  defp broadcast_tab_action(action, params) do
+    Phoenix.PubSub.broadcast(
+      AEliteEstrangeira.PubSub,
+      "mission-control-backend",
+      {:mission_backend_action, action, params}
+    )
+
+    if SurfaceBackend.surface_open?(:mission_control),
+      do: "pushed_to_surface",
+      else: "recorded_only"
+  end
+
+  defp parse_kind("external"), do: {:ok, :external}
+  defp parse_kind("internal"), do: {:ok, :internal}
+  defp parse_kind(_kind), do: :error
+
+  defp overview(params) do
     %{
       surface_open: SurfaceBackend.surface_open?(:mission_control),
       monitor: SurfaceBackend.snapshot(:mission_control),
+      tabs:
+        MissionTabs.snapshot(
+          width: parse_dimension(params["width"], 1920),
+          height: parse_dimension(params["height"], 1080)
+        ),
+      heartbeat: MissionHeartbeat.status(),
       actions: @actions
     }
+  end
+
+  defp parse_dimension(value, default) do
+    case Integer.parse(to_string(value || "")) do
+      {dimension, ""} when dimension > 0 -> dimension
+      _ -> default
+    end
   end
 end

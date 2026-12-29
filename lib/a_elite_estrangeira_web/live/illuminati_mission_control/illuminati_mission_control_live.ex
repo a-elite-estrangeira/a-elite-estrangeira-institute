@@ -6,6 +6,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   require Logger
 
   alias AEliteEstrangeira.EtsRegistry
+  alias AEliteEstrangeira.MissionHeartbeat
+  alias AEliteEstrangeira.MissionTabs
 
   @monitor_max_cycles_cap 50
   @monitor_timeout_ms 600_000
@@ -55,16 +57,24 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
         monitor_timeout_id: 0,
         monitor_last_browser_action: nil,
         monitor_ui_snapshot: nil,
-        muse_internal_visible: false
+        muse_internal_visible: false,
+        mission_tabs: [],
+        heartbeat: MissionHeartbeat.status(),
+        heartbeat_active: false,
+        heartbeat_sent_seq: 0
       )
 
     socket =
       if connected?(socket) do
         Phoenix.PubSub.subscribe(AEliteEstrangeira.PubSub, "mission-control-backend")
         AEliteEstrangeira.SurfaceBackend.register(:mission_control)
+        {:ok, _external} = MissionTabs.open_tab("external-1", :external, url: url)
+        {:ok, _internal} = MissionTabs.open_tab("internal", :internal, url: url)
+        socket = assign(socket, mission_tabs: MissionTabs.tabs())
 
         socket
-        |> push_event("open_browser", %{url: url})
+        |> push_event("open_browser", tab_payload("external-1", url))
+        |> maybe_deliver_heartbeat_on_mount()
         |> attach_hook(:backend_snapshot, :after_render, fn socket ->
           AEliteEstrangeira.SurfaceBackend.put_snapshot(
             :mission_control,
@@ -99,7 +109,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       last_browser_action: assigns.monitor_last_browser_action,
       ui_snapshot: assigns.monitor_ui_snapshot,
       error: assigns.error,
-      analytics: assigns.analytics
+      analytics: assigns.analytics,
+      heartbeat: assigns.heartbeat,
+      heartbeat_active: assigns.heartbeat_active,
+      tabs: MissionTabs.snapshot()
     }
   end
 
@@ -110,10 +123,12 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     if valid_url?(url) do
       Logger.info("illuminati_mission_control load_url host=#{URI.parse(url).host}")
 
+      {:ok, _tab} = MissionTabs.open_tab("external-1", :external, url: url)
+
       socket =
         socket
-        |> assign(url: url, error: nil)
-        |> push_event("open_browser", %{url: url})
+        |> assign(url: url, error: nil, mission_tabs: MissionTabs.tabs())
+        |> push_event("open_browser", tab_payload("external-1", url))
 
       {:noreply, socket}
     else
@@ -126,16 +141,42 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   end
 
   def handle_event("reopen_tab", _params, socket) do
-    {:noreply, push_event(socket, "open_browser", %{url: socket.assigns.url})}
+    {:ok, _tab} = MissionTabs.open_tab("external-1", :external, url: socket.assigns.url)
+
+    {:noreply,
+     socket
+     |> assign(mission_tabs: MissionTabs.tabs())
+     |> push_event("open_browser", tab_payload("external-1", socket.assigns.url))}
+  end
+
+  def handle_event("tab_relay", %{"from" => from, "to" => to, "text" => text}, socket) do
+    case MissionTabs.relay(from, to, text) do
+      {:ok, hop} ->
+        {:noreply,
+         socket
+         |> assign(
+           mission_tabs: MissionTabs.tabs(),
+           monitor_status: "Relay #{hop.seq}: #{hop.from} -> #{hop.to}"
+         )
+         |> push_event("monitor_send", relay_payload(hop))}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, monitor_status: "Relay rejected: #{reason}")}
+    end
   end
 
   def handle_event("open_muse_internal", _params, socket) do
     visible = not socket.assigns.muse_internal_visible
 
+    {:ok, _tab} = MissionTabs.open_tab("internal", :internal, url: socket.assigns.url)
+
     socket =
       socket
-      |> assign(muse_internal_visible: visible)
-      |> push_event("open_muse_internal", %{url: socket.assigns.url, visible: visible})
+      |> assign(muse_internal_visible: visible, mission_tabs: MissionTabs.tabs())
+      |> push_event(
+        "open_muse_internal",
+        Map.merge(tab_payload("internal", socket.assigns.url), %{visible: visible})
+      )
 
     {:noreply, socket}
   end
@@ -178,10 +219,17 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   end
 
   def handle_event("monitor_cancel", _params, socket) do
+    if socket.assigns.heartbeat_active, do: MissionHeartbeat.stop()
+
     socket =
       socket
       |> cancel_timeout()
-      |> assign(monitor_armed: false, monitor_closed: true, monitor_status: "Stopped, cancelled")
+      |> assign(
+        monitor_armed: false,
+        monitor_closed: true,
+        monitor_status: "Stopped, cancelled",
+        heartbeat_active: false
+      )
       |> refresh_analytics()
 
     {:noreply, socket}
@@ -251,11 +299,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
             monitor_response_id: socket.assigns.monitor_response_id + 1,
             monitor_last_response_hash: hash
           )
-          |> maybe_set_draft(cmd.draft)
-          |> maybe_set_mode(cmd.mode)
-          |> maybe_set_marker(cmd.marker)
-          |> maybe_set_max_cycles(cmd.max_cycles)
-          |> maybe_set_end_message(cmd.end_message)
+          |> maybe_set_heartbeat_locked_fields(cmd)
           |> maybe_set_browser_action(cmd.browser_actions)
           |> maybe_set_ui_snapshot(cmd.ui_snapshot)
 
@@ -264,40 +308,94 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
         )
 
         if cmd.cancel do
+          if socket.assigns.heartbeat_active, do: MissionHeartbeat.stop()
+
           socket =
             socket
             |> assign(
               monitor_armed: false,
               monitor_closed: true,
-              monitor_status: "Stopped, cancelled"
+              monitor_status: "Stopped, cancelled",
+              heartbeat_active: false
             )
             |> refresh_analytics()
 
           {:noreply, socket}
         else
-          case flow do
-            :block ->
+          case {flow, socket.assigns.heartbeat_active} do
+            {flow, true} when flow in [:continue, :checkpoint] ->
+              socket = if flow == :checkpoint, do: record_checkpoint(socket), else: socket
+
+              heartbeat =
+                MissionHeartbeat.mark_acknowledged(socket.assigns.heartbeat_sent_seq)
+
+              {:noreply,
+               socket
+               |> assign(heartbeat: heartbeat)
+               |> assign(
+                 monitor_status:
+                   "Heartbeat message acknowledged by Muse; next piston on the heartbeat",
+                 monitor_consecutive_retries: 0
+               )
+               |> refresh_analytics()
+               |> schedule_timeout()}
+
+            {:retry, true} ->
+              retries = socket.assigns.monitor_consecutive_retries + 1
+
+              if retries >= @monitor_max_consecutive_retries do
+                MissionHeartbeat.stop()
+                stop(socket, "Stopped, exhausted")
+              else
+                {:noreply,
+                 socket
+                 |> assign(
+                   monitor_consecutive_retries: retries,
+                   monitor_status: "Heartbeat message retrying to Muse"
+                 )
+                 |> refresh_analytics()
+                 |> schedule_timeout()
+                 |> push_event("monitor_send", %{text: socket.assigns.heartbeat.message})}
+              end
+
+            {:complete, true} ->
+              MissionHeartbeat.stop()
+
+              socket =
+                socket
+                |> assign(
+                  monitor_armed: false,
+                  monitor_closed: true,
+                  monitor_status: "Completed, sending end message",
+                  heartbeat_active: false
+                )
+                |> refresh_analytics()
+                |> push_event("monitor_send", %{text: socket.assigns.monitor_end_message})
+
+              {:noreply, socket}
+
+            {:block, _} ->
               stop(socket, "Stopped, blocked")
 
-            :failed ->
+            {:failed, _} ->
               stop(socket, "Stopped, failed")
 
-            :exhausted ->
+            {:exhausted, _} ->
               stop(socket, "Stopped, exhausted")
 
-            :approval_required ->
+            {:approval_required, _} ->
               stop(socket, "Stopped, approval required")
 
-            :switch_agent ->
+            {:switch_agent, _} ->
               stop(socket, "Stopped, switch agent requested")
 
-            :switch_class ->
+            {:switch_class, _} ->
               stop(socket, "Stopped, switch class requested")
 
-            :verify ->
+            {:verify, _} ->
               stop(socket, "Stopped, verification requested")
 
-            :complete ->
+            {:complete, _} ->
               socket =
                 socket
                 |> assign(
@@ -310,7 +408,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
 
               {:noreply, socket}
 
-            :retry ->
+            {:retry, _} ->
               retries = socket.assigns.monitor_consecutive_retries + 1
 
               if retries >= @monitor_max_consecutive_retries do
@@ -320,14 +418,14 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
                 retry_step(socket, cmd.ui_snapshot)
               end
 
-            :checkpoint ->
+            {:checkpoint, _} ->
               socket = record_checkpoint(socket)
               advance_step(socket, cmd.ui_snapshot)
 
-            :continue ->
+            {:continue, _} ->
               advance_step(socket, cmd.ui_snapshot)
 
-            :none ->
+            {:none, _} ->
               {:noreply,
                socket
                |> assign(monitor_status: "Response received, waiting for the marker")
@@ -359,6 +457,55 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     )
   end
 
+  def handle_info({:mission_backend_action, "open_tab", params}, socket) do
+    socket = assign(socket, mission_tabs: MissionTabs.tabs())
+
+    if params["kind"] == "external" and is_binary(params["tab"]) do
+      url = params["url"] || socket.assigns.url
+      {:noreply, push_event(socket, "open_browser", tab_payload(params["tab"], url))}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_info({:mission_backend_action, "close_tab", params}, socket) do
+    socket = assign(socket, mission_tabs: MissionTabs.tabs())
+
+    if is_binary(params["tab"]) do
+      {:noreply, push_event(socket, "close_tab", tab_payload(params["tab"], socket.assigns.url))}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_info({:mission_tab_relay, hop}, socket) do
+    {:noreply,
+     socket
+     |> assign(
+       mission_tabs: MissionTabs.tabs(),
+       monitor_status: "Relay #{hop.seq}: #{hop.from} -> #{hop.to}"
+     )
+     |> push_event("monitor_send", relay_payload(hop))}
+  end
+
+  def handle_info({:mission_heartbeat, heartbeat, event}, socket) do
+    socket = assign(socket, heartbeat: heartbeat)
+
+    socket =
+      case event do
+        event when event in [:start, :advance] ->
+          deliver_heartbeat(socket, heartbeat)
+
+        :stop ->
+          assign(socket, heartbeat_active: socket.assigns.heartbeat_active and heartbeat.running)
+
+        _ ->
+          socket
+      end
+
+    {:noreply, socket}
+  end
+
   def handle_info({:monitor_timeout, id}, socket) do
     if socket.assigns.monitor_armed and id == socket.assigns.monitor_timeout_id do
       {:noreply,
@@ -372,6 +519,106 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
     else
       {:noreply, socket}
     end
+  end
+
+  defp maybe_set_heartbeat_locked_fields(%{assigns: %{heartbeat_active: true}} = socket, _cmd),
+    do: socket
+
+  defp maybe_set_heartbeat_locked_fields(socket, cmd) do
+    socket
+    |> maybe_set_draft(cmd.draft)
+    |> maybe_set_mode(cmd.mode)
+    |> maybe_set_marker(cmd.marker)
+    |> maybe_set_max_cycles(cmd.max_cycles)
+    |> maybe_set_end_message(cmd.end_message)
+  end
+
+  defp maybe_deliver_heartbeat_on_mount(socket) do
+    heartbeat = socket.assigns.heartbeat
+
+    if heartbeat.running do
+      deliver_heartbeat(socket, heartbeat)
+    else
+      socket
+    end
+  end
+
+  defp deliver_heartbeat(socket, heartbeat) do
+    seq = heartbeat.message_seq
+
+    cond do
+      not is_binary(heartbeat.message) or seq == 0 ->
+        socket
+
+      seq <= socket.assigns.heartbeat_sent_seq ->
+        socket
+
+      seq <= heartbeat.delivery.delivered_seq ->
+        assign(socket, heartbeat_sent_seq: seq)
+
+      socket.assigns.monitor_armed and not socket.assigns.heartbeat_active ->
+        assign(socket,
+          monitor_status: "Heartbeat message waiting: monitor already armed"
+        )
+
+      socket.assigns.heartbeat_active and socket.assigns.monitor_armed ->
+        socket
+        |> assign(
+          heartbeat_sent_seq: seq,
+          monitor_step: max(heartbeat.cycles, 1),
+          monitor_cycles: heartbeat.cycles,
+          monitor_next_draft: heartbeat.message,
+          monitor_status:
+            "Heartbeat ring #{heartbeat.ring} piston #{heartbeat.piston} sent to Muse"
+        )
+        |> schedule_timeout()
+        |> push_event("monitor_send", %{text: heartbeat.message})
+        |> mark_heartbeat_delivered(seq)
+
+      true ->
+        socket
+        |> assign(
+          heartbeat_active: true,
+          heartbeat_sent_seq: seq,
+          monitor_next_draft: heartbeat.message,
+          monitor_end_message: "Mission heartbeat stopped.",
+          monitor_marker: "[CONTINUE]",
+          monitor_mode: "Mission Mode"
+        )
+        |> arm_heartbeat(heartbeat)
+    end
+  end
+
+  defp arm_heartbeat(socket, heartbeat) do
+    {:noreply, socket} = arm_run(socket, heartbeat.message, "Mission Mode")
+
+    socket
+    |> assign(
+      monitor_step: max(heartbeat.cycles, 1),
+      monitor_cycles: heartbeat.cycles,
+      monitor_status: "Heartbeat armed and sent to Muse"
+    )
+    |> mark_heartbeat_delivered(heartbeat.message_seq)
+  end
+
+  defp mark_heartbeat_delivered(socket, seq) do
+    heartbeat = MissionHeartbeat.mark_delivered(seq)
+    assign(socket, heartbeat: heartbeat)
+  end
+
+  defp tab_payload(tab, url) do
+    %{url: url, tab: tab, core: MissionTabs.core(), session: MissionTabs.session()}
+  end
+
+  defp relay_payload(hop) do
+    %{
+      text: hop.text,
+      tab: hop.to,
+      from: hop.from,
+      seq: hop.seq,
+      core: hop.core,
+      session: hop.session
+    }
   end
 
   defp arm_run(socket, draft, mode) do
@@ -544,9 +791,16 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   end
 
   defp stop(socket, status) do
+    if socket.assigns.heartbeat_active, do: MissionHeartbeat.stop()
+
     socket =
       socket
-      |> assign(monitor_armed: false, monitor_closed: true, monitor_status: status)
+      |> assign(
+        monitor_armed: false,
+        monitor_closed: true,
+        monitor_status: status,
+        heartbeat_active: false
+      )
       |> refresh_analytics()
 
     {:noreply, socket}

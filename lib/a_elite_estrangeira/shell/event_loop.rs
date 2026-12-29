@@ -1,14 +1,18 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use tao::dpi::LogicalSize;
+use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::ControlFlow;
 use tao::window::{Window, WindowBuilder, WindowId};
 use wry::{WebContext, WebView};
 
 use crate::shell::constants::*;
+use crate::shell::browser_profiles::mission_core_data_dir;
 use crate::shell::embedded_brave::{classify_title, imported_profile_dir, EmbeddedBrave};
+use crate::shell::mission_tabs::{
+    grid_layout, MissionTabs, TabKind, MAX_EXTERNAL_TABS, MISSION_CORE, MISSION_SESSION,
+};
 use crate::shell::overlay::{apply_overlay_region, invalidate_overlay_region};
 use crate::shell::phoenix_process::stop_phoenix_global;
 use crate::shell::shell_log::{js_escape, log};
@@ -56,7 +60,7 @@ impl ScrollCoalescer {
 
 fn apply_stored_overlay(
     main_webview: Option<&WebView>,
-    internal: &Option<(WebView, WebContext)>,
+    internal: &Option<WebView>,
     telegram: &Option<(WebView, WebContext)>,
     linkedin: &Option<(WebView, WebContext)>,
     scale_factor: f64,
@@ -67,7 +71,7 @@ fn apply_stored_overlay(
         invalidate_overlay_region();
     }
     let mut child_webviews: Vec<&WebView> = Vec::new();
-    if let Some((webview, _)) = internal {
+    if let Some(webview) = internal {
         child_webviews.push(webview);
     }
     if let Some((webview, _)) = telegram {
@@ -105,6 +109,41 @@ fn apply_linkedin_session_state(main_webview: Option<&WebView>, state: &str) {
     }
 }
 
+fn mission_context(context: &mut Option<WebContext>) -> &mut WebContext {
+    context.get_or_insert_with(|| {
+        let data_dir = mission_core_data_dir();
+        let _ = std::fs::create_dir_all(&data_dir);
+        WebContext::new(Some(data_dir))
+    })
+}
+
+fn layout_external_windows(
+    external_tabs: &[Option<(Window, WebView, String)>; MAX_EXTERNAL_TABS],
+    target: &tao::event_loop::EventLoopWindowTarget<BrowserEvent>,
+) {
+    let open_count = external_tabs.iter().filter(|tab| tab.is_some()).count();
+    if open_count < 2 {
+        return;
+    }
+    let Some(monitor) = target.primary_monitor() else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let size = monitor.size();
+    let cells = grid_layout(
+        open_count,
+        size.width as f64 / scale,
+        size.height as f64 / scale,
+        8.0,
+    );
+    for ((window, _, _), cell) in external_tabs.iter().flatten().zip(cells.iter()) {
+        window.set_maximized(false);
+        window.set_outer_position(LogicalPosition::new(cell.x, cell.y));
+        window.set_inner_size(LogicalSize::new(cell.width, cell.height));
+        window.set_visible(true);
+    }
+}
+
 pub(crate) fn run(
     event_loop: tao::event_loop::EventLoop<BrowserEvent>,
     request_id: String,
@@ -114,8 +153,11 @@ pub(crate) fn run(
     main_context: WebContext,
     main_dir: PathBuf,
 ) {
-    let mut browser: Option<(Window, WebView, WebContext)> = None;
-    let mut internal: Option<(WebView, WebContext)> = None;
+    let mut external_tabs: [Option<(Window, WebView, String)>; MAX_EXTERNAL_TABS] =
+        std::array::from_fn(|_| None);
+    let mut mission_tabs = MissionTabs::default();
+    let mut mission_core: Option<WebContext> = None;
+    let mut internal: Option<WebView> = None;
     let mut internal_url: Option<String> = None;
     let mut telegram: Option<(WebView, WebContext)> = None;
     let mut linkedin: Option<(WebView, WebContext)> = None;
@@ -135,36 +177,72 @@ pub(crate) fn run(
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(BrowserEvent::Open(url)) => {
+                let _ = browser_proxy.send_event(BrowserEvent::OpenTab {
+                    tab: "external-1".to_string(),
+                    url,
+                });
+            }
+            Event::UserEvent(BrowserEvent::OpenTab { tab, url }) => {
                 log("info", &decode(EVENT_BROWSER_URL_OPENED), &request_id);
-                if let Some((window, webview, _)) = &browser {
-                    window.set_visible(true);
-                    let _ = webview.load_url(&url);
-                } else if let Ok(window) = WindowBuilder::new()
-                    .with_title(&decode(BROWSER_TITLE))
-                    .with_inner_size(LogicalSize::new(BROWSER_WIDTH, BROWSER_HEIGHT))
-                    .with_maximized(true)
-                    .build(target)
-                {
-                    let identity = default_profile();
-                    match build_browser_webview(
-                        &window,
-                        &url,
-                        &request_id,
-                        browser_proxy.clone(),
-                        &identity,
-                    ) {
-                        Ok((webview, context)) => {
-                            browser = Some((window, webview, context));
-                        }
-                        Err(_) => {
-                            log("error", &decode(EVENT_BROWSER_WEBVIEW_ERROR), &request_id);
+                let slot = tab
+                    .strip_prefix("external-")
+                    .and_then(|slot| slot.parse::<usize>().ok())
+                    .filter(|slot| (1..=MAX_EXTERNAL_TABS).contains(slot));
+                if let Some(slot) = slot {
+                    if let Some((window, webview, tab_url)) = &mut external_tabs[slot - 1] {
+                        window.set_visible(true);
+                        let _ = webview.load_url(&url);
+                        *tab_url = url.clone();
+                        let _ = mission_tabs.open(
+                            &tab,
+                            TabKind::External,
+                            &url,
+                            MISSION_CORE,
+                            MISSION_SESSION,
+                        );
+                    } else if let Ok(window) = WindowBuilder::new()
+                        .with_title(&decode(BROWSER_TITLE))
+                        .with_inner_size(LogicalSize::new(BROWSER_WIDTH, BROWSER_HEIGHT))
+                        .with_maximized(
+                            external_tabs.iter().all(|known| known.is_none()),
+                        )
+                        .build(target)
+                    {
+                        let identity = default_profile();
+                        let context = mission_context(&mut mission_core);
+                        match build_browser_webview(
+                            &window,
+                            &url,
+                            &request_id,
+                            browser_proxy.clone(),
+                            &identity,
+                            context,
+                        ) {
+                            Ok(webview) => {
+                                let _ = mission_tabs.open(
+                                    &tab,
+                                    TabKind::External,
+                                    &url,
+                                    MISSION_CORE,
+                                    MISSION_SESSION,
+                                );
+                                external_tabs[slot - 1] = Some((window, webview, url));
+                                layout_external_windows(&external_tabs, target);
+                            }
+                            Err(_) => {
+                                log(
+                                    "error",
+                                    &decode(EVENT_BROWSER_WEBVIEW_ERROR),
+                                    &request_id,
+                                );
+                            }
                         }
                     }
                 }
             }
 
             Event::UserEvent(BrowserEvent::ApplyCookies(payload)) => {
-                if let Some((webview, _)) = &internal {
+                if let Some(webview) = &internal {
                     for line in payload.lines().take(100) {
                         let f: Vec<&str> = line.split('\t').collect();
                         if f.len() < 8 { continue; }
@@ -186,7 +264,7 @@ pub(crate) fn run(
             }) => {
                 let bounds = internal_bounds(x, y, width, height);
                 let mut child_changed = false;
-                if let Some((webview, _)) = &internal {
+                if let Some(webview) = &internal {
                     let _ = webview.set_bounds(bounds);
                     let _ = webview.set_visible(visible);
                     if internal_visible != visible {
@@ -198,16 +276,25 @@ pub(crate) fn run(
                         internal_url = Some(url.clone());
                     }
                 } else if visible {
+                    let context = mission_context(&mut mission_core);
                     match build_internal_webview(
                         &main_window,
                         &url,
                         bounds,
                         &request_id,
                         browser_proxy.clone(),
+                        context,
                     ) {
-                        Ok((webview, context)) => {
+                        Ok(webview) => {
+                            let _ = mission_tabs.open(
+                                "internal",
+                                TabKind::Internal,
+                                &url,
+                                MISSION_CORE,
+                                MISSION_SESSION,
+                            );
                             internal_url = Some(url.clone());
-                            internal = Some((webview, context));
+                            internal = Some(webview);
                             internal_visible = true;
                             child_changed = true;
                         }
@@ -395,13 +482,56 @@ pub(crate) fn run(
             Event::UserEvent(BrowserEvent::MonitorSend(text)) => {
                 log("info", &decode(EVENT_MONITOR_SEND), &request_id);
                 let js = decode(MONITOR_SEND_JS).replace("{}", &js_escape(&text));
-                if let Some((webview, _)) = &internal {
+                if let Some(webview) = &internal {
                     let _ = webview.evaluate_script(&js);
-                } else if let Some((_, webview, _)) = &browser {
+                } else if let Some((_, webview, _)) =
+                    external_tabs.iter().flatten().last()
+                {
                     let _ = webview.evaluate_script(&js);
                 }
             }
-            Event::UserEvent(BrowserEvent::MonitorType(text)) => { let js = format!("window.__museMonitorType && window.__museMonitorType(\"{}\")", js_escape(&text)); if let Some((webview, _)) = &internal { let _ = webview.evaluate_script(&js); } else if let Some((_, webview, _)) = &browser { let _ = webview.evaluate_script(&js); } }
+            Event::UserEvent(BrowserEvent::MissionRelay { tab, text }) => {
+                log("info", &decode(EVENT_MONITOR_SEND), &request_id);
+                let js = decode(MONITOR_SEND_JS).replace("{}", &js_escape(&text));
+                let registered = mission_tabs.tabs().iter().any(|known| known.id == tab);
+                if !registered {
+                    log("warning", &decode(EVENT_MONITOR_RESPONSE_REJECTED), &request_id);
+                } else if tab == "internal" {
+                    if let Some(webview) = &internal {
+                        let _ = webview.evaluate_script(&js);
+                    }
+                } else if let Some(slot) = tab
+                    .strip_prefix("external-")
+                    .and_then(|slot| slot.parse::<usize>().ok())
+                    .filter(|slot| (1..=MAX_EXTERNAL_TABS).contains(slot))
+                {
+                    if let Some((window, webview, _)) = &external_tabs[slot - 1] {
+                        window.set_visible(true);
+                        let _ = webview.evaluate_script(&js);
+                    }
+                }
+            }
+            Event::UserEvent(BrowserEvent::MonitorType(text)) => { let js = format!("window.__museMonitorType && window.__museMonitorType(\"{}\")", js_escape(&text)); if let Some(webview) = &internal { let _ = webview.evaluate_script(&js); } else if let Some((_, webview, _)) = external_tabs.iter().flatten().last() { let _ = webview.evaluate_script(&js); } }
+            Event::UserEvent(BrowserEvent::MissionCloseTab(tab)) => {
+                let _ = mission_tabs.close(&tab);
+                if tab == "internal" {
+                    if let Some(webview) = &internal {
+                        let _ = webview.set_visible(false);
+                    }
+                    internal_visible = false;
+                } else if let Some(slot) = tab
+                    .strip_prefix("external-")
+                    .and_then(|slot| slot.parse::<usize>().ok())
+                    .filter(|slot| (1..=MAX_EXTERNAL_TABS).contains(slot))
+                {
+                    if let Some((window, webview, _)) = external_tabs[slot - 1].take() {
+                        window.set_visible(false);
+                        drop(webview);
+                        drop(window);
+                        layout_external_windows(&external_tabs, target);
+                    }
+                }
+            }
             Event::UserEvent(BrowserEvent::MonitorTyped(text)) => { if let Some(webview) = &main_webview { let js = format!("window.__askAiType && window.__askAiType(\"{}\")", js_escape(&text)); let _ = webview.evaluate_script(&js); } }
             Event::UserEvent(BrowserEvent::MonitorResponse(text)) => {
                 log("info", &decode(EVENT_MONITOR_RESPONSE), &request_id);
@@ -428,15 +558,21 @@ pub(crate) fn run(
                         embedded.close();
                     }
                     drop(linkedin.take());
-                    drop(browser.take());
+                    for tab in external_tabs.iter_mut() {
+                        drop(tab.take());
+                    }
+                    drop(internal.take());
+                    drop(mission_core.take());
                     drop(main_webview.take());
                     drop(main_context.take());
                     remove_profile(&browser_dir);
                     remove_profile(&main_dir);
                     *control_flow = ControlFlow::Exit;
-                } else if let Some((window, _, _)) = &browser {
-                    if window.id() == window_id {
-                        window.set_visible(false);
+                } else {
+                    for (window, _, _) in external_tabs.iter().flatten() {
+                        if window.id() == window_id {
+                            window.set_visible(false);
+                        }
                     }
                 }
             }

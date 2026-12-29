@@ -1,0 +1,197 @@
+defmodule AEliteEstrangeira.MissionTabsTest do
+  use ExUnit.Case, async: true
+
+  alias AEliteEstrangeira.MissionTabs
+
+  setup do
+    name = :"mission_tabs_#{System.unique_integer([:positive])}"
+    start_supervised!({MissionTabs, name: name})
+    %{server: name}
+  end
+
+  defp open_five(server) do
+    for slot <- 1..4 do
+      {:ok, tab} =
+        MissionTabs.open_tab("external-#{slot}", :external,
+          server: server,
+          url: "https://muse.ai",
+          now_ms: slot
+        )
+
+      assert tab.slot == slot
+      assert tab.core == MissionTabs.core()
+      assert tab.session == MissionTabs.session()
+    end
+
+    {:ok, internal} =
+      MissionTabs.open_tab("internal", :internal, server: server, url: "https://muse.ai")
+
+    assert internal.slot == 1
+    MissionTabs.tabs(server: server)
+  end
+
+  test "four external plus one internal converge on one core and session", %{server: server} do
+    tabs = open_five(server)
+    assert length(tabs) == 5
+
+    assert Enum.map(tabs, & &1.id) == [
+             "external-1",
+             "external-2",
+             "external-3",
+             "external-4",
+             "internal"
+           ]
+
+    assert tabs |> Enum.map(& &1.core) |> Enum.uniq() == [MissionTabs.core()]
+    assert tabs |> Enum.map(& &1.session) |> Enum.uniq() == [MissionTabs.session()]
+
+    assert {:error, :kind_full} = MissionTabs.open_tab("external-5", :external, server: server)
+    assert {:error, :kind_full} = MissionTabs.open_tab("internal-2", :internal, server: server)
+    assert length(MissionTabs.tabs(server: server)) == 5
+  end
+
+  test "a tab claiming another core or session is rejected, never a second browser", %{
+    server: server
+  } do
+    assert {:error, :core_mismatch} =
+             MissionTabs.open_tab("external-1", :external, server: server, core: "other")
+
+    assert {:error, :session_mismatch} =
+             MissionTabs.open_tab("external-1", :external, server: server, session: "other")
+
+    assert MissionTabs.tabs(server: server) == []
+  end
+
+  test "reopening the same chat converges instead of duplicating, and it can move sides", %{
+    server: server
+  } do
+    {:ok, first} = MissionTabs.open_tab("chat-a", :external, server: server, now_ms: 10)
+    {:ok, again} = MissionTabs.open_tab("chat-a", :external, server: server, now_ms: 20)
+    assert again.slot == first.slot
+    assert again.opened_at_ms == 10
+    assert again.last_seen_ms == 20
+    assert length(MissionTabs.tabs(server: server)) == 1
+
+    {:ok, moved} = MissionTabs.open_tab("chat-a", :internal, server: server, now_ms: 30)
+    assert moved.kind == :internal
+    assert moved.core == first.core
+    assert moved.session == first.session
+    assert [%{id: "chat-a", kind: :internal}] = MissionTabs.tabs(server: server)
+
+    assert :ok = MissionTabs.close_tab("chat-a", server: server)
+    assert {:error, :not_found} = MissionTabs.close_tab("chat-a", server: server)
+  end
+
+  test "ping-pong alternates between chats on the workspace clock", %{server: server} do
+    open_five(server)
+
+    {:ok, hops} =
+      MissionTabs.ping_pong("external-1", "internal", "ping", 3,
+        server: server,
+        now_ms: 4_000,
+        wall: "2026-12-29T09:00:00Z"
+      )
+
+    assert length(hops) == 6
+
+    assert Enum.map(hops, &{&1.from, &1.to}) == [
+             {"external-1", "internal"},
+             {"internal", "external-1"},
+             {"external-1", "internal"},
+             {"internal", "external-1"},
+             {"external-1", "internal"},
+             {"internal", "external-1"}
+           ]
+
+    assert Enum.map(hops, & &1.seq) == [1, 2, 3, 4, 5, 6]
+    assert Enum.all?(hops, &(&1.core == MissionTabs.core() and &1.at_ms == 4_000))
+    assert MissionTabs.hops(server: server) == hops
+  end
+
+  test "relay rejects unknown, same, empty and consecutive duplicate hops", %{server: server} do
+    open_five(server)
+
+    assert {:error, :unknown_from_tab} =
+             MissionTabs.relay("ghost", "internal", "hi", server: server)
+
+    assert {:error, :unknown_to_tab} =
+             MissionTabs.relay("internal", "ghost", "hi", server: server)
+
+    assert {:error, :same_tab} = MissionTabs.relay("internal", "internal", "hi", server: server)
+
+    assert {:error, :empty_text} =
+             MissionTabs.relay("internal", "external-1", "  ", server: server)
+
+    {:ok, _hop} = MissionTabs.relay("internal", "external-1", "hi", server: server)
+
+    assert {:error, :duplicate_hop} =
+             MissionTabs.relay("internal", "external-1", "hi", server: server)
+
+    {:ok, _hop} = MissionTabs.relay("external-1", "internal", "hi", server: server)
+  end
+
+  test "grid layout keeps five equal cells inside the viewport without overlap", %{server: server} do
+    tabs = open_five(server)
+    {:ok, cells} = MissionTabs.layout(tabs, 1920, 1080, 8)
+
+    assert length(cells) == 5
+    assert cells |> Enum.map(& &1.width) |> Enum.uniq() |> length() == 1
+    assert cells |> Enum.map(& &1.height) |> Enum.uniq() |> length() == 1
+
+    for cell <- cells do
+      assert cell.x >= 0 and cell.y >= 0
+      assert cell.x + cell.width <= 1920
+      assert cell.y + cell.height <= 1080
+      assert cell.width > 0 and cell.height > 0
+    end
+
+    for a <- cells, b <- cells, a.index < b.index do
+      overlap? =
+        a.x < b.x + b.width and b.x < a.x + a.width and a.y < b.y + b.height and
+          b.y < a.y + a.height
+
+      refute overlap?
+    end
+
+    assert {:error, :invalid_viewport} = MissionTabs.layout(tabs, 0, 1080)
+    assert {:ok, []} = MissionTabs.layout([], 1920, 1080)
+  end
+
+  test "grid layout adapts columns to the viewport shape", %{server: server} do
+    tabs = open_five(server)
+    {:ok, wide} = MissionTabs.layout(tabs, 1920, 1080)
+    {:ok, tall} = MissionTabs.layout(tabs, 720, 1280)
+    assert wide |> Enum.map(& &1.col) |> Enum.max() == 2
+    assert tall |> Enum.map(& &1.col) |> Enum.max() < 2
+  end
+
+  test "dance phases share one clock and rotate together", %{server: server} do
+    tabs = open_five(server)
+    dance = MissionTabs.dance(tabs, 1_000, 4_000)
+    assert dance.phase == 0.25
+    assert Enum.map(dance.tabs, & &1.offset) == [0.0, 0.2, 0.4, 0.6, 0.8]
+
+    later = MissionTabs.dance(tabs, 1_000 + 4_000, 4_000)
+    assert Enum.map(later.tabs, & &1.phase) == Enum.map(dance.tabs, & &1.phase)
+
+    stepped = MissionTabs.dance(tabs, 1_000 + 800, 4_000)
+
+    for index <- 0..3 do
+      assert_in_delta Enum.at(stepped.tabs, index).phase,
+                      Enum.at(dance.tabs, index + 1).phase,
+                      1.0e-9
+    end
+  end
+
+  test "snapshot carries tabs, layout, dance and hops from the one core", %{server: server} do
+    open_five(server)
+    {:ok, _hop} = MissionTabs.relay("external-1", "internal", "hello", server: server, now_ms: 0)
+    snapshot = MissionTabs.snapshot(server: server, now_ms: 0, width: 1600, height: 900)
+
+    assert snapshot.core == MissionTabs.core()
+    assert length(snapshot.tabs) == 5
+    assert length(snapshot.layout) == 5
+    assert length(snapshot.dance.tabs) == 5
+    assert length(snapshot.hops) == 1
+  end
+end

@@ -5,7 +5,7 @@ use tao::window::Window;
 use wry::WebViewBuilder;
 use wry::{NewWindowResponse, PermissionKind, PermissionResponse, Rect, WebContext, WebView};
 use crate::shell::browser_event::BrowserEvent;
-use crate::shell::browser_profiles::{browser_args_with_cdp_offset, profile_data_dir};
+use crate::shell::browser_profiles::browser_args_with_cdp_offset;
 use crate::shell::camouflage_script::CAMOUFLAGE_JS;
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
@@ -22,7 +22,8 @@ pub(crate) fn build_internal_webview(
     bounds: Rect,
     request_id: &str,
     proxy: EventLoopProxy<BrowserEvent>,
-) -> Result<(WebView, WebContext), wry::Error> {
+    context: &mut WebContext,
+) -> Result<WebView, wry::Error> {
     let nav_id = request_id.to_owned();
     let initial_host = url_host(url).unwrap_or("").to_owned();
     let allow = move |nav_url: String| {
@@ -47,10 +48,7 @@ pub(crate) fn build_internal_webview(
     };
     let ipc_id = request_id.to_owned();
     let last_ipc = Mutex::new(Instant::now() - IPC_FAST_INTERVAL);
-    let data_dir = profile_data_dir("internal");
-    let _ = std::fs::create_dir_all(&data_dir);
-    let mut context = WebContext::new(Some(data_dir));
-    let builder = WebViewBuilder::new_with_web_context(&mut context)
+    let builder = WebViewBuilder::new_with_web_context(context)
         .with_url(url)
         .with_bounds(bounds)
         .with_visible(true);
@@ -105,5 +103,4 @@ pub(crate) fn build_internal_webview(
             }
         })
         .build_as_child(window)
-        .map(|webview| (webview, context))
 }

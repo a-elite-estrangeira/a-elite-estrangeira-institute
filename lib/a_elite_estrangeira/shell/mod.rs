@@ -16,6 +16,7 @@ pub(crate) mod image_checks;
 pub(crate) mod internal_webview;
 pub(crate) mod ipc;
 pub(crate) mod linkedin_webview;
+pub(crate) mod mission_tabs;
 pub(crate) mod module_checks;
 pub(crate) mod overlay;
 pub(crate) mod phoenix_process;

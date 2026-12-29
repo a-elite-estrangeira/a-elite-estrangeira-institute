@@ -183,6 +183,12 @@ pub(crate) fn profile_base_dir(exe_dir: &Path) -> PathBuf {
     exe_dir.to_path_buf()
 }
 
+pub(crate) const MISSION_CORE_PROFILE_DIR: &str = "internal";
+
+pub(crate) fn mission_core_data_dir() -> PathBuf {
+    profile_data_dir(MISSION_CORE_PROFILE_DIR)
+}
+
 pub(crate) fn profile_data_dir(name: &str) -> PathBuf {
     let exe_dir = std::env::current_exe()
         .ok()

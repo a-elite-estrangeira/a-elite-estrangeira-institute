@@ -6,8 +6,8 @@ use wry::WebViewBuilder;
 use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebContext, WebView};
 use crate::shell::browser_event::BrowserEvent;
 use crate::shell::browser_profiles::{
-    audio_script, canvas_script, language_script, profile_browser_args, profile_data_dir,
-    timezone_script, webgl_script, BrowserProfile,
+    audio_script, canvas_script, language_script, profile_browser_args, timezone_script,
+    webgl_script, BrowserProfile,
 };
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
@@ -23,7 +23,8 @@ pub(crate) fn build_browser_webview(
     request_id: &str,
     proxy: EventLoopProxy<BrowserEvent>,
     profile: &BrowserProfile,
-) -> Result<(WebView, WebContext), wry::Error> {
+    context: &mut WebContext,
+) -> Result<WebView, wry::Error> {
     let nav_id = request_id.to_owned();
     let initial_host = url_host(url).unwrap_or("").to_owned();
     let allow = move |nav_url: String| {
@@ -47,10 +48,7 @@ pub(crate) fn build_browser_webview(
     };
     let ipc_id = request_id.to_owned();
     let last_ipc = Mutex::new(Instant::now() - IPC_MIN_INTERVAL);
-    let data_dir = profile_data_dir(profile.name);
-    let _ = std::fs::create_dir_all(&data_dir);
-    let mut context = WebContext::new(Some(data_dir));
-    let builder = WebViewBuilder::new_with_web_context(&mut context)
+    let builder = WebViewBuilder::new_with_web_context(context)
         .with_url(url)
         .with_user_agent(profile.identity.user_agent.clone());
     with_browser_args(
@@ -100,5 +98,4 @@ pub(crate) fn build_browser_webview(
             }
         })
         .build(window)
-        .map(|webview| (webview, context))
 }

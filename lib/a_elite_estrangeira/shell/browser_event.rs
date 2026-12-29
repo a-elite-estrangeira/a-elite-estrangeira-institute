@@ -1,5 +1,6 @@
 pub(crate) enum BrowserEvent {
     Open(String),
+    OpenTab { tab: String, url: String },
     ApplyCookies(String),
     Internal {
         url: String,
@@ -26,6 +27,8 @@ pub(crate) enum BrowserEvent {
     LinkedInSession(String),
     InternalScroll(f64),
     MonitorSend(String),
+    MissionRelay { tab: String, text: String },
+    MissionCloseTab(String),
     MonitorResponse(String),
     MonitorType(String),
     MonitorTyped(String),
