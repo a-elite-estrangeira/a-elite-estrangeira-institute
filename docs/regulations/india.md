@@ -20,6 +20,27 @@ Notice bounds processing, children's data is heightened, and silence after an in
 - Children's data carries heightened duties, including verifiable guardian consent and a bar on tracking and targeted advertising directed at children.
 - Silence after an incident: breaches and specified security incidents carry notification duties to the authority and, for personal data breaches, to the affected people. The clock is part of the law.
 
+## Codes
+
+The register below names the law by number for each capability the code actually carries. Allowed and denied are two sides of the same section: what the section permits on its conditions is allowed, and the same act outside those conditions is denied. Commencement is phased; the declaration verifies which sections are in force at engagement start and never assumes a date.
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing personal data in the local database, logs and records | Digital Personal Data Protection Act, 2023 (Act No. 22 of 2023), Section 4: lawful purpose with consent under Section 6 or a legitimate use under Section 7; Section 5 notice in English or an Eighth Schedule language | Section 4 by exclusion: processing on neither consent nor a Section 7 legitimate use, or beyond the Section 5 notice |
+| Consent recorded per purpose | Section 6: free, specific, informed, unconditional and unambiguous consent, withdrawal as easy as giving; Section 6 also governs Consent Managers | Section 6 by exclusion: bundled, conditional or irrevocable consent treated as valid |
+| Legitimate uses without consent | Section 7 lists them, including voluntarily provided data, State functions, legal duty, medical emergency and employment | Section 7 by exclusion: a use the section does not list still needs Section 6 consent |
+| Fiduciary duties, security safeguards and erasure | Section 8: responsibility for processors under contract, accuracy where data decides, reasonable security safeguards, erasure when purpose ends, published contact and grievance redressal | Section 8 by exclusion: uncontracted processing, no safeguards, or retention past purpose outside a legal duty |
+| Children, capability off by declaration | Section 9: verifiable consent of parent or lawful guardian for a child under Section 2 | Section 9: processing likely to harm a child, and tracking, behavioural monitoring or targeted advertising directed at children |
+| Significant fiduciary duties, if notified | Section 10: data protection officer, independent data auditor, periodic impact assessment and audit | Section 10 by exclusion: operating as a notified significant fiduciary without those offices |
+| Rights answered from the log and database | Section 11 access summary, Section 12 correction and erasure, Section 13 grievance redressal, Section 14 nomination | Refusing a Section 11 or 12 right within its limits |
+| Transfer out of India | Section 16: transfer permitted except to a country or territory the Central Government restricts by notification, and subject to other applicable law | Section 16 by exclusion: transfer to a restricted destination, or against a sector law that Section 16 preserves |
+| Surface automation, operator and monitoring of a client environment | Lawful only inside authorisation: the owner's own environment, or a client environment under contract and instruction | Information Technology Act, 2000, Section 43: access, copying, damage or disruption without the owner's permission; Section 66 makes the dishonest or fraudulent Section 43 act an offence; Sections 66C and 66D identity theft and cheating by personation |
+| Incident reporting, two clocks | DPDP Act Section 8(6): breach intimation to the Board and each affected person, mechanics in the rules in force; IT Act Section 70B and the CERT-In Directions of 28 April 2022, Direction (ii): listed incidents reported within six hours of noticing, Direction (iv): logs kept 180 days within India | Silence past either clock; IT Act Section 70B(7) punishes failure to comply with a CERT-In direction |
+| Sensitive data negligence, while the provision stands | IT Act Section 43A: reasonable security practices for sensitive personal data in a body corporate's computer resource; verify its omission under the DPDP Act commencement before relying on either side | Section 43A by exclusion: negligent security causing wrongful loss or gain |
+| Penalties the declaration plans against | DPDP Act Section 33 and the Schedule: monetary penalties by breach category, highest for security-safeguard and breach-intimation failures | The Schedule is the denied side priced: each penalty answers a breach of the sections above |
+
+WhatsApp in the code is simulated and sends nothing; no messaging capability is declared lawful here until a real sending capability exists and is declared. Career automation acts only in the owner's own signed-in profile and on the owner's instruction; acting in another person's account is denied by IT Act Sections 43 and 66.
+
 ## Benefit
 
 Scale and discipline are the benefit.

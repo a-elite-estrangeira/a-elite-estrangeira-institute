@@ -20,6 +20,62 @@ Transfers, content and unlicensed activity are the restricted ground.
 - Content and communication that local law treats as unlawful, where the boundary is wider than in other versions and reaches material other jurisdictions treat as ordinary speech or marketing.
 - Unlicensed activity: security, investigation and certain technology services can require a local licence, a local partner or a local establishment before the work is lawful at all.
 
+## Codes
+
+The register below names the law by number, state by state, for each capability the code actually carries. Allowed and denied are two sides of the same article: what the article permits on its conditions is allowed, and the same act outside those conditions is denied. No article in one state is read into its neighbour, and a number not verified in the language of record is declared to verify, never filled from memory.
+
+### Saudi Arabia
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing in the local database, logs and records | Personal Data Protection Law, Royal Decree No. M/19 as amended by Royal Decree No. M/148, Article 5 consent and Article 6 exceptions including legitimate interests outside sensitive data; Articles 10 and 11 direct collection, purpose and minimum; Article 12 privacy policy | Articles 5 and 6 by exclusion; Article 10 collection from another source or for another purpose outside its exceptions |
+| Rights, retention and records | Article 4 rights, Article 18 destruction when purpose ends, Article 19 security, Article 21 answering requests, Article 22 impact assessment, Article 31 records | Article 18 by exclusion: keeping identifiable data past purpose outside a legal duty |
+| Marketing and automated decisions | Articles 25 and 26 prior consent and opt-out for advertising and marketing, never on sensitive data; explicit consent cases in the regulations, verify per engagement | Marketing without Articles 25 and 26 consent |
+| Transfer out of the Kingdom | Article 29 listed purpose, minimum data and equivalent protection, with routes in the transfer regulation: adequacy, standard clauses, binding common rules or certification | Article 29 by exclusion |
+| Breach and sanctions | Article 20 notification to the competent authority and to subjects where harm may follow, clock in the implementing regulation; Article 35 criminal penalty for disclosing sensitive data with intent to harm or for gain | Silence past the Article 20 duty; Article 35 is the denied side priced |
+| Surface automation and monitoring | Lawful only inside authorisation | Anti-Cyber Crime Law, Royal Decree No. M/17, Article 3 spying, interception and unauthorised access offences, Articles 4 to 7 aggravated and content offences |
+
+### United Arab Emirates
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing in the local database, logs and records | Federal Decree-Law No. 45 of 2021, Article 4 consent and its listed exceptions, Article 13 notice, Articles 13 to 18 rights including portability, correction, erasure, restriction and objection | Article 4 by exclusion: processing without consent outside the listed exceptions. Free zones with their own law sit outside Article 2 scope and need their own declaration |
+| Breach and transfer | Article 9 notification to the Data Office on becoming aware and to the subject where privacy is affected; Articles 22 and 23 transfer to approved protection or by contract, explicit consent and the other listed cases | Silence past Article 9; transfer outside Articles 22 and 23. Executive regulations and penalty amounts: verify current state before operating |
+| Surface automation and monitoring | Lawful only inside authorisation | Federal Decree-Law No. 34 of 2021, Article 2 hacking, Articles 3 to 5 government and critical systems, Article 6 personal electronic data without permission, Article 10 forged network address to commit or conceal a crime |
+
+### Qatar
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing in the local database, logs and records | Law No. 13 of 2016, Article 4 consent unless necessary for a lawful purpose of the controller or recipient, Article 3 transparency and dignity, Articles 5 and 6 rights, Article 8 controller duties, Article 10 relevance and adequacy, Article 13 precautions | Article 4 by exclusion; Article 16 special-nature data and Article 17 child-based services carry their own duties and permit position, verify before touching either |
+| Breach, transfer and sanctions | Article 11 internal systems and breach reporting, Article 14 notice where serious damage may follow, clock in regulator guidance; cross-border flow may not be limited unless processing breaches the law or may cause serious damage, verify current guidance; Articles 23 and 24 fines by duty | Silence past Article 14; the Articles 23 and 24 fines are the denied side priced |
+| Surface automation and monitoring | Lawful only inside authorisation | Law No. 14 of 2014 on combating cybercrime: unauthorised access and content offences, article numbers to verify in the language of record before operating |
+
+### Bahrain
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing in the local database, logs and records | Law No. 30 of 2018, Article 4 lawful bases including consent, contract, legal obligation, vital interests and legitimate interests balanced against fundamental rights | Article 4 by exclusion; Article 5 sensitive data only on consent or a closed exception |
+| Transfer and representation | Articles 12 and 13 transfer to listed adequate destinations, by case authorisation, or under exemptions including consent and contract; Article 2 representative where a foreign controller uses means in Bahrain | Transfer outside Articles 12 and 13 |
+| Surface automation and monitoring | Lawful only inside authorisation | Law No. 60 of 2014 on information technology crimes, article numbers to verify in the language of record before operating |
+
+### Oman
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing in the local database, logs and records | Personal Data Protection Law, Royal Decree No. 6/2022 with Executive Regulation Ministerial Decision No. 34/2024; consent, rights, security and breach duties by article to verify in the language of record before operating | Processing outside the Royal Decree No. 6/2022 conditions once verified; until verified, the capability stays off in this declaration |
+| Transfer | Transfer abroad under the Executive Regulation controls, not where processing was unlawful or transfer may harm the subject; unlawful transfer fine position to verify | Transfer outside those controls |
+| Surface automation and monitoring | Lawful only inside authorisation | Royal Decree No. 12/2011 issuing the Cyber Crime Law, article numbers to verify in the language of record before operating |
+
+### Kuwait
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing in the local database, logs and records | No general personal data statute declared here; CITRA Data Privacy Protection Regulation, Decision No. 26 of 2024 binds licensed service providers, including breach notice to CITRA within twenty-four hours for licensees and notice to subjects before transfer outside Kuwait | Operating as if a general statute covered an unlicensed engagement; the declaration stays narrow until the applicable instrument for the engagement is verified |
+| Surface automation and monitoring | Lawful only inside authorisation | Law No. 63 of 2015 on combating information technology crimes, article numbers to verify in the language of record before operating |
+
+WhatsApp in the code is simulated and sends nothing; no messaging capability is declared lawful in any Gulf state until a real sending capability exists and is declared per state. Career automation acts only in the owner's own signed-in profile and on the owner's instruction; acting in another person's account is denied by each state's cybercrime law above. Licensing for security monitoring and automation services is verified per state before client work; no licence number is claimed in this declaration.
+
 ## Benefit
 
 Custody-first architecture is an advantage here, and entry can be state by state.

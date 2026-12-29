@@ -20,6 +20,28 @@ The prohibitions all turn on basis, purpose and explanation.
 - Keeping personal data indefinitely without a retention reason, and refusing the data subject their rights of access, correction, deletion and portability.
 - Opaque automated decisions about a person: the subject can ask how an automated decision was reached, so a capability that decides must also be able to explain.
 
+## Codes
+
+The register below names the law by number for each capability the code actually carries. Allowed and denied are two sides of the same article: what the article permits on its conditions is allowed, and the same act outside those conditions is denied. Nothing here creates a capability the code does not have.
+
+| Capability in the code | Allowed | Denied |
+| --- | --- | --- |
+| Processing personal data in the local database, logs and records | Law No. 13,709/2018 (LGPD), Art. 6 principles and Art. 7 bases: consent, legal obligation, contract, legitimate interest and the other listed hypotheses, each recorded per purpose; Art. 10 governs legitimate interest | LGPD Art. 7 by exclusion: processing on no listed basis, or beyond the Art. 6 purpose, adequacy and necessity principles |
+| Sensitive data in monitoring and detection records | LGPD Art. 5, II defines it; Art. 11 lists the narrower bases, including specific and highlighted consent | Art. 11 by exclusion, and Art. 11, paragraphs 4 and 5: sharing health data for economic advantage and health-plan risk selection are denied |
+| Children and adolescents, if an engagement ever reaches them | LGPD Art. 14: best interest, with specific consent of a parent or legal guardian | Art. 14 by exclusion: no child processing on an adult basis |
+| Retention, deletion and the daily log | LGPD Arts. 15 and 16: termination and the listed retention exceptions; Art. 37 records of processing | Keeping data past Art. 15 termination outside the Art. 16 exceptions |
+| Rights answered from the log and database | LGPD Art. 18 rights of confirmation, access, correction, anonymisation, blocking, deletion, portability and revocation; Art. 19 access form and deadline | Refusing or delaying an Art. 18 right; Art. 18, paragraph 6 requires notice to those who received the data |
+| Automated answers and decisions in Ask AI and detection | LGPD Art. 20: review of a decision taken solely by automated processing, with clear information on criteria and procedures | Art. 20 by exclusion: an opaque solely automated decision affecting a person, with no review path |
+| Surface automation, operator and monitoring of a client environment | Lawful only inside authorisation: the owner's own environment, or a client environment under contract and instruction; LGPD Art. 39 binds the operator to the controller's instructions | Penal Code (Decree-Law No. 2,848/1940), Art. 154-A: invading another's computing device without authorisation to obtain, alter or destroy data or install vulnerabilities; Art. 154-B governs prosecution. Law No. 12,965/2014 (Marco Civil), Art. 7, II and III and Art. 10: secrecy of communications and records, disclosed only by court order |
+| Application logs and navigation records | Marco Civil Art. 15: application access records kept six months by providers within its scope; LGPD Art. 37 processing records | Marco Civil Art. 10, paragraphs 1 and 2: handing records or private content over without the court order the article requires |
+| Local custody, governed export and transfer out of Brazil | LGPD Art. 33 lists the international transfer hypotheses, including adequacy and standard clauses; Arts. 34 to 36 govern the guarantees | Art. 33 by exclusion: transfer outside the listed hypotheses. Export inside the product passes the dissemination gate; the gate is the control, the article is the permission |
+| Security measures, seven-minute grant, screen lock, pause, ban and revocation | LGPD Art. 46 security measures and Art. 46, paragraph 2 security from conception; Art. 49 systems structured for security | Art. 44: processing that does not observe the law is irregular; Art. 42 liability for damage caused in violation |
+| Incident communication from the log and KPI record | LGPD Art. 48: communication to the authority and the data subject where risk or relevant damage may follow; Resolution CD/ANPD No. 15/2024 sets three business days and the incident record | Silence past the Art. 48 duty and the Resolution No. 15/2024 clock |
+| Officer and accountability | LGPD Art. 41: the controller indicates a data protection officer with public contact; Art. 50 good practices and governance programme | Operating a controller engagement with no Art. 41 channel where the article requires one; verify small-agent exceptions per engagement |
+| Sanctions the declaration plans against | LGPD Art. 52: warning, fine up to two percent of revenue in Brazil capped per infraction, publication, blocking, deletion and suspension | The same Art. 52 list is the denied side priced: each sanction answers a breach of the articles above |
+
+WhatsApp in the code is simulated and sends nothing; no messaging capability is declared lawful here until a real sending capability exists and is declared. Career automation acts only in the owner's own signed-in profile and on the owner's instruction; acting in another person's account is denied by Penal Code Art. 154-A and Marco Civil Art. 7.
+
 ## Benefit
 
 Home jurisdiction is the benefit no other version can copy.

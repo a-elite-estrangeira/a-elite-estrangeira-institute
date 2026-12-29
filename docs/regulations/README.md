@@ -19,7 +19,7 @@ Coverage is claimed only where the declaration is written; the rest is structure
 
 ## Contents
 
-Each declaration states what the law allows, what it prohibits or restricts, the benefit only that country grants, the burden only it imposes, how the institute regularizes there by capability declaration over the one core, and what remains to verify before operating. Unknown law is declared to verify; it is never invented to fill a page.
+Each declaration states what the law allows, what it prohibits or restricts, the law by number for each capability the code actually carries — allowed and denied as two sides of the same article, with unverified numbers declared to verify rather than filled from memory — the benefit only that country grants, the burden only it imposes, how the institute regularizes there by capability declaration over the one core, and what remains to verify before operating. Unknown law is declared to verify; it is never invented to fill a page.
 
 ## Order
 
