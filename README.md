@@ -5,6 +5,15 @@ The Foreign Elite. We know what we are, where we can go, and what we can achieve
 What is not yet true is declared where it lives, not hidden
 here: each document names its own gaps.
 
+The house also moves on its own: a mission heartbeat advances
+one read-only piston per beat inside the installation, six
+pistons to a ring, declaring known, to discover and allowed in
+every report. Its first long run was called at ring 25, cycle
+146, closed ring 26 at cycle 162 with zero consecutive arm
+errors, and kept advancing while a milestone was prepared and
+published — publishing is an event over the house, not the
+house stopping to be published.
+
 ## Governing
 
 The governing documents, in the order a reader needs them:

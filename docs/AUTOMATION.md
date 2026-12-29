@@ -170,6 +170,23 @@ that waited while the surface was closed is delivered when the
 surface opens on a running heartbeat, latest report first, with
 the full history still in the scanner state.
 
+The first long run is the record the owner called at ring 25,
+cycle 146, and the machine kept advancing while the record was
+being written: it closed ring 26 at cycle 162 with zero
+consecutive arm errors and stood ready at ring 27, piston 1 of
+6, when the owner closed the application by hand. Publishing
+did not stop the house; the heartbeat kept seating rings while
+the milestone was prepared and posted. Across those cycles
+every ring sensed the same house and declared it honestly:
+skeleton ready with 9 hook definitions, 3 goals and living
+memory; 446 files watched with one declared divergence;
+database ready with schema 24 of 24; pressure absorbed with
+nothing shed; security counters quiet with nothing denied; two
+mission tabs on one core with no hop lost. A restart resumes
+from the declared ring and piston, so closing the application
+pauses the machine without losing a cycle or duplicating a
+message.
+
 ## Continuous Advance
 
 The five phases run as a continuous advance, not as batches

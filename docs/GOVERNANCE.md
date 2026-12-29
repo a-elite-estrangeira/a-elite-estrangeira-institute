@@ -20,6 +20,10 @@ Account pages live inside the one official shell, like every other page: header,
 
 Accounts are local to the installation. Passwords are stored only as salted hashes; personal name, gender and birth date are not stored, and birth date is checked only as a valid date because no age threshold was recovered with the account pages. A child profile requires an authenticated guardian and declared consent, and does not store the child's birth date. Recovery codes are issued only from the installation itself, expire, work once and revoke existing sessions when used.
 
+## Machine boundary
+
+The mission heartbeat moves on its own inside the installation, one read-only piston per beat, and its allowed boundary is permanent: it senses and reports, and anything irreversible stays with the owner. Its first long run was called by the owner at ring 25, cycle 146, closed ring 26 at cycle 162 with zero consecutive arm errors, and stood ready at ring 27 when the owner closed the application by hand. The machine continuing while a milestone was prepared and published is governance in operation, not an exception to it: publication is an event over the house, never the house stopping to be published, and closing the application pauses the machine by its written state rather than by losing its place.
+
 ## Document hierarchy
 
 Document hierarchy: charter, policy, standard, guideline, procedure. Mandatory levels require owner approval.
