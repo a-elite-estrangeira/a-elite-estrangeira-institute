@@ -813,7 +813,8 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
         );
     }
 
-    let internal = &webviews[webviews
+    let internal_webview = include_str!("internal_webview.rs");
+    let internal = &internal_webview[internal_webview
         .find("pub(crate) fn build_internal_webview")
         .expect("internal builder missing")..];
     assert!(internal.contains(".with_initialization_script(decode(MONITOR_JS))"));
@@ -856,14 +857,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
 
 #[test]
 fn muse_camouflage_keeps_dark_without_balance_or_3d() {
-    let webviews = include_str!("webviews.rs");
-    let camo_start = webviews
-        .find("const CAMOUFLAGE_JS")
-        .expect("Camouflage script missing");
-    let camo_end = webviews[camo_start..]
-        .find("pub(crate) fn build_internal_webview")
-        .expect("Camouflage script end missing");
-    let camo = &webviews[camo_start..camo_start + camo_end];
+    let camo = include_str!("camouflage_script.rs");
 
     for needle in ["institute-dark-bg", "color-scheme:dark"] {
         assert!(camo.contains(needle), "camouflage dark missing: {needle}");
@@ -892,8 +886,11 @@ fn muse_camouflage_keeps_dark_without_balance_or_3d() {
     }
 
     let browser_webview = include_str!("browser_webview.rs");
+    let internal_webview = include_str!("internal_webview.rs");
     assert!(
-        webviews.matches(".with_initialization_script(CAMOUFLAGE_JS)").count()
+        internal_webview
+            .matches(".with_initialization_script(CAMOUFLAGE_JS)")
+            .count()
             + browser_webview
                 .matches(".with_initialization_script(CAMOUFLAGE_JS)")
                 .count()

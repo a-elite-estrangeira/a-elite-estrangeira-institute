@@ -14,7 +14,8 @@ use crate::shell::ipc::*;
 use crate::shell::scripts::*;
 use crate::shell::shell_log::log;
 use crate::shell::url_policy::{host_allowed, is_local_url, url_host};
-use crate::shell::webviews::{with_browser_args, CAMOUFLAGE_JS};
+use crate::shell::camouflage_script::CAMOUFLAGE_JS;
+use crate::shell::webviews::with_browser_args;
 
 pub(crate) fn build_browser_webview(
     window: &Window,
