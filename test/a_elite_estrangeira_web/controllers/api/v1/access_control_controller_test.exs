@@ -123,4 +123,36 @@ defmodule AEliteEstrangeiraWeb.Api.V1.AccessControlControllerTest do
     assert body["session_version"] == 1
     assert AccessControl.session_version_revoked?(account_id, 0)
   end
+
+  test "security kpi endpoint declares its source", %{conn: conn} do
+    previous = System.get_env("DATABASE_DISABLED")
+    System.put_env("DATABASE_DISABLED", "1")
+
+    on_exit(fn ->
+      if previous do
+        System.put_env("DATABASE_DISABLED", previous)
+      else
+        System.delete_env("DATABASE_DISABLED")
+      end
+    end)
+
+    conn = get(conn, "/api/v1/admin/access/security-kpi")
+    assert json_response(conn, 401) == %{"error" => "unauthorized"}
+
+    AccessControl.record_kpi("copy_denied", enabled: false)
+    before = AccessControl.security_kpi()
+
+    conn =
+      build_conn()
+      |> admin_conn()
+      |> get("/api/v1/admin/access/security-kpi")
+
+    body = json_response(conn, 200)
+    assert body["kpi_source"] == "memory"
+    assert body["member_grant_ttl_seconds"] == 420
+    assert map_size(body["kpi"]) == 10
+    assert body["kpi"]["copy_denied"] >= before["copy_denied"]
+    assert body["kpi"]["admin_block"] >= before["admin_block"]
+    assert body["kpi"]["grant_expired"] >= before["grant_expired"]
+  end
 end

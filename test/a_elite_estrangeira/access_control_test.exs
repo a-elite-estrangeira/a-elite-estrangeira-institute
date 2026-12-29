@@ -236,4 +236,70 @@ defmodule AEliteEstrangeira.AccessControlTest do
     assert {:error, :database_not_configured} =
              AccessControl.security_kpi_persisted(enabled: false)
   end
+
+  test "kpi report reads the database and falls back to memory declared" do
+    AccessControl.record_kpi("copy_denied", enabled: false)
+    memory = AccessControl.security_kpi()
+
+    report =
+      AccessControl.security_kpi_report(
+        enabled: true,
+        runner: fn _, _, _ ->
+          {:ok,
+           %{
+             "ok" => true,
+             "counts" => %{"copy_denied" => memory["copy_denied"] + 5, "admin_block" => 2}
+           }}
+        end
+      )
+
+    assert report.source == "database"
+    assert report.kpi["copy_denied"] == memory["copy_denied"] + 5
+    assert report.kpi["admin_block"] == max(2, memory["admin_block"])
+
+    fallback =
+      AccessControl.security_kpi_report(
+        enabled: true,
+        runner: fn _, _, _ -> {:error, "down"} end
+      )
+
+    assert fallback.source == "memory"
+    assert fallback.kpi == AccessControl.security_kpi()
+  end
+
+  test "admin block and grant expiry emit their kpi events" do
+    before = AccessControl.security_kpi()
+    account_id = unique_id("admin-blocked")
+    assert {:ok, _} = AccessControl.ban_account(account_id, 60_000)
+    assert AccessControl.security_kpi()["admin_block"] == before["admin_block"] + 1
+
+    short = unique_id("grant-expiring")
+    assert {:ok, _} = AccessControl.issue_member_grant(short, 20)
+    Process.sleep(120)
+    assert AccessControl.security_kpi()["grant_expired"] >= before["grant_expired"] + 1
+  end
+
+  test "grant expiry emits once across reissue and survives a zero ttl" do
+    renewed = unique_id("grant-renewed")
+    assert {:ok, _} = AccessControl.issue_member_grant(renewed, 30)
+    assert {:ok, _} = AccessControl.issue_member_grant(renewed, 60_000)
+    before = AccessControl.security_kpi()
+    Process.sleep(100)
+    assert AccessControl.member_grant_active?(renewed)
+    assert AccessControl.security_kpi()["grant_expired"] == before["grant_expired"]
+
+    downgraded = unique_id("grant-downgraded")
+    assert {:ok, _} = AccessControl.issue_member_grant(downgraded, 120)
+    assert {:ok, _} = AccessControl.issue_member_grant(downgraded, 20)
+    before = AccessControl.security_kpi()
+    Process.sleep(220)
+    refute AccessControl.member_grant_active?(downgraded)
+    assert AccessControl.security_kpi()["grant_expired"] == before["grant_expired"] + 1
+
+    zero = unique_id("grant-zero")
+    assert {:ok, %{ttl_ms: 1}} = AccessControl.issue_member_grant(zero, 0)
+    before = AccessControl.security_kpi()
+    Process.sleep(100)
+    assert AccessControl.security_kpi()["grant_expired"] == before["grant_expired"] + 1
+  end
 end

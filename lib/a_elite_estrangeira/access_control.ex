@@ -52,7 +52,9 @@ defmodule AEliteEstrangeira.AccessControl do
   @spec ban_account(binary() | integer(), integer() | nil) :: result()
   def ban_account(account_id, ttl_ms \\ nil) do
     with {:ok, identifier} <- normalize_identifier(account_id) do
-      put_entry("account", identifier, ttl_ms, "account_ban")
+      result = put_entry("account", identifier, ttl_ms, "account_ban")
+      if match?({:ok, _}, result), do: record_kpi("admin_block", account_id: identifier)
+      result
     end
   end
 
@@ -127,9 +129,18 @@ defmodule AEliteEstrangeira.AccessControl do
   @spec issue_member_grant(binary() | integer(), integer() | nil) :: result()
   def issue_member_grant(account_id, ttl_ms \\ nil) do
     with {:ok, identifier} <- normalize_identifier(account_id) do
-      ttl = min(ttl_ms || @member_grant_ttl_ms, @member_grant_ttl_ms)
+      ttl = grant_ttl(ttl_ms)
       result = put_entry("grant", identifier, ttl, "member_grant")
-      if match?({:ok, _}, result), do: record_kpi("grant_issued", account_id: identifier)
+
+      if match?({:ok, _}, result) do
+        record_kpi("grant_issued", account_id: identifier)
+
+        case EtsRegistry.incr(@registry, grant_generation_key(identifier)) do
+          {:ok, generation} -> schedule_grant_expiry(identifier, ttl, generation)
+          {:error, _reason} -> :ok
+        end
+      end
+
       result
     end
   end
@@ -245,6 +256,48 @@ defmodule AEliteEstrangeira.AccessControl do
     end
   rescue
     error -> {:error, Exception.message(error)}
+  end
+
+  @spec security_kpi_report(keyword()) :: %{kpi: map(), source: binary()}
+  def security_kpi_report(opts \\ []) do
+    memory = security_kpi()
+
+    case security_kpi_persisted(opts) do
+      {:ok, persisted} ->
+        merged =
+          Map.new(@kpi_events, fn event ->
+            {event, max(Map.get(persisted, event, 0), Map.get(memory, event, 0))}
+          end)
+
+        %{kpi: merged, source: "database"}
+
+      {:error, _reason} ->
+        %{kpi: memory, source: "memory"}
+    end
+  end
+
+  defp grant_ttl(ttl_ms) when is_integer(ttl_ms),
+    do: ttl_ms |> max(1) |> min(@member_grant_ttl_ms)
+
+  defp grant_ttl(_ttl_ms), do: @member_grant_ttl_ms
+
+  defp grant_generation_key(identifier),
+    do: "ac:grant_generation:" <> subject_hash("account", identifier)
+
+  defp schedule_grant_expiry(identifier, ttl_ms, generation) do
+    Task.start(fn ->
+      Process.sleep(ttl_ms)
+
+      current = EtsRegistry.count(@registry, grant_generation_key(identifier))
+
+      if current == generation and not member_grant_active?(identifier) do
+        record_kpi("grant_expired", account_id: identifier)
+      end
+    end)
+
+    :ok
+  rescue
+    _ -> :ok
   end
 
   defp persist_kpi(event, opts) do

@@ -97,8 +97,11 @@ defmodule AEliteEstrangeiraWeb.Api.V1.AccessControlController do
   end
 
   def security_kpi(conn, _params) do
+    report = AccessControl.security_kpi_report()
+
     json(conn, %{
-      kpi: AccessControl.security_kpi(),
+      kpi: report.kpi,
+      kpi_source: report.source,
       member_grant_ttl_seconds: div(AccessControl.member_grant_ttl_ms(), 1_000)
     })
   end
