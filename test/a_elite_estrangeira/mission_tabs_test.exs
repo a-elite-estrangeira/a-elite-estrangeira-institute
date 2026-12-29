@@ -50,6 +50,51 @@ defmodule AEliteEstrangeira.MissionTabsTest do
     assert length(MissionTabs.tabs(server: server)) == 5
   end
 
+  test "autostart launches four external plus one internal together on boot" do
+    name = :"mission_tabs_boot_#{System.unique_integer([:positive])}"
+    start_supervised!(%{
+      id: name,
+      start: {MissionTabs, :start_link, [[name: name, autostart: true, now_ms: 42]]}
+    })
+
+    tabs = MissionTabs.tabs(server: name)
+
+    assert Enum.map(tabs, &{&1.id, &1.kind, &1.slot}) == [
+             {"external-1", :external, 1},
+             {"external-2", :external, 2},
+             {"external-3", :external, 3},
+             {"external-4", :external, 4},
+             {"internal", :internal, 1}
+           ]
+
+    assert Enum.all?(
+             tabs,
+             &(&1.core == MissionTabs.core() and &1.session == MissionTabs.session() and
+                 &1.url == MissionTabs.boot_url() and &1.opened_at_ms == 42)
+           )
+
+    snapshot = MissionTabs.snapshot(server: name, now_ms: 42)
+    assert snapshot.external_count == 4
+    assert snapshot.internal_count == 1
+    assert snapshot.launched_on_boot == true
+    assert length(snapshot.layout) == 5
+
+    assert {:error, :kind_full} = MissionTabs.open_tab("external-5", :external, server: name)
+    assert {:error, :kind_full} = MissionTabs.open_tab("internal-2", :internal, server: name)
+
+    assert {:ok, notice} = MissionTabs.broadcast_emergency("EMERGENCY STOP", server: name)
+    assert notice.external_recipients == 4
+    assert notice.internal_recipients == 1
+  end
+
+  test "without autostart the core starts empty and declares it", %{server: server} do
+    assert MissionTabs.tabs(server: server) == []
+    snapshot = MissionTabs.snapshot(server: server)
+    assert snapshot.external_count == 0
+    assert snapshot.internal_count == 0
+    assert snapshot.launched_on_boot == false
+  end
+
   test "a tab claiming another core or session is rejected, never a second browser", %{
     server: server
   } do
@@ -189,8 +234,30 @@ defmodule AEliteEstrangeira.MissionTabsTest do
     assert notice.external_recipients == 4
     assert notice.internal_recipients == 1
     assert length(notice.recipients) == 5
-    assert Enum.all?(notice.recipients, &(&1.delivery == "stop_notice_recorded_for_tab"))
+    assert Enum.all?(notice.recipients, &(&1.delivery == "notice_recorded_for_tab"))
     assert MissionTabs.snapshot(server: server).emergency.seq == notice.seq
+  end
+
+  test "pre-stop and stop notices are recorded for every boot tab in order" do
+    name = :"mission_tabs_notice_#{System.unique_integer([:positive])}"
+
+    start_supervised!(%{
+      id: name,
+      start: {MissionTabs, :start_link, [[name: name, autostart: true, now_ms: 7]]}
+    })
+
+    assert {:ok, warning} =
+             MissionTabs.broadcast_notice("pre_stop", "PRE-STOP WARNING", server: name)
+
+    assert {:ok, stopped} =
+             MissionTabs.broadcast_notice("emergency_stop", "EMERGENCY STOP", server: name)
+
+    assert warning.external_recipients == 4
+    assert warning.internal_recipients == 1
+    assert stopped.seq == warning.seq + 1
+    assert Enum.map(MissionTabs.notices(server: name), & &1.kind) == ["pre_stop", "emergency_stop"]
+    assert MissionTabs.snapshot(server: name).last_notice.kind == "emergency_stop"
+    assert MissionTabs.snapshot(server: name).emergency.kind == "emergency_stop"
   end
 
   test "snapshot carries tabs, layout, dance and hops from the one core", %{server: server} do

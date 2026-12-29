@@ -39,6 +39,37 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     :exit, _ -> absent()
   end
 
+  def pause(server \\ __MODULE__) do
+    GenServer.call(server, :pause)
+  catch
+    :exit, _ -> absent()
+  end
+
+  def emergency_stop(source \\ "owner", server \\ __MODULE__) when is_binary(source) do
+    GenServer.call(server, {:emergency_stop, source})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def emergency_reset_request(source \\ "owner", server \\ __MODULE__)
+      when is_binary(source) do
+    GenServer.call(server, {:emergency_reset_request, source})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def emergency_reset(source \\ "owner", server \\ __MODULE__)
+
+  def emergency_reset(server, __MODULE__) when is_atom(server) do
+    emergency_reset("owner", server)
+  end
+
+  def emergency_reset(source, server) when is_binary(source) do
+    GenServer.call(server, {:emergency_reset, source})
+  catch
+    :exit, _ -> absent()
+  end
+
   def tick(server \\ __MODULE__) do
     GenServer.call(server, :tick, 30_000)
   catch
@@ -95,6 +126,11 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       target_ring: nil,
       path: path_at(1),
       delivery: delivery(0, 0, 0),
+      emergency: emergency_public(%{}),
+      notices: [],
+      last_notice: nil,
+      paused: false,
+      paused_at: nil,
       metrics: empty_metrics(),
       error: "mission heartbeat not running"
     }
@@ -112,7 +148,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       runner: Keyword.get(opts, :runner, &Microtask.run/1),
       persist: Keyword.get(opts, :persist, Keyword.get(config, :persist, true)),
       interval_ms: interval_ms,
-      running: Keyword.get(opts, :autostart, interval_ms != nil),
+      running: Keyword.get(opts, :autostart, not is_nil(interval_ms)),
       timer: nil,
       ring: 0,
       piston: 0,
@@ -156,10 +192,26 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           )
         ),
       last_improvement: nil,
+      emergency_latched: false,
+      emergency_at: nil,
+      emergency_source: nil,
+      emergency_count: 0,
+      emergency_reset_pending: false,
+      emergency_reset_requested_at: nil,
+      emergency_reset_source: nil,
+      notices: [],
+      paused: false,
+      paused_at: nil,
       error: nil
     }
 
     state = restore(state)
+
+    state =
+      if state.emergency_latched or state.paused,
+        do: cancel(%{state | running: false}),
+        else: state
+
     {:ok, schedule(state)}
   end
 
@@ -170,21 +222,30 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   def handle_call(:start, _from, state) do
     state =
-      if state.running do
-        state
-      else
-        state
-        |> Map.merge(%{
-          running: true,
-          consecutive_errors: 0,
-          error: nil,
-          target_ring:
-            if(state.target_ring && state.ring >= state.target_ring,
-              do: nil,
-              else: state.target_ring
-            )
-        })
-        |> announce_start()
+      cond do
+        state.emergency_latched ->
+          cancel(%{state | running: false})
+
+        state.running and not state.paused ->
+          state
+
+        true ->
+          resumed = state.paused
+
+          state
+          |> Map.merge(%{
+            running: true,
+            paused: false,
+            paused_at: nil,
+            consecutive_errors: 0,
+            error: nil,
+            target_ring:
+              if(state.target_ring && state.ring >= state.target_ring,
+                do: nil,
+                else: state.target_ring
+              )
+          })
+          |> announce_start(resumed)
       end
       |> schedule()
 
@@ -193,10 +254,197 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     {:reply, public(state), state}
   end
 
+  def handle_call({:emergency_stop, source}, _from, state) do
+    state =
+      if state.emergency_latched do
+        state = cancel(%{state | running: false, target_ring: nil})
+        persist(state)
+        broadcast(state, :status)
+        state
+      else
+        state =
+          state
+          |> cancel()
+          |> Map.merge(%{running: false, target_ring: nil})
+          |> announce_pre_stop(source)
+
+        persist(state)
+        broadcast(state, :pre_stop)
+
+        state =
+          state
+          |> Map.merge(%{
+            running: false,
+            target_ring: nil,
+            emergency_latched: true,
+            emergency_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+            emergency_source: source,
+            emergency_count: state.emergency_count + 1,
+            emergency_reset_pending: false,
+            emergency_reset_requested_at: nil,
+            emergency_reset_source: nil,
+            paused: false,
+            paused_at: nil,
+            error:
+              "emergency stop latched by #{source}; reset is deliberate and separate from start"
+          })
+          |> cancel()
+          |> announce_emergency_stop()
+
+        persist(state)
+        broadcast(state, :emergency_stop)
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:emergency_reset_request, source}, _from, state) do
+    state =
+      if state.emergency_latched and not state.emergency_reset_pending do
+        state =
+          state
+          |> Map.merge(%{
+            running: false,
+            emergency_reset_pending: true,
+            emergency_reset_requested_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+            emergency_reset_source: source
+          })
+          |> cancel()
+          |> announce_reset_sure(source)
+
+        persist(state)
+        broadcast(state, :emergency_reset_request)
+        state
+      else
+        state = cancel(%{state | running: false})
+        persist(state)
+        broadcast(state, :status)
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:emergency_reset, source}, _from, state) do
+    state =
+      if state.emergency_latched do
+        state =
+          if state.emergency_reset_pending do
+            state
+          else
+            state =
+              state
+              |> Map.merge(%{
+                running: false,
+                emergency_reset_pending: true,
+                emergency_reset_requested_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+                emergency_reset_source: source
+              })
+              |> cancel()
+              |> announce_reset_sure(source)
+
+            persist(state)
+            broadcast(state, :emergency_reset_request)
+            state
+          end
+
+        state =
+          cancel(%{
+            state
+            | running: false,
+              emergency_latched: false,
+              emergency_at: nil,
+              emergency_source: nil,
+              emergency_reset_pending: false,
+              emergency_reset_requested_at: nil,
+              emergency_reset_source: nil,
+              paused: false,
+              paused_at: nil,
+              error: nil
+          })
+          |> announce_emergency_reset(source)
+
+        persist(state)
+        broadcast(state, :emergency_reset)
+        state
+      else
+        state = cancel(%{state | running: false})
+        persist(state)
+        broadcast(state, :status)
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
   def handle_call(:stop, _from, state) do
-    state = cancel(%{state | running: false})
+    state =
+      if state.running or state.paused do
+        state =
+          state
+          |> cancel()
+          |> Map.merge(%{running: false})
+          |> announce_pre_plain_stop()
+
+        persist(state)
+        broadcast(state, :pre_stop)
+
+        state =
+          state
+          |> cancel()
+          |> Map.merge(%{running: false, paused: false, paused_at: nil})
+          |> announce_plain_stop()
+
+        persist(state)
+        broadcast(state, :stop)
+        state
+      else
+        state = cancel(%{state | running: false, paused: false, paused_at: nil})
+        persist(state)
+        broadcast(state, :stop)
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call(:pause, _from, state) do
+    was_paused = state.paused
+
+    state =
+      cond do
+        state.emergency_latched ->
+          cancel(%{state | running: false, paused: false, paused_at: nil})
+
+        state.paused ->
+          cancel(%{state | running: false})
+
+        state.running ->
+          warned =
+            state
+            |> cancel()
+            |> Map.merge(%{running: false})
+            |> announce_pre_pause()
+
+          persist(warned)
+          broadcast(warned, :pre_pause)
+
+          warned
+          |> Map.merge(%{
+            running: false,
+            paused: true,
+            paused_at: DateTime.utc_now() |> DateTime.to_iso8601()
+          })
+          |> cancel()
+          |> announce_pause()
+
+        true ->
+          state
+      end
+
     persist(state)
-    broadcast(state, :stop)
+    broadcast(state, if(state.paused and not was_paused, do: :pause, else: :status))
     {:reply, public(state), state}
   end
 
@@ -244,18 +492,32 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   def handle_call({:run_to_ring, target_ring}, _from, state) do
     state =
-      if state.ring >= target_ring do
-        %{state | target_ring: target_ring, running: false} |> cancel()
-      else
-        state =
-          if state.running do
-            %{state | target_ring: target_ring}
-          else
-            %{state | target_ring: target_ring, running: true, consecutive_errors: 0, error: nil}
-            |> announce_start()
-          end
+      cond do
+        state.emergency_latched ->
+          cancel(%{state | running: false})
 
-        schedule(state)
+        state.paused ->
+          cancel(%{state | running: false})
+
+        state.ring >= target_ring ->
+          %{state | target_ring: target_ring, running: false} |> cancel()
+
+        true ->
+          state =
+            if state.running do
+              %{state | target_ring: target_ring}
+            else
+              %{
+                state
+                | target_ring: target_ring,
+                  running: true,
+                  consecutive_errors: 0,
+                  error: nil
+              }
+              |> announce_start()
+            end
+
+          schedule(state)
       end
 
     persist(state)
@@ -264,7 +526,23 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   end
 
   def handle_call(:tick, _from, state) do
-    state = advance(state)
+    state =
+      if state.emergency_latched or state.paused,
+        do: cancel(%{state | running: false}),
+        else: advance(state)
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call(:run_ring, _from, state) when state.emergency_latched do
+    state = cancel(%{state | running: false})
+    persist(state)
+    {:reply, public(state), state}
+  end
+
+  def handle_call(:run_ring, _from, state) when state.paused do
+    state = cancel(%{state | running: false})
+    persist(state)
     {:reply, public(state), state}
   end
 
@@ -286,10 +564,14 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   @impl true
   def handle_info(:heartbeat, state) do
     state =
-      if state.running do
+      if state.running and not state.emergency_latched and not state.paused do
         state |> advance() |> schedule()
       else
-        %{state | timer: nil}
+        %{
+          state
+          | timer: nil,
+            running: state.running and not state.emergency_latched and not state.paused
+        }
       end
 
     {:noreply, state}
@@ -374,7 +656,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     report = if ring_metric, do: Map.put(report, :ring_timing, ring_metric), else: report
 
     target_reached =
-      ring_complete and state.target_ring != nil and completed_ring + 1 >= state.target_ring
+      ring_complete and not is_nil(state.target_ring) and completed_ring + 1 >= state.target_ring
 
     consecutive_errors = if report.ok, do: 0, else: state.consecutive_errors + 1
     halted = consecutive_errors >= @max_consecutive_errors
@@ -430,12 +712,180 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     end
   end
 
-  defp announce_start(state) do
+  defp put_message(state, message, kind, source \\ "owner") do
+    seq = state.message_seq + 1
+    at = DateTime.utc_now() |> DateTime.to_iso8601()
+    path = path_at(state.cycles + 1)
+
+    notice = %{
+      seq: seq,
+      kind: kind,
+      at: at,
+      source: source,
+      ring: state.ring + 1,
+      piston: state.piston + 1,
+      pistons_per_ring: length(Microtask.catalog()),
+      cycles: state.cycles,
+      path: path.path,
+      pass: path.pass,
+      specialization_station: path.specialization_station,
+      state_path: @state_rel,
+      message: message
+    }
+
+    state
+    |> supersede()
+    |> Map.merge(%{
+      message: message,
+      message_seq: seq,
+      message_generated_at: at,
+      message_generated_mono: System.monotonic_time(:millisecond),
+      notices: Enum.take(state.notices ++ [notice], -50)
+    })
+  end
+
+  defp place_line(state) do
+    path = path_at(state.cycles + 1)
+
+    "Place held and recorded in #{@state_rel}: ring #{state.ring + 1}, " <>
+      "piston #{state.piston + 1}/#{length(Microtask.catalog())}, " <>
+      "cycle #{state.cycles}, path #{path.path} pass #{path.pass}/" <>
+      "#{path.passes_per_path}, specialization station " <>
+      "#{path.specialization_station}/#{path.specialization_stations}. " <>
+      "Nothing is lost: the next start resumes from this same place."
+  end
+
+  defp announce_pre_pause(state) do
+    message =
+      [
+        "PRE-PAUSE WARNING: the owner is about to pause the tunnel machine.",
+        place_line(state),
+        "This warning is sent and recorded before the pause, so the run is never lost. The pause message follows next.",
+        "Reply with a short judgment on this warning and end with exactly [PRE-PAUSE]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "pre_pause")
+  end
+
+  defp announce_pre_stop(state, source) do
+    message =
+      [
+        "PRE-STOP WARNING: #{source} is about to latch the emergency stop.",
+        place_line(state),
+        "This warning is sent and recorded before the stop, so the run is never lost. The latched stop message follows next; do not continue the run.",
+        "Reply with a short judgment on this warning and end with exactly [PRE-STOP]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "pre_stop", source)
+  end
+
+  defp announce_pre_plain_stop(state) do
+    message =
+      [
+        "PRE-STOP WARNING: the owner is about to stop the tunnel machine.",
+        place_line(state),
+        "This warning is sent and recorded before the stop, so the run is never lost. The stopped message follows next.",
+        "Reply with a short judgment on this warning and end with exactly [PRE-STOP]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "pre_stop")
+  end
+
+  defp announce_plain_stop(state) do
+    message =
+      [
+        "Mission heartbeat stopped by the owner.",
+        place_line(state),
+        "The green start button resumes from this same ring, piston and cycle.",
+        "Reply with a short judgment on this stop and end with exactly [STOP]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "stop")
+  end
+
+  defp announce_reset_sure(state, source) do
+    message =
+      [
+        "SURE? Emergency reset requested by #{source} at #{state.emergency_reset_requested_at}.",
+        place_line(state),
+        "This is the first of two reset outputs: the stop is still latched, nothing has restarted, and this request is recorded before any reset. Pressing the red button again confirms the reset; the reset message follows then.",
+        "Reply with a short judgment on this request and end with exactly [SURE?]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "emergency_reset_request", source)
+  end
+
+  defp announce_emergency_reset(state, source) do
+    message =
+      [
+        "EMERGENCY RESET confirmed by #{source}: the latch is cleared.",
+        place_line(state),
+        "This is the second of two reset outputs. The machine stays stopped: reset never restarts it, and the green start button is a separate act that resumes from this same place.",
+        "Reply with a short judgment on this reset and end with exactly [RESET]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "emergency_reset", source)
+  end
+
+  defp announce_emergency_stop(state) do
+    message =
+      [
+        "EMERGENCY STOP latched by #{state.emergency_source} at #{state.emergency_at}.",
+        "Ring #{state.ring + 1}, piston #{state.piston + 1}/#{length(Microtask.catalog())}, cycle #{state.cycles}. The tunnel machine is stopped and will not advance, restart, or improve code while latched.",
+        "Every open tab on the one core receives this same stop notice. Do not continue the run.",
+        "Reset is deliberate and separate from start: after reset the machine stays stopped until the owner starts it again.",
+        "Reply with a short judgment on this stop and end with exactly [STOP]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "emergency_stop", state.emergency_source || "owner")
+  end
+
+  defp emergency_public(state) do
+    %{
+      latched: Map.get(state, :emergency_latched, false),
+      at: Map.get(state, :emergency_at),
+      source: Map.get(state, :emergency_source),
+      count: Map.get(state, :emergency_count, 0),
+      reset_pending: Map.get(state, :emergency_reset_pending, false),
+      reset_requested_at: Map.get(state, :emergency_reset_requested_at),
+      reset_source: Map.get(state, :emergency_reset_source),
+      reset:
+        "two outputs: SURE? request recorded first, reset confirmed second; " <>
+          "reset never restarts the machine",
+      restart: "a latched stop survives application restart until reset"
+    }
+  end
+
+  defp announce_pause(state) do
+    message =
+      [
+        "Mission heartbeat paused by the owner at #{state.paused_at}.",
+        "Ring #{state.ring + 1}, piston #{state.piston + 1}/#{length(Microtask.catalog())}, cycle #{state.cycles}. The tunnel machine holds its place: no piston advances and no code improves while paused, and nothing is latched.",
+        "The green continue button resumes from this same ring, piston and cycle; the red stop button still latches it stopped.",
+        "Reply with a short judgment on this pause and end with exactly [PAUSE]."
+      ]
+      |> Enum.join("\n")
+
+    put_message(state, message, "pause")
+  end
+
+  defp announce_start(state, resumed \\ false) do
     arm = Enum.at(Microtask.catalog(), state.piston)
 
     message =
       [
-        "Mission heartbeat started: the tunnel machine is armed and sending.",
+        if(resumed,
+          do:
+            "Mission heartbeat resumed: the tunnel machine continues from the paused ring, piston and cycle, armed and sending.",
+          else: "Mission heartbeat started: the tunnel machine is armed and sending."
+        ),
         "Ring #{state.ring + 1}, piston #{state.piston + 1}/#{length(Microtask.catalog())}, cycle #{state.cycles}.",
         "Next arm: #{arm.action} (#{arm.phase}, organ #{arm.organ}, budget #{arm.budget_ms} ms).",
         path_line(path_at(state.cycles + 1)),
@@ -613,6 +1063,31 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     end
   end
 
+  defp restore_notices(notices) when is_list(notices) do
+    notices
+    |> Enum.filter(&is_map/1)
+    |> Enum.map(fn notice ->
+      %{
+        seq: integer(notice["seq"], 0),
+        kind: notice["kind"],
+        at: notice["at"],
+        source: notice["source"],
+        ring: integer(notice["ring"], 0),
+        piston: integer(notice["piston"], 0),
+        pistons_per_ring: integer(notice["pistons_per_ring"], length(Microtask.catalog())),
+        cycles: integer(notice["cycles"], 0),
+        path: integer(notice["path"], 0),
+        pass: integer(notice["pass"], 0),
+        specialization_station: integer(notice["specialization_station"], 0),
+        state_path: notice["state_path"] || @state_rel,
+        message: notice["message"]
+      }
+    end)
+    |> Enum.take(-50)
+  end
+
+  defp restore_notices(_notices), do: []
+
   defp restore_improvement(%{} = saved) do
     %{
       changed: saved["changed"] == true,
@@ -699,7 +1174,23 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           max_ack_lag_ms:
             integer_or_nil(get_in(saved, ["metrics", "delivery", "max_ack_lag_ms"])),
           arm_stats: restore_arm_stats(get_in(saved, ["metrics", "arms"])),
-          last_improvement: restore_improvement(saved["last_improvement"])
+          last_improvement: restore_improvement(saved["last_improvement"]),
+          emergency_latched: get_in(saved, ["emergency", "latched"]) == true,
+          emergency_at: get_in(saved, ["emergency", "at"]),
+          emergency_source: get_in(saved, ["emergency", "source"]),
+          emergency_count: integer(get_in(saved, ["emergency", "count"]), 0),
+          emergency_reset_pending:
+            get_in(saved, ["emergency", "latched"]) == true and
+              get_in(saved, ["emergency", "reset_pending"]) == true,
+          emergency_reset_requested_at: get_in(saved, ["emergency", "reset_requested_at"]),
+          emergency_reset_source: get_in(saved, ["emergency", "reset_source"]),
+          notices: restore_notices(saved["notices"]),
+          paused: saved["paused"] == true and get_in(saved, ["emergency", "latched"]) != true,
+          paused_at: if(saved["paused"] == true, do: saved["paused_at"]),
+          error:
+            if(get_in(saved, ["emergency", "latched"]) == true,
+              do: "emergency stop latched; reset is deliberate and separate from start"
+            )
       }
     else
       _ -> state
@@ -739,8 +1230,10 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     %{
       state:
         cond do
+          state.emergency_latched -> "emergency_stopped"
+          state.paused -> "paused"
           state.running -> "running"
-          state.target_ring != nil and state.ring >= state.target_ring -> "completed"
+          not is_nil(state.target_ring) and state.ring >= state.target_ring -> "completed"
           true -> "stopped"
         end,
       running: state.running,
@@ -768,6 +1261,11 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       target_ring: state.target_ring,
       path: path_at(state.cycles + 1),
       delivery: delivery(state.message_seq, state.delivered_seq, state.acknowledged_seq),
+      paused: state.paused,
+      paused_at: state.paused_at,
+      emergency: emergency_public(state),
+      notices: state.notices,
+      last_notice: List.last(state.notices),
       metrics: metrics(state),
       error: state.error
     }

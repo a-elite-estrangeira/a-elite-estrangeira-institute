@@ -11,14 +11,16 @@ defmodule AEliteEstrangeira.MissionTabs do
   @max_text_bytes 4_000
   @dance_period_ms 4_000
   @cell_aspect 1.6
+  @boot_url "https://muse.ai"
 
   def core, do: @core
   def session, do: @session
   def max_external, do: @max_external
   def max_internal, do: @max_internal
+  def boot_url, do: @boot_url
 
   def start_link(opts \\ []) do
-    GenServer.start_link(__MODULE__, :ok, name: Keyword.get(opts, :name, __MODULE__))
+    GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
   end
 
   def open_tab(id, kind, opts \\ [])
@@ -46,10 +48,19 @@ defmodule AEliteEstrangeira.MissionTabs do
   def hops(opts \\ []), do: GenServer.call(server(opts), :hops)
 
   def broadcast_emergency(text, opts \\ []) when is_binary(text) do
-    GenServer.call(server(opts), {:broadcast_emergency, text, opts})
+    GenServer.call(server(opts), {:broadcast_notice, "emergency_stop", text, opts})
   end
 
+  def broadcast_notice(kind, text, opts \\ [])
+      when is_binary(kind) and is_binary(text) do
+    GenServer.call(server(opts), {:broadcast_notice, kind, text, opts})
+  end
+
+  def notices(opts \\ []), do: GenServer.call(server(opts), :notices)
+
   def emergency(opts \\ []), do: GenServer.call(server(opts), :emergency)
+
+  def launched_on_boot?(opts \\ []), do: GenServer.call(server(opts), :launched_on_boot)
 
   def snapshot(opts \\ []) do
     tabs = tabs(opts)
@@ -62,11 +73,16 @@ defmodule AEliteEstrangeira.MissionTabs do
       session: @session,
       max_external: @max_external,
       max_internal: @max_internal,
+      external_count: Enum.count(tabs, &(&1.kind == :external)),
+      internal_count: Enum.count(tabs, &(&1.kind == :internal)),
+      launched_on_boot: launched_on_boot?(opts),
       tabs: tabs,
       layout: layout_cells(tabs, width, height),
       dance: dance(tabs, now_ms),
       hops: hops(opts),
-      emergency: emergency(opts)
+      emergency: emergency(opts),
+      notices: notices(opts),
+      last_notice: List.last(notices(opts))
     }
   end
 
@@ -102,7 +118,45 @@ defmodule AEliteEstrangeira.MissionTabs do
   end
 
   @impl true
-  def init(:ok), do: {:ok, %{tabs: %{}, hops: [], seq: 0, emergency: nil}}
+  def init(opts) do
+    launched_on_boot = Keyword.get(opts, :autostart, false) == true
+    now_ms = Keyword.get(opts, :now_ms, System.monotonic_time(:millisecond))
+    url = Keyword.get(opts, :url, @boot_url)
+    tabs = if launched_on_boot, do: boot_tabs(now_ms, url), else: %{}
+
+    {:ok,
+     %{
+       tabs: tabs,
+       hops: [],
+       seq: 0,
+       emergency: nil,
+       notices: [],
+       launched_on_boot: launched_on_boot
+     }}
+  end
+
+  defp boot_tabs(now_ms, url) do
+    external =
+      Map.new(1..@max_external, fn slot ->
+        id = "external-#{slot}"
+        {id, boot_tab(id, :external, slot, now_ms, url)}
+      end)
+
+    Map.put(external, "internal", boot_tab("internal", :internal, 1, now_ms, url))
+  end
+
+  defp boot_tab(id, kind, slot, now_ms, url) do
+    %{
+      id: id,
+      kind: kind,
+      slot: slot,
+      core: @core,
+      session: @session,
+      url: url,
+      opened_at_ms: now_ms,
+      last_seen_ms: now_ms
+    }
+  end
 
   @impl true
   def handle_call({:open_tab, id, kind, opts}, _from, state) do
@@ -165,17 +219,23 @@ defmodule AEliteEstrangeira.MissionTabs do
   def handle_call(:hops, _from, state), do: {:reply, state.hops, state}
   def handle_call(:emergency, _from, state), do: {:reply, state.emergency, state}
 
-  def handle_call({:broadcast_emergency, text, opts}, _from, state) do
+  def handle_call(:launched_on_boot, _from, state),
+    do: {:reply, state.launched_on_boot, state}
+
+  def handle_call(:notices, _from, state), do: {:reply, state.notices, state}
+
+  def handle_call({:broadcast_notice, kind, text, opts}, _from, state) do
     tabs = ordered_tabs(state.tabs)
     seq = state.seq + 1
 
     recipients =
       Enum.map(tabs, fn tab ->
-        %{id: tab.id, kind: tab.kind, slot: tab.slot, delivery: "stop_notice_recorded_for_tab"}
+        %{id: tab.id, kind: tab.kind, slot: tab.slot, delivery: "notice_recorded_for_tab"}
       end)
 
-    emergency = %{
+    notice = %{
       seq: seq,
+      kind: kind,
       text: text,
       core: @core,
       session: @session,
@@ -188,7 +248,14 @@ defmodule AEliteEstrangeira.MissionTabs do
       wall: Keyword.get(opts, :wall, DateTime.utc_now() |> DateTime.to_iso8601())
     }
 
-    {:reply, {:ok, emergency}, %{state | emergency: emergency, seq: seq}}
+    state = %{
+      state
+      | notices: Enum.take(state.notices ++ [notice], -50),
+        seq: seq,
+        emergency: if(kind == "emergency_stop", do: notice, else: state.emergency)
+    }
+
+    {:reply, {:ok, notice}, state}
   end
 
   def handle_call({:relay, from_id, to_id, text, opts}, _from, state) do

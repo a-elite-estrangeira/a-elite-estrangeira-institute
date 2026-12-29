@@ -68,8 +68,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       if connected?(socket) do
         Phoenix.PubSub.subscribe(AEliteEstrangeira.PubSub, "mission-control-backend")
         AEliteEstrangeira.SurfaceBackend.register(:mission_control)
-        {:ok, _external} = MissionTabs.open_tab("external-1", :external, url: url)
-        {:ok, _internal} = MissionTabs.open_tab("internal", :internal, url: url)
+        _external = ensure_tab("external-1", :external, url)
+        _internal = ensure_tab("internal", :internal, url)
         socket = assign(socket, mission_tabs: MissionTabs.tabs())
 
         socket
@@ -88,6 +88,17 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
       end
 
     {:ok, socket}
+  end
+
+  defp ensure_tab(id, kind, url) do
+    case MissionTabs.open_tab(id, kind, url: url) do
+      {:ok, tab} ->
+        tab
+
+      {:error, :kind_full} ->
+        MissionTabs.tabs()
+        |> Enum.find(fn tab -> tab.kind == kind end)
+    end
   end
 
   defp monitor_snapshot(assigns) do
@@ -496,12 +507,88 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
         event when event in [:start, :advance] ->
           deliver_heartbeat(socket, heartbeat)
 
+        event when event in [:pre_pause, :pre_stop] ->
+          socket
+          |> assign(
+            monitor_status: "Warning sent and recorded before the machine changes state"
+          )
+          |> push_event("monitor_send", %{text: heartbeat.message})
+
         :stop ->
-          assign(socket, heartbeat_active: socket.assigns.heartbeat_active and heartbeat.running)
+          socket
+          |> assign(
+            heartbeat_active: false,
+            monitor_status: "Heartbeat stopped; green start resumes from the same cycle"
+          )
+          |> push_event("monitor_send", %{text: heartbeat.message})
+
+        :pause ->
+          socket
+          |> cancel_timeout()
+          |> assign(
+            monitor_armed: false,
+            monitor_closed: true,
+            heartbeat_active: false,
+            monitor_status: "Heartbeat paused; green continue resumes from the same cycle"
+          )
+          |> push_event("monitor_send", %{text: heartbeat.message})
+
+        :emergency_stop ->
+          socket
+          |> cancel_timeout()
+          |> assign(
+            monitor_armed: false,
+            monitor_closed: true,
+            heartbeat_active: false,
+            monitor_status: "EMERGENCY STOP latched; reset is deliberate and separate from start"
+          )
+          |> push_event("monitor_send", %{text: heartbeat.message})
+
+        :emergency_reset_request ->
+          socket
+          |> assign(
+            heartbeat_active: false,
+            monitor_status: "SURE? Reset requested and recorded; stop still latched"
+          )
+          |> push_event("monitor_send", %{text: heartbeat.message})
+
+        :emergency_reset ->
+          socket
+          |> assign(
+            heartbeat_active: false,
+            monitor_status: "Emergency reset; machine stays stopped until the owner starts it"
+          )
+          |> push_event("monitor_send", %{text: heartbeat.message})
 
         _ ->
           socket
       end
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:mission_notice, notice, tab_notice}, socket) do
+    {:noreply,
+     assign(socket,
+       mission_tabs: MissionTabs.tabs(),
+       monitor_status:
+         "#{notice.kind} recorded for #{tab_notice.external_recipients} external and " <>
+           "#{tab_notice.internal_recipients} internal tab(s) on one core"
+     )}
+  end
+
+  def handle_info({:emergency_stop, notice}, socket) do
+    socket =
+      socket
+      |> cancel_timeout()
+      |> assign(
+        mission_tabs: MissionTabs.tabs(),
+        monitor_armed: false,
+        monitor_closed: true,
+        heartbeat_active: false,
+        monitor_status:
+          "EMERGENCY STOP sent to #{notice.external_recipients} external and #{notice.internal_recipients} internal tab(s) on one core"
+      )
 
     {:noreply, socket}
   end

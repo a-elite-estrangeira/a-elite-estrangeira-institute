@@ -10,7 +10,11 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
   @surface_actions ["configure", "arm", "stop", "next_question"]
   @tab_actions ["open_tab", "close_tab", "relay", "ping_pong"]
   @heartbeat_actions [
+    "emergency_stop",
+    "emergency_reset_request",
+    "emergency_reset",
     "heartbeat_start",
+    "heartbeat_pause",
     "heartbeat_stop",
     "heartbeat_tick",
     "heartbeat_run_ring",
@@ -46,14 +50,45 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
 
   def run_action(conn, %{"action" => action} = params)
       when action in @heartbeat_actions do
+    before_seq = MissionHeartbeat.status().message_seq
+
     heartbeat =
       case action do
+        "emergency_stop" -> MissionHeartbeat.emergency_stop(source(params))
+        "emergency_reset_request" -> MissionHeartbeat.emergency_reset_request(source(params))
+        "emergency_reset" -> MissionHeartbeat.emergency_reset(source(params))
         "heartbeat_start" -> MissionHeartbeat.start()
+        "heartbeat_pause" -> MissionHeartbeat.pause()
         "heartbeat_stop" -> MissionHeartbeat.stop()
         "heartbeat_tick" -> MissionHeartbeat.tick()
         "heartbeat_run_ring" -> MissionHeartbeat.run_ring()
         "heartbeat_run_to_ring" -> MissionHeartbeat.run_to_ring(target_ring(params))
       end
+
+    notices =
+      heartbeat.notices
+      |> Enum.filter(&(&1.seq > before_seq))
+      |> Enum.map(fn notice ->
+        {:ok, tab_notice} = MissionTabs.broadcast_notice(notice.kind, notice.message)
+
+        Phoenix.PubSub.broadcast(
+          AEliteEstrangeira.PubSub,
+          "mission-control-backend",
+          {:mission_notice, notice, tab_notice}
+        )
+
+        if notice.kind == "emergency_stop" do
+          Phoenix.PubSub.broadcast(
+            AEliteEstrangeira.PubSub,
+            "mission-control-backend",
+            {:emergency_stop, tab_notice}
+          )
+        end
+
+        tab_notice
+      end)
+
+    emergency = List.last(notices)
 
     conn
     |> put_status(202)
@@ -61,6 +96,8 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
       action: action,
       state: "accepted",
       heartbeat: heartbeat,
+      emergency: emergency,
+      notices: notices,
       overview: overview(params)
     })
   end
@@ -197,6 +234,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
       heartbeat: MissionHeartbeat.status(),
       actions: @actions
     }
+  end
+
+  defp source(params) do
+    case params["source"] do
+      source when source in ["ask_ai", "mission_control", "api", "owner"] -> source
+      _ -> "owner"
+    end
   end
 
   defp parse_dimension(value, default) do

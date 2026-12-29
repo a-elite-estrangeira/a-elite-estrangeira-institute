@@ -48,3 +48,54 @@ Heartbeat: what to check periodically.
   rotation declares clean. Arms stay read-only, improvement
   is the declared exception, and the owner approves anything
   irreversible and every publish.
+- The mission tabs launch together when the institute starts:
+  four external tabs and one internal tab are registered on the
+  one core at boot, before any surface opens, declared by
+  launched_on_boot with external and internal counts.
+- Emergency stop is industrial and latching. The red stop button in
+  the Ask AI header is idle and disabled while nothing is running and activates by
+  itself when a run is happening, heartbeat or panel work, showing
+  the cycle it would stop; active, one press on the round red button first sends and records a pre-stop warning output naming the ring, piston, cycle, path and station held, then latches: it cancels
+  the work in the panel, stops the heartbeat at once, disarms the
+  mission monitor, and records the same stop notice for every open
+  tab on the one core, at most four external and one internal, with
+  recipients declared by kind and slot. While latched, start, tick,
+  ring run and bounded run advance nothing, no code improvement
+  runs, and closing and reopening the application does not resume
+  the machine: the latch is written in the scanner state and
+  survives restart, unlike a plain close, which pauses and
+  resumes. Reset is a deliberate second act, separate from start,
+  and reset never restarts the machine; after reset it stays
+  stopped until the owner starts it again. The stop message ends
+  with the stop marker, never the continue marker.
+  Pressing the active stop swaps the content below the Ask AI
+  header for an emergency panel: alarm banner first, one central
+  red stop button, first-out source and time, ring and cycle, the
+  external four and internal one tab slots with the stop notice
+  recorded per slot, and the safe-state checklist. Acknowledge
+  silences the alarm only and never clears the latch; reset is
+  two outputs: the first press sends and records a SURE? request
+  while the stop stays latched, the second press sends and
+  records the reset confirmation and never restarts; returning to chat hides the panel and changes nothing
+  latched.
+
+  The emergency panel carries three round controls side by side,
+  green, yellow and red. Green continue/start resumes a paused
+  machine from the same ring, piston and cycle, or starts a stopped
+  one, and never overrides a latched stop. Yellow pause holds a
+  running machine at its place without latching: no piston advances
+  and no code improves while paused, the pause is written in the
+  scanner state and survives closing and reopening; a pre-pause
+  warning output naming the place held is sent and recorded
+  before the pause, then the pause message ends with the pause
+  marker. A plain stop does the same: pre-stop warning first,
+  stopped message second. Every warning and confirmation is a
+  recorded notice with its own sequence, delivered to the
+  supervision conversation and recorded for the four external
+  and one internal tabs, so the run is never lost between
+  outputs. Red stop latches from running
+  or paused alike. While running, green is disabled as already
+  continuing and yellow is live; while paused, yellow is held and
+  green is live; while latched, green and yellow are dead until the
+  deliberate reset, and reset still never restarts by itself.
+  

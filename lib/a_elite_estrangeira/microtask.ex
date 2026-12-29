@@ -158,7 +158,9 @@ defmodule AEliteEstrangeira.Microtask do
   defp sense("disseminate_tabs") do
     snapshot = MissionTabs.snapshot()
 
-    "mission tabs: #{length(snapshot.tabs)} open on one core, " <>
+    "mission tabs: #{length(snapshot.tabs)} open on one core " <>
+      "(#{snapshot.external_count} external, #{snapshot.internal_count} internal, " <>
+      "launched_on_boot #{snapshot.launched_on_boot}), " <>
       "#{length(snapshot.hops)} hops relayed, dance phase declared per tab"
   end
 end

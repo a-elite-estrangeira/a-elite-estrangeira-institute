@@ -155,6 +155,52 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
     assert js =~ "data-microtask-lessons"
     assert js =~ "window.__microtaskStats"
     assert js =~ "window.__microtaskLessons"
+    assert panel =~ "data-emergency-stop"
+    assert panel =~ "Emergency stop"
+    assert js =~ "window.__emergencyStop"
+    assert js =~ "window.__emergencyReset"
+    assert js =~ "emergency_stop"
+    assert js =~ "Reset never restarts the machine"
+    assert panel =~ "data-ask-ai-actions"
+    assert panel =~ "data-close-chat"
+    assert panel =~ ~s|data-emergency-state="idle"|
+    assert js =~ "emergencySomethingHappening"
+    assert js =~ "IDLE - GREEN STARTS, YELLOW PAUSES A RUN, RED LATCHES STOP"
+    assert js =~ "data-heartbeat-continue"
+    assert js =~ "data-heartbeat-pause"
+    assert js =~ "heartbeat_pause"
+    assert js =~ "PAUSED - YELLOW HOLD, GREEN CONTINUES FROM HERE"
+    assert js =~ "window.__heartbeatPause"
+    assert js =~ "window.__heartbeatContinue"
+    assert js =~ "setInterval(refreshEmergencyStop, 5000)"
+    assert js =~ "data-emergency-hmi"
+    assert js =~ "data-emergency-central"
+    assert js =~ "ALARM - EMERGENCY STOP LATCHED"
+    assert js =~ "EXTERNAL "
+    assert js =~ "INTERNAL "
+    assert js =~ "Acknowledge silences the alarm only"
+    assert js =~ "window.__emergencyHmi"
+    assert js =~ "data-emergency-options"
+    assert js =~ "emergencyOptionsHost"
+    assert js =~ "max-height:46vh"
+    assert js =~ "white-space:normal"
+    assert js =~ "EMERGENCY STOP REQUESTED"
+    assert js =~ "Opens inside Ask AI; the round button inside latches it stopped"
+    assert js =~ "Round red emergency button: warning output is sent and recorded first"
+    assert js =~ "emergency_reset_request"
+    assert js =~ "SURE? RESET REQUESTED AND RECORDED"
+    assert js =~ "window.__emergencyResetRequest"
+    assert js =~ "border-radius:50%"
+    assert js =~ "RUNNING - GREEN CONTINUING, YELLOW PAUSES, RED LATCHES STOP"
+    assert panel =~ "the round button inside latches the machine stopped"
+    assert js =~ "var currentPanel = getChatPanel();"
+    assert js =~ ~s|querySelector("button[data-emergency-stop]")|
+    refute js =~ ~s|querySelector("[data-emergency-stop]")|
+    assert panel =~ ~s|data-emergency-options=""|
+    refute js =~ "[data-ask-ai-models]\", '[role=\"log\"]'"
+    {stop_at, _} = :binary.match(panel, "data-emergency-stop")
+    {close_at, _} = :binary.match(panel, "data-close-chat")
+    assert stop_at < close_at
     assert js =~ "window.__microtaskRank"
     assert js =~ "effectiveBudgetMs"
     assert js =~ "never predicted warm until a run "
@@ -389,5 +435,13 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
     assert account =~ ~s|"X-CSRF-Token"|
     refute account =~ "EliteAccount"
     refute account =~ "X-Elite-CSRF"
+  end
+
+  test "ask ai header has no book or telegram toggle and close stays last" do
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/browser_opener.js")
+    assert js =~ "headerRemoveBookAndTelegram"
+    assert js =~ ~s|querySelectorAll("[data-book-run-toggle], [data-telegram-toggle]")|
+    refute js =~ "bookEnsureToggle(panel)\n    telegramEnsureToggle(panel)"
+    assert js =~ "actions.appendChild(close)"
   end
 end

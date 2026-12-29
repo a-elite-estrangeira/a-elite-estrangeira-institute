@@ -45,7 +45,7 @@
               </div>
             </div>
           </div>
-          <div class="flex shrink-0 items-center" style="gap:4px">
+          <div class="flex shrink-0 items-center" style="gap:4px" data-ask-ai-actions="">
             <button type="button" aria-label="Saved events" title="Saved events" data-mission-events class="flex items-center justify-center rounded-md bg-transparent font-medium cursor-pointer hover:!bg-gray-alpha-100" style="width:32px;height:32px;padding:0;font-size:14px;color:inherit"><svg viewbox="0 0 16 16" height="16" width="16" aria-hidden="true"><path fill="currentColor" d="M2 3.25A.75.75 0 0 1 2.75 2.5h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 3.25Zm0 4.5a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 7.75Zm0 4.5a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 12.25Z"></path></svg></button>
             <button
               type="button"
@@ -70,8 +70,19 @@
             </button>
             <button
               type="button"
+              aria-label="Emergency stop"
+              aria-pressed="false"
+              title="Emergency stop panel: opens inside Ask AI; the round button inside latches the machine stopped."
+              data-emergency-stop=""
+              data-emergency-state="idle"
+              class="flex items-center justify-center cursor-pointer"
+              style="width:32px;height:32px;padding:0;font-size:9px;font-weight:700;letter-spacing:.04em;color:#fff;background:#b91c1c;border:2px solid #7f1d1d;clip-path:polygon(30% 0,70% 0,100% 30%,100% 70%,70% 100%,30% 100%,0 70%,0 30%)"
+            >STOP</button>
+            <button
+              type="button"
               aria-label="Close chat"
               title="Close Chat"
+              data-close-chat=""
               class="flex items-center justify-center rounded-md bg-transparent font-medium cursor-pointer hover:!bg-gray-alpha-100"
               style="width:32px;height:32px;padding:0;font-size:14px;color:inherit"
             >
@@ -100,7 +111,7 @@
         </div>
         
         <div>
-          <div class="px-4 pt-4 pb-2">
+          <div class="px-4 pt-4 pb-2" data-emergency-options="">
             <div
               class="inline-22 relative overflow-hidden w-full overflow-x-auto whitespace-nowrap"
               dir="ltr"

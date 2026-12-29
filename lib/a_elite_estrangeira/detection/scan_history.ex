@@ -116,7 +116,6 @@ defmodule AEliteEstrangeira.Detection.ScanHistory do
     Keyword.get(opts, :enabled, DatabaseBoot.configured?())
   end
 
-
   defp detection_row(row) do
     %{
       category: DetectionLifecycle.normalize_type(Map.get(row, :type)),

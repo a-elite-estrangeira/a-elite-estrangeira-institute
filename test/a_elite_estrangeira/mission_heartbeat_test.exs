@@ -228,6 +228,196 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     assert status.last_report.path.specialization_station == 3
   end
 
+  test "emergency stop latches, blocks every advance, reset never restarts" do
+    server = start_heartbeat(autostart: true)
+    MissionHeartbeat.tick(server)
+    status = MissionHeartbeat.emergency_stop("ask_ai", server)
+    assert status.state == "emergency_stopped"
+    assert status.running == false
+    assert status.emergency.latched
+    assert status.emergency.source == "ask_ai"
+    assert status.emergency.count == 1
+    assert status.message =~ "EMERGENCY STOP latched by ask_ai"
+    assert String.ends_with?(status.message, "[STOP].")
+    cycles = status.cycles
+
+    for status <- [
+          MissionHeartbeat.start(server),
+          MissionHeartbeat.tick(server),
+          MissionHeartbeat.run_ring(server),
+          MissionHeartbeat.run_to_ring(99, server)
+        ] do
+      assert status.state == "emergency_stopped"
+      assert status.running == false
+      assert status.cycles == cycles
+    end
+
+    status = MissionHeartbeat.emergency_stop("ask_ai", server)
+    assert status.emergency.count == 1
+
+    assert Enum.map(status.notices, & &1.kind) == ["pre_stop", "emergency_stop"]
+    assert hd(status.notices).message =~ "PRE-STOP WARNING"
+    assert String.ends_with?(hd(status.notices).message, "[PRE-STOP].")
+    assert List.last(status.notices).seq == hd(status.notices).seq + 1
+
+    status = MissionHeartbeat.emergency_reset_request("ask_ai", server)
+    assert status.state == "emergency_stopped"
+    assert status.emergency.latched
+    assert status.emergency.reset_pending
+    assert status.message =~ "SURE?"
+    assert String.ends_with?(status.message, "[SURE?].")
+    assert List.last(status.notices).kind == "emergency_reset_request"
+
+    status = MissionHeartbeat.emergency_reset("ask_ai", server)
+    assert status.state == "stopped"
+    assert status.running == false
+    assert status.emergency.latched == false
+    assert status.emergency.reset_pending == false
+    assert String.ends_with?(status.message, "[RESET].")
+
+    assert Enum.map(status.notices, & &1.kind) == [
+             "pre_stop",
+             "emergency_stop",
+             "emergency_reset_request",
+             "emergency_reset"
+           ]
+
+    assert MissionHeartbeat.start(server).running
+  end
+
+  test "yellow pause holds place without latching, green continue resumes same cycle" do
+    server = start_heartbeat(autostart: true)
+    MissionHeartbeat.tick(server)
+    status = MissionHeartbeat.pause(server)
+    assert status.state == "paused"
+    assert status.paused
+    assert status.running == false
+    assert status.emergency.latched == false
+    assert status.cycles == 1
+    assert String.ends_with?(status.message, "[PAUSE].")
+    assert Enum.map(status.notices, & &1.kind) == ["pre_pause", "pause"]
+    assert hd(status.notices).message =~ "PRE-PAUSE WARNING"
+    assert String.ends_with?(hd(status.notices).message, "[PRE-PAUSE].")
+    assert List.last(status.notices).seq == hd(status.notices).seq + 1
+
+    for status <- [
+          MissionHeartbeat.tick(server),
+          MissionHeartbeat.run_ring(server),
+          MissionHeartbeat.run_to_ring(99, server),
+          MissionHeartbeat.pause(server)
+        ] do
+      assert status.state == "paused"
+      assert status.cycles == 1
+    end
+
+    status = MissionHeartbeat.start(server)
+    assert status.state == "running"
+    assert status.paused == false
+    assert status.running
+    assert status.message =~ "resumed"
+    assert MissionHeartbeat.tick(server).cycles == 2
+  end
+
+  test "pause survives restart, red stop latches from paused, green never overrides latch" do
+    root =
+      Path.join(
+        System.tmp_dir!(),
+        "mission-heartbeat-pause-#{System.unique_integer([:positive])}"
+      )
+
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    server = start_heartbeat(root: root, persist: true, autostart: true)
+    MissionHeartbeat.tick(server)
+    MissionHeartbeat.pause(server)
+
+    resumed = start_heartbeat(root: root, persist: true, autostart: true)
+    status = MissionHeartbeat.status(resumed)
+    assert status.state == "paused"
+    assert status.running == false
+    assert status.cycles == 1
+    assert MissionHeartbeat.tick(resumed).cycles == 1
+
+    status = MissionHeartbeat.emergency_stop("ask_ai", resumed)
+    assert status.state == "emergency_stopped"
+    assert status.paused == false
+    assert MissionHeartbeat.start(resumed).state == "emergency_stopped"
+  end
+
+  test "latched emergency stop survives restart and does not resume by itself" do
+    root =
+      Path.join(
+        System.tmp_dir!(),
+        "mission-heartbeat-estop-#{System.unique_integer([:positive])}"
+      )
+
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    server = start_heartbeat(root: root, persist: true, autostart: true)
+    MissionHeartbeat.tick(server)
+    MissionHeartbeat.emergency_stop("ask_ai", server)
+
+    resumed = start_heartbeat(root: root, persist: true, autostart: true)
+    status = MissionHeartbeat.status(resumed)
+    assert status.state == "emergency_stopped"
+    assert status.running == false
+    assert status.emergency.latched
+    assert status.cycles == 1
+    assert MissionHeartbeat.tick(resumed).cycles == 1
+  end
+
+  test "pause, plain stop and SURE reset each send two ordered outputs" do
+    Phoenix.PubSub.subscribe(AEliteEstrangeira.PubSub, "mission-control-backend")
+    server = start_heartbeat(autostart: true)
+    MissionHeartbeat.tick(server)
+
+    MissionHeartbeat.pause(server)
+    assert_receive {:mission_heartbeat, %{message: pre_pause}, :pre_pause}
+    assert pre_pause =~ "PRE-PAUSE WARNING"
+    assert_receive {:mission_heartbeat, %{message: paused}, :pause}
+    assert String.ends_with?(paused, "[PAUSE].")
+
+    MissionHeartbeat.start(server)
+    assert_receive {:mission_heartbeat, _started, :start}
+
+    status = MissionHeartbeat.stop(server)
+    assert_receive {:mission_heartbeat, %{message: pre_stop}, :pre_stop}
+    assert pre_stop =~ "PRE-STOP WARNING"
+    assert_receive {:mission_heartbeat, %{message: stopped}, :stop}
+    assert String.ends_with?(stopped, "[STOP].")
+    assert Enum.map(status.notices, & &1.kind) == ["pre_pause", "pause", "pre_stop", "stop"]
+  end
+
+  test "direct reset still sends SURE first and reset second, recorded across restart" do
+    root =
+      Path.join(System.tmp_dir!(), "mission-heartbeat-sure-#{System.unique_integer([:positive])}")
+
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    server = start_heartbeat(root: root, persist: true, autostart: true)
+    MissionHeartbeat.tick(server)
+    MissionHeartbeat.emergency_stop("ask_ai", server)
+    status = MissionHeartbeat.emergency_reset_request("ask_ai", server)
+    assert status.emergency.reset_pending
+
+    resumed = start_heartbeat(root: root, persist: true, autostart: true)
+    status = MissionHeartbeat.status(resumed)
+    assert status.emergency.latched
+    assert status.emergency.reset_pending
+    assert Enum.map(status.notices, & &1.kind) == [
+             "pre_stop",
+             "emergency_stop",
+             "emergency_reset_request"
+           ]
+
+    status = MissionHeartbeat.emergency_reset("ask_ai", resumed)
+    assert status.emergency.latched == false
+    assert List.last(status.notices).kind == "emergency_reset"
+  end
+
   test "mission-heartbeat definition exists, slug-named, composed of catalog arms" do
     root = SkeletonStore.root()
     assert root
