@@ -1,8 +1,8 @@
 # Brazil
 
-Brazil is the home version, and its declaration is the reference the others are measured against. The institute ships one core and a declared version per country — the same engine, with capabilities switched on or off by declaration so the program is regular in each place it runs — rather than one build hoped to fit every jurisdiction.
+Brazil is one declared version among the others, with no home privilege and no standing as the reference the others are measured against. The institute ships one core and a declared version per country — the same engine, with capabilities switched on or off by declaration so the program is regular in each place it runs — rather than one build hoped to fit every jurisdiction. This declaration is prepared for an intended conversation with Morningstar, the operator of Intelligence X; that intention claims no partnership, endorsement, authorisation or operating relationship, none of which exists in this declaration.
 
-Confidence is high in the declaration model and in the basis, purpose and rights structure stated below, because this is the home version the others are measured against. The gaps are the verification items named below — incident communication mechanics, sector rules and officer duty per engagement, and transfer rules per destination — which must be confirmed against current guidance before operating, not assumed from this declaration.
+Confidence is high in the declaration model and in the basis, purpose and rights structure stated below, on the same terms as every other written declaration. The gaps are the verification items named below — incident communication mechanics, sector rules and officer duty per engagement, and transfer rules per destination — which must be confirmed against current guidance before operating, not assumed from this declaration. The intended Morningstar conversation is likewise a gap to close by contact and agreement, not a relationship this document can assert.
 
 ## Allowed
 
@@ -44,10 +44,10 @@ WhatsApp in the code is simulated and sends nothing; no messaging capability is 
 
 ## Benefit
 
-Home jurisdiction is the benefit no other version can copy.
+Equal standing is the benefit this version carries: Brazil is assessed by its own law, neither privileged as home nor subordinated to another declaration.
 
-- The owner, the operation and the product share one legal language, one regulator and one court system. Incident, contract and client questions are answered where the work actually happens.
 - A legal-basis model wider than consent alone lets security work run on legitimate interest and legal obligation where consent would be the wrong instrument, provided the balancing is recorded.
+- The declaration is written to be presented as it stands in the intended Morningstar conversation: capabilities, allowed and denied sides, custody and verification gaps are stated before any relationship is discussed, so the conversation starts from the record rather than from a claim.
 
 ## Burden
 

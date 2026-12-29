@@ -6,7 +6,7 @@ High confidence in the declared status and in the linked declaration as the gove
 
 ## State
 
-Status: declared. Brazil home version, written in full: [../brazil.md](../brazil.md). Capability switches for this country are governed by that declaration.
+Status: declared. Brazil is one declared version among the others, with no home privilege, written in full: [../brazil.md](../brazil.md). Capability switches for this country are governed by that declaration, which is prepared for an intended conversation with Morningstar, the operator of Intelligence X, without claiming a partnership or operating relationship.
 
 ## Before operating
 
