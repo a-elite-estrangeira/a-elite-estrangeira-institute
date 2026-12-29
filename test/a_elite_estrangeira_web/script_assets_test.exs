@@ -107,7 +107,9 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
   end
 
   test "ask ai formats markdown, keeps past chats selector on top and spy out of the header" do
-    js = File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai.js")
+    js =
+      File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai_markdown.js") <>
+        File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai.js")
 
     panel =
       File.read!("lib/a_elite_estrangeira_web/components/site_layout/ask_ai_panel.html.heex")
