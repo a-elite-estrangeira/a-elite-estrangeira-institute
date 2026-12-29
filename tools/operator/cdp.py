@@ -88,7 +88,6 @@ COMMANDS = {
 }
 
 
-
 _LAZY_EXPORTS = {
     "ARIA_ROLES": "web_surface",
     "HEAL_IMAGE_THRESHOLD": "image_template",
@@ -469,6 +468,16 @@ def _validate_screenshot_path(path: str) -> str:
     return path
 
 
+def _decode_base64_json(command: str, value: str,
+                        limit: int = MAX_EXPRESSION_CHARS):
+    _check_text_arg(command + " argument", value, limit)
+    try:
+        return json.loads(base64.b64decode(
+            value, validate=True).decode("utf-8"))
+    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"{command} argument is not base64 JSON: {exc}")
+
+
 def _validate_args(command: str, args: list) -> dict:
     lo, hi = COMMANDS[command]
     if not lo <= len(args) <= hi:
@@ -482,13 +491,7 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError("value longer than 4096 chars or contains NUL")
         parsed["value"] = args[1]
     elif command == "resume_swap":
-        _check_text_arg("resume_swap argument", args[0],
-                        MAX_EXPRESSION_CHARS)
-        try:
-            payload = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-            raise ValueError(f"resume_swap argument is not base64 JSON: {exc}")
+        payload = _decode_base64_json(command, args[0])
         files = payload.get("files") if isinstance(payload, dict) else None
         if not isinstance(files, list) or not 1 <= len(files) <= 8 \
                 or not all(isinstance(item, str) and item.strip()
@@ -502,56 +505,20 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError("resume_swap method must be dialog or drop")
         parsed["method"] = method
     elif command == "job_search":
-        _check_text_arg("job_search argument", args[0],
-                        MAX_EXPRESSION_CHARS)
-        try:
-            payload = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-            raise ValueError(f"job_search argument is not base64 JSON: {exc}")
+        payload = _decode_base64_json(command, args[0])
         parsed["job_search"] = validate_job_search(payload)
     elif command == "dwb_scan_history":
-        _check_text_arg("dwb_scan_history argument", args[0],
-                        MAX_EXPRESSION_CHARS)
-        try:
-            payload = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-            raise ValueError(f"dwb_scan_history argument is not base64 JSON: {exc}")
+        payload = _decode_base64_json(command, args[0])
         parsed["dwb_scan_history"] = validate_dwb_scan_history(payload)
     elif command == "security_kpi_event":
-        _check_text_arg("security_kpi_event argument", args[0],
-                        MAX_EXPRESSION_CHARS)
-        try:
-            payload = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-            raise ValueError(
-                f"security_kpi_event argument is not base64 JSON: {exc}")
+        payload = _decode_base64_json(command, args[0])
         parsed["security_kpi_event"] = validate_security_kpi_event(payload)
     elif command == "log_event":
-        _check_text_arg("log_event argument", args[0],
-                        MAX_EXPRESSION_CHARS)
-        try:
-            payload = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError,
-                ValueError) as exc:
-            raise ValueError(
-                f"log_event argument is not base64 JSON: {exc}")
+        payload = _decode_base64_json(command, args[0])
         parsed["log_event"] = validate_log_event(payload)
     elif command in ("database_status", "database_start"):
-        payload = {}
-        if args:
-            _check_text_arg(command + " argument", args[0],
-                            MAX_EXPRESSION_CHARS)
-            try:
-                payload = json.loads(base64.b64decode(
-                    args[0], validate=True).decode("utf-8"))
-            except (binascii.Error, UnicodeDecodeError,
-                    ValueError) as exc:
-                raise ValueError(
-                    f"{command} argument is not base64 JSON: {exc}")
+        payload = (_decode_base64_json(command, args[0])
+                   if args else {})
         parsed["database_boot"] = validate_database_boot(payload)
     if command in ("find", "act", "path", "heal"):
         parsed["role"] = _check_text_arg("role", args[0], 100)
@@ -566,21 +533,12 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError(f"record seconds out of range 1-600: {args[0]!r}")
         parsed["seconds"] = seconds
     elif command == "surface_run":
-        _check_text_arg("surface_run argument", args[0],
-                        MAX_EXPRESSION_CHARS * 2)
-        try:
-            parsed["steps"] = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-            raise ValueError(f"surface_run argument is not base64 JSON: {exc}")
+        parsed["steps"] = _decode_base64_json(
+            command, args[0], MAX_EXPRESSION_CHARS * 2)
         _validate_surface_steps(parsed["steps"])
     elif command == "replay64":
-        _check_text_arg("replay64 argument", args[0], MAX_EXPRESSION_CHARS * 2)
-        try:
-            parsed["steps"] = json.loads(base64.b64decode(
-                args[0], validate=True).decode("utf-8"))
-        except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
-            raise ValueError(f"replay64 argument is not base64 JSON: {exc}")
+        parsed["steps"] = _decode_base64_json(
+            command, args[0], MAX_EXPRESSION_CHARS * 2)
         if not isinstance(parsed["steps"], list) or len(parsed["steps"]) > 200:
             raise ValueError("replay64 steps must be a list of at most 200")
     elif command == "watch":
@@ -644,18 +602,6 @@ def _validate_args(command: str, args: list) -> dict:
         parsed["selector"] = _check_text_arg("selector", args[0],
                                              MAX_SELECTOR_CHARS)
     return parsed
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def job_search(payload, **kwargs):

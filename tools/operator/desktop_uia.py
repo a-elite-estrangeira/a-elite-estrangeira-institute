@@ -1649,5 +1649,3 @@ def desktop(mode, text="", runner=None, cache_path=None, value=None,
     phases.record("Dissemination", True, "attempt limit reached")
     return {"ok": False, "error": last_error, "attempts": attempts,
             "phases": phases.as_list()}
-
-
