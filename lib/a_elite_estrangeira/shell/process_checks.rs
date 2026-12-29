@@ -3,7 +3,7 @@ use std::collections::HashSet;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
-use crate::shell::classification::*;
+use crate::shell::hardware_identity::{to_wide, wide_to_string};
 #[cfg(windows)]
 use crate::shell::constants::*;
 #[cfg(windows)]
