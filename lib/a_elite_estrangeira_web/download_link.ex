@@ -8,7 +8,7 @@ defmodule AEliteEstrangeiraWeb.DownloadLink do
   }
 
   def safe_filename?(filename) when is_binary(filename) do
-    String.length(filename) > 0 and
+    filename != "" and
       Path.extname(filename) in Map.keys(@mime) and
       not String.contains?(filename, ["/", "\\", ".."])
   end

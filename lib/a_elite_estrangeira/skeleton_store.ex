@@ -106,7 +106,7 @@ defmodule AEliteEstrangeira.SkeletonStore do
           end
         end)
 
-      removed = path != nil and File.rm(path) == :ok
+      removed = not is_nil(path) and File.rm(path) == :ok
       {:ok, %{removed: removed}}
     end
   end

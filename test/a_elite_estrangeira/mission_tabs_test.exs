@@ -183,6 +183,16 @@ defmodule AEliteEstrangeira.MissionTabsTest do
     end
   end
 
+  test "emergency notice is recorded for every tab on the one core", %{server: server} do
+    open_five(server)
+    assert {:ok, notice} = MissionTabs.broadcast_emergency("EMERGENCY STOP", server: server)
+    assert notice.external_recipients == 4
+    assert notice.internal_recipients == 1
+    assert length(notice.recipients) == 5
+    assert Enum.all?(notice.recipients, &(&1.delivery == "stop_notice_recorded_for_tab"))
+    assert MissionTabs.snapshot(server: server).emergency.seq == notice.seq
+  end
+
   test "snapshot carries tabs, layout, dance and hops from the one core", %{server: server} do
     open_five(server)
     {:ok, _hop} = MissionTabs.relay("external-1", "internal", "hello", server: server, now_ms: 0)

@@ -145,7 +145,7 @@ defmodule AEliteEstrangeira.Detection.SiemDispatcher do
       |> Enum.filter(fn alert ->
         Map.get(@severity_rank, alert.severity, 0) >= min_rank and
           alert.state not in @closed_states and
-          not (alert.acknowledged_at != nil and alert.severity != "critical")
+          not (not is_nil(alert.acknowledged_at) and alert.severity != "critical")
       end)
       |> Enum.uniq_by(fn alert ->
         {AEliteEstrangeira.Detection.DetectionLifecycle.normalize_type(alert.type),

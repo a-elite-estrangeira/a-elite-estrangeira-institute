@@ -65,10 +65,12 @@ class DatabaseBootTests(unittest.TestCase):
     def test_schema_statements_cover_all_stations_idempotent(self):
         script, tables = cdp._database_schema_statements()
         self.assertIsNotNone(script)
-        self.assertEqual(len(tables), 24)
+        self.assertEqual(len(tables), 32)
         for name in ("job_application", "profile_answer",
                      "navigation_event", "institute_log_event",
-                     "security_kpi_event", "dwb_scan", "course_page"):
+                     "security_kpi_event", "dwb_scan", "course_page",
+                     "course_page_content", "knowledge_term",
+                     "knowledge_page_vector"):
             self.assertIn(name, tables)
         self.assertNotIn("CREATE TABLE job_", script.replace(
             "CREATE TABLE IF NOT EXISTS job_", ""))
@@ -95,9 +97,9 @@ class DatabaseBootTests(unittest.TestCase):
                 cdp._database_schema_statements()[1]]]
             result = cdp._database_ensure_schema()
         self.assertTrue(result["ok"])
-        self.assertEqual(result["tables_expected"], 24)
-        self.assertEqual(result["tables_present"], 24)
-        self.assertEqual(len(result["created"]), 24)
+        self.assertEqual(result["tables_expected"], 32)
+        self.assertEqual(result["tables_present"], 32)
+        self.assertEqual(len(result["created"]), 32)
         self.assertEqual(result["missing"], [])
 
     def test_tunnel_records_action_without_element_text(self):

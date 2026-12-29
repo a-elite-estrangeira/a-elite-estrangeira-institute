@@ -45,6 +45,12 @@ defmodule AEliteEstrangeira.MissionTabs do
 
   def hops(opts \\ []), do: GenServer.call(server(opts), :hops)
 
+  def broadcast_emergency(text, opts \\ []) when is_binary(text) do
+    GenServer.call(server(opts), {:broadcast_emergency, text, opts})
+  end
+
+  def emergency(opts \\ []), do: GenServer.call(server(opts), :emergency)
+
   def snapshot(opts \\ []) do
     tabs = tabs(opts)
     now_ms = Keyword.get(opts, :now_ms, System.monotonic_time(:millisecond))
@@ -59,7 +65,8 @@ defmodule AEliteEstrangeira.MissionTabs do
       tabs: tabs,
       layout: layout_cells(tabs, width, height),
       dance: dance(tabs, now_ms),
-      hops: hops(opts)
+      hops: hops(opts),
+      emergency: emergency(opts)
     }
   end
 
@@ -95,7 +102,7 @@ defmodule AEliteEstrangeira.MissionTabs do
   end
 
   @impl true
-  def init(:ok), do: {:ok, %{tabs: %{}, hops: [], seq: 0}}
+  def init(:ok), do: {:ok, %{tabs: %{}, hops: [], seq: 0, emergency: nil}}
 
   @impl true
   def handle_call({:open_tab, id, kind, opts}, _from, state) do
@@ -156,6 +163,33 @@ defmodule AEliteEstrangeira.MissionTabs do
 
   def handle_call(:tabs, _from, state), do: {:reply, ordered_tabs(state.tabs), state}
   def handle_call(:hops, _from, state), do: {:reply, state.hops, state}
+  def handle_call(:emergency, _from, state), do: {:reply, state.emergency, state}
+
+  def handle_call({:broadcast_emergency, text, opts}, _from, state) do
+    tabs = ordered_tabs(state.tabs)
+    seq = state.seq + 1
+
+    recipients =
+      Enum.map(tabs, fn tab ->
+        %{id: tab.id, kind: tab.kind, slot: tab.slot, delivery: "stop_notice_recorded_for_tab"}
+      end)
+
+    emergency = %{
+      seq: seq,
+      text: text,
+      core: @core,
+      session: @session,
+      max_external: @max_external,
+      max_internal: @max_internal,
+      recipients: recipients,
+      external_recipients: Enum.count(recipients, &(&1.kind == :external)),
+      internal_recipients: Enum.count(recipients, &(&1.kind == :internal)),
+      at_ms: Keyword.get(opts, :now_ms, System.monotonic_time(:millisecond)),
+      wall: Keyword.get(opts, :wall, DateTime.utc_now() |> DateTime.to_iso8601())
+    }
+
+    {:reply, {:ok, emergency}, %{state | emergency: emergency, seq: seq}}
+  end
 
   def handle_call({:relay, from_id, to_id, text, opts}, _from, state) do
     case record_hop(state, from_id, to_id, text, opts) do
