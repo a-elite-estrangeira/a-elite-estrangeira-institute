@@ -67,10 +67,12 @@ defmodule AEliteEstrangeira.MixProject do
       "assets.build": [
         "compile",
         &clean_script_assets/1,
+        &copy_css_assets/1,
         "esbuild a_elite_estrangeira"
       ],
       "assets.deploy": [
         &clean_script_assets/1,
+        &copy_css_assets/1,
         "esbuild a_elite_estrangeira --minify"
       ],
       precommit: ["format", "compile --warnings-as-errors", "deps.unlock --unused", "test"]
@@ -81,5 +83,16 @@ defmodule AEliteEstrangeira.MixProject do
     target = Path.join(["priv", "static", "assets", "js"])
     File.rm_rf!(target)
     File.mkdir_p!(target)
+  end
+
+  defp copy_css_assets(_) do
+    source = Path.join(["assets", "css"])
+    target = Path.join(["priv", "static", "assets", "css"])
+    File.rm_rf!(target)
+    File.mkdir_p!(target)
+
+    for path <- Path.wildcard(Path.join(source, "*.css")) do
+      File.cp!(path, Path.join(target, Path.basename(path)))
+    end
   end
 end
