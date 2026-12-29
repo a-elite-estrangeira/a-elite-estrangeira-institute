@@ -82,7 +82,7 @@ COMMANDS = {
     "desktop_set": (2, 2), "resume_swap": (1, 1), "job_search": (1, 1),
     "dwb_scan_history": (1, 1), "security_kpi_event": (1, 1),
     "log_event": (1, 1),
-    "database_status": (0, 1), "database_start": (0, 1),
+    "database_status": (0, 1), "database_start": (0, 1), "knowledge_station": (1, 1),
     "surface_run": (1, 1),
     "heal_image": (1, 2),
 }
@@ -329,6 +329,11 @@ def database_status():
     return database_oracle.database_status()
 
 
+def knowledge_station(station, phase="collection"):
+    import database_oracle
+    return database_oracle.knowledge_station(station, phase)
+
+
 def database_start(timeout_s=240):
     import database_oracle
     return database_oracle.database_start(timeout_s)
@@ -516,6 +521,10 @@ def _validate_args(command: str, args: list) -> dict:
     elif command == "log_event":
         payload = _decode_base64_json(command, args[0])
         parsed["log_event"] = validate_log_event(payload)
+    elif command == "knowledge_station":
+        payload = _decode_base64_json(command, args[0])
+        import database_oracle
+        parsed["knowledge_station"] = database_oracle.validate_knowledge_station(payload)
     elif command in ("database_status", "database_start"):
         payload = (_decode_base64_json(command, args[0])
                    if args else {})
@@ -640,7 +649,7 @@ def main(argv: list | None = None) -> int:
                        "desktop_act", "desktop_set", "resume_swap",
                        "job_search", "dwb_scan_history",
                        "security_kpi_event", "log_event", "database_status",
-                       "database_start", "heal_image",
+                       "database_start", "knowledge_station", "heal_image",
                        "surface_run"):
             code = _dispatch(None, command, parsed, timeout)
         else:
@@ -957,6 +966,11 @@ def _dispatch(cdp, command, parsed, timeout):
         return 0 if result.get("ok") else 1
     elif command == "database_status":
         result = database_status()
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "knowledge_station":
+        payload = parsed["knowledge_station"]
+        result = knowledge_station(payload["station"], payload["phase"])
         emit(result)
         return 0 if result.get("ok") else 1
     elif command == "database_start":

@@ -84,7 +84,12 @@ folder per family and a short name that reflects the content:
 `hooks/definitions/microtask/` holds `open-ask-ai`, the institute
 pulse over every organ, the suspension check, the custody watch
 and the mission dissemination check; `hooks/definitions/surface/`
-holds the surface missions. A definition is known, to discover
+holds the surface missions; `hooks/definitions/magic/` holds the
+enchantment table and the ritual of destruction, compassion and
+lust: knowledge tests that complement the philosophy declared in
+the code of conduct, each judged by a rubric declared before
+generation. It is really magic, and nothing more is claimed. A
+definition is known, to discover
 and allowed in its own text, steps are arms, and the same
 surface-event path runs them in real time. An arm with
 parameters is refused; an arm outside the catalog is refused.
@@ -762,12 +767,35 @@ report only. One call seats a game, one call swaps to the next ready
 cartridge, and with auto-rotate on the cartridge swaps itself at the
 last pass of each path. Remove takes a cartridge out of the panel and
 keeps its file for restore; the engine cartridge never removes.
-Create writes a new knowledge-test game and seats it. Fusion combines
-exactly two ready cartridges into one new game: steps united, power
-computed from the parents' measured steps and cycles with a tier
-order increment, tier capped, training time declared as two thousand
-seconds per power point, excluded cartridges (fault, the engine
-itself) never fuse. Patches and definitions load in declared order;
-order is part of the machine. Evolution keeps the same shape: new
+Create writes a new knowledge-test game and seats it. Fusion is a
+chamber, not an instant sum: exactly two ready objective cartridges
+occupy its capacity of two, one fusion trains at a time, and the
+result is collected only when training is ready or the owner speeds
+it up. Each cartridge carries measured stats; its breeding order is
+its life divided by twenty, capped at 240, and tiers are the order
+bands 1-74, 75-149, 150-219 and 220-240. The target order is the
+parents' orders added, plus only the increment of a powerup level
+the owner chose (levels 1 to 6 cost 1, 2, 4, 8, 15 and 20 and add
+1, 2, 4, 8, 15 and 20), capped at 240. Training time is two
+thousand seconds per target-order point, declared with start and
+ready times; speedup cost is the remaining time in whole hours,
+rounded up. Excluded cartridges never fuse, with the reason
+declared: fault, the engine itself, chained, worker, listed, or
+already training. Fusion is universal, not a cartridge trick: one
+engine owns capacity, powerups, order, tier, training and speedup
+for every kind that carries measured life - cartridge, game,
+definition of any family, belonging part, resident, specialization
+station, surface and goal. Two parents of different kinds fuse by
+the same chamber and the same declared cost; the result keeps the
+family of its own kind, so there is no fusion folder to lose the
+origin in. The engine itself, chained, worker, listed, fault and
+training parents never fuse, whatever their kind. Definitions load
+in declared order, duplicates by name are removed keeping the
+first, and load order is part of the machine. The same declared
+shape covers the neighbouring mechanics: removed cartridges restore
+from their kept file, resources clamp at declared limits instead of
+going negative, timers run from persisted timestamps so a restart
+resumes the declared place, and research advances in measured steps
+with a verdict at the last pass. Evolution keeps the same shape: new
 definitions appear as new cartridges, new parts seat by the same
 swap, and the three buttons never grow a fourth.

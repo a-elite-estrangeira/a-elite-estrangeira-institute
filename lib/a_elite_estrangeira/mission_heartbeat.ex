@@ -6,6 +6,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   require Logger
 
   alias AEliteEstrangeira.CodeImprovement
+  alias AEliteEstrangeira.Fusion
   alias AEliteEstrangeira.FilesystemWatch
   alias AEliteEstrangeira.Microtask
 
@@ -42,6 +43,12 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   def pause(server \\ __MODULE__) do
     GenServer.call(server, :pause)
+  catch
+    :exit, _ -> absent()
+  end
+
+  def reset_cycles(source \\ "owner", server \\ __MODULE__) when is_binary(source) do
+    GenServer.call(server, {:reset_cycles, source})
   catch
     :exit, _ -> absent()
   end
@@ -122,9 +129,27 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     :exit, _ -> absent()
   end
 
-  def fuse_batteries(first, second, server \\ __MODULE__)
-      when is_binary(first) and is_binary(second) do
-    GenServer.call(server, {:fuse_batteries, first, second})
+  def fuse_batteries(first, second, powerup_level \\ 0, server \\ __MODULE__)
+
+  def fuse_batteries(first, second, server, __MODULE__) when is_atom(server) do
+    fuse_batteries(first, second, 0, server)
+  end
+
+  def fuse_batteries(first, second, powerup_level, server)
+      when is_binary(first) and is_binary(second) and is_integer(powerup_level) do
+    GenServer.call(server, {:fuse_batteries, first, second, powerup_level})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def fusion_speedup(name, server \\ __MODULE__) when is_binary(name) do
+    GenServer.call(server, {:fusion_speedup, name})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def collect_fusion(name, server \\ __MODULE__) when is_binary(name) do
+    GenServer.call(server, {:collect_fusion, name})
   catch
     :exit, _ -> absent()
   end
@@ -203,6 +228,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       current_game: nil,
       auto_rotate: false,
       removed_batteries: [],
+      fusion_chamber: fusion_chamber(%{}),
       metrics: empty_metrics(),
       error: "mission heartbeat not running"
     }
@@ -275,6 +301,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       current_event: nil,
       current_game: nil,
       auto_rotate: false,
+      fusion_chamber: nil,
       paused: false,
       paused_at: nil,
       error: nil
@@ -326,6 +353,71 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
     persist(state)
     broadcast(state, :start)
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:reset_cycles, source}, _from, state) do
+    state =
+      state
+      |> cancel()
+      |> Map.merge(%{
+        running: false,
+        ring: 0,
+        piston: 0,
+        cycles: 0,
+        history: [],
+        last_report: nil,
+        consecutive_errors: 0,
+        last_tick_at: nil,
+        message: nil,
+        message_seq: 0,
+        delivered_seq: 0,
+        acknowledged_seq: 0,
+        target_ring: nil,
+        ring_started_at: nil,
+        ring_started_mono: nil,
+        ring_arm_ms: 0,
+        ring_errors: 0,
+        ring_intervals: [],
+        ring_resumed: false,
+        ring_history: [],
+        last_piston_mono: nil,
+        message_generated_at: nil,
+        message_generated_mono: nil,
+        superseded_undelivered: 0,
+        superseded_unacknowledged: 0,
+        delivered_count: 0,
+        acknowledged_count: 0,
+        last_delivery_lag_ms: nil,
+        max_delivery_lag_ms: nil,
+        last_ack_lag_ms: nil,
+        max_ack_lag_ms: nil,
+        arm_stats: %{},
+        last_improvement: nil,
+        emergency_latched: false,
+        emergency_at: nil,
+        emergency_source: nil,
+        emergency_count: 0,
+        emergency_reset_pending: false,
+        emergency_reset_requested_at: nil,
+        emergency_reset_source: nil,
+        notices: [],
+        current_event: nil,
+        current_game: nil,
+        auto_rotate: false,
+        fusion_chamber: nil,
+        paused: false,
+        paused_at: nil,
+        error: nil
+      })
+      |> put_message(
+        "Cycles reset to zero by #{source}: ring 1, piston 1/#{length(Microtask.catalog())}, cycle 0, path 1 pass 1/10, specialization station 1/43.\nReply with a short judgment and end with exactly [CONTINUE].",
+        "cycles_reset",
+        source
+      )
+
+    persist(state)
+    broadcast(state, :cycles_reset)
     {:reply, public(state), state}
   end
 
@@ -880,15 +972,23 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     {:reply, public(state), state}
   end
 
-  def handle_call({:fuse_batteries, first, second}, _from, state) do
+  def handle_call({:fuse_batteries, first, second, powerup_level}, _from, state) do
+    powerup = Fusion.powerup(powerup_level)
+    increment = if powerup, do: powerup.order_increment, else: 0
+    cost = if powerup, do: powerup.cost, else: 0
+
     state =
       with true <- first != second,
+           true <- powerup_level == 0 or not is_nil(powerup),
+           nil <- active_fusion(state),
            %{} = a <- find_cartridge(state, first),
            %{} = b <- find_cartridge(state, second),
            true <- a.charge == 100 and b.charge == 100,
            false <- a.excluded_from_fusion or b.excluded_from_fusion do
-        increment = Enum.at([1, 2, 4, 8, 15, 20], min(a.tier, b.tier) - 1, 1)
-        power = min(240, a.power + b.power + increment)
+        target_order = min(240, a.breeding_order + b.breeding_order + increment)
+        training_seconds = Fusion.training_seconds(target_order)
+        started_at = DateTime.utc_now() |> DateTime.truncate(:second)
+        ready_at = DateTime.add(started_at, training_seconds, :second)
         name = fusion_name(state, first, second)
         steps = Enum.uniq(a.steps ++ b.steps)
 
@@ -896,29 +996,119 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           "name" => name,
           "family" => "game",
           "objective" =>
-            "Fusion game: #{first} and #{second} combined into one cartridge, power #{power}, tier #{tier(power)}, training #{2000 * power} seconds declared",
+            "Fusion objective: #{first} and #{second} combined in one chamber, target order #{target_order}, tier #{tier(target_order)}, training #{training_seconds} seconds declared",
           "known" =>
-            "Allowed exactly two ready cartridges fused into one; excluded cartridges never fuse; green continues, yellow pauses, red latches stop",
+            "Allowed exactly two ready objective cartridges in one chamber of capacity two; excluded cartridges never fuse; green continues, yellow pauses, red latches stop",
           "toDiscover" =>
-            "Whether the fused game keeps both parents' steps, holds its declared power, and swaps like any cartridge",
+            "Whether the fused objective keeps both parents' steps, reaches its target order, and is collected only when training is ready or sped up by the owner",
           "marker" => "[CONTINUE]",
           "maxCycles" => min(30, a.max_cycles + b.max_cycles),
           "surface" => Enum.map(steps, &%{"action" => &1}),
           "fusion" => %{
             "parents" => [first, second],
-            "power" => power,
-            "tier" => tier(power),
-            "training_seconds" => 2000 * power,
-            "order_increment" => increment
+            "parent_orders" => [a.breeding_order, b.breeding_order],
+            "power" => target_order,
+            "target_order" => target_order,
+            "tier" => tier(target_order),
+            "training_seconds" => training_seconds,
+            "powerup_level" => powerup_level,
+            "powerup_cost" => cost,
+            "order_increment" => increment,
+            "started_at" => DateTime.to_iso8601(started_at),
+            "ready_at" => DateTime.to_iso8601(ready_at),
+            "state" => "training"
           }
         }
 
         case write_definition(state, "game", name, definition) do
-          :ok -> seat_game(state, name, "owner", "game_fused")
-          _ -> state
+          :ok ->
+            chamber = %{
+              name: name,
+              parents: [first, second],
+              capacity: Fusion.capacity(),
+              occupied: Fusion.capacity(),
+              target_order: target_order,
+              tier: tier(target_order),
+              training_seconds: training_seconds,
+              powerup_level: powerup_level,
+              powerup_cost: cost,
+              order_increment: increment,
+              started_at: DateTime.to_iso8601(started_at),
+              ready_at: DateTime.to_iso8601(ready_at),
+              speedup_cost: nil
+            }
+
+            message =
+              [
+                "Fusion training started: #{first} (order #{a.breeding_order}) and #{second} (order #{b.breeding_order}) occupy the chamber 2/2, target order #{target_order}, tier #{tier(target_order)}, powerup level #{powerup_level} cost #{cost} increment #{increment}, training #{training_seconds} seconds, ready at #{DateTime.to_iso8601(ready_at)}.",
+                "Objective: #{definition["objective"]}",
+                place_line(state),
+                "Collect only when ready; owner speedup declares its cost from remaining time. Green continues, yellow pauses, red latches stop.",
+                "Reply with a short judgment naming #{name} and end with exactly [CONTINUE]."
+              ]
+              |> Enum.join("\n")
+
+            state =
+              put_message(%{state | fusion_chamber: chamber}, message, "fusion_training", "owner")
+
+            persist(state)
+            broadcast(state, :fusion_training)
+            state
+
+          _ ->
+            state
         end
       else
         _ -> state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:fusion_speedup, name}, _from, state) do
+    state =
+      case active_fusion(state) do
+        %{name: ^name} = chamber ->
+          remaining = max(0, DateTime.diff(parse_time(chamber.ready_at), DateTime.utc_now()))
+          cost = Fusion.speedup_cost(remaining)
+          ready_at = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+          chamber = %{chamber | ready_at: ready_at, speedup_cost: cost}
+          update_fusion_definition(state, name, %{"ready_at" => ready_at, "speedup_cost" => cost})
+
+          message =
+            "Fusion speedup: #{name} training finished by owner act, remaining #{remaining} seconds, declared cost #{cost}. Collect it to seat the fused objective.\n#{place_line(state)}\nReply with a short judgment naming #{name} and end with exactly [CONTINUE]."
+
+          state =
+            put_message(%{state | fusion_chamber: chamber}, message, "fusion_speedup", "owner")
+
+          persist(state)
+          broadcast(state, :fusion_speedup)
+          state
+
+        _ ->
+          state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:collect_fusion, name}, _from, state) do
+    state =
+      case active_fusion(state) do
+        %{name: ^name} = chamber ->
+          if DateTime.compare(DateTime.utc_now(), parse_time(chamber.ready_at)) == :lt do
+            state
+          else
+            update_fusion_definition(state, name, %{"state" => "collected"})
+            state = %{state | fusion_chamber: nil}
+            seat_game(state, name, "owner", "game_fused")
+          end
+
+        _ ->
+          case find_cartridge(state, name) do
+            %{fusion_state: "ready"} -> seat_game(state, name, "owner", "game_fused")
+            _ -> state
+          end
       end
 
     {:reply, public(state), state}
@@ -1324,6 +1514,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         "Detail: #{report.detail}",
         path_line(report.path),
         station_line(report.path),
+        knowledge_line(report),
         hypothesis_line(report.path),
         improvement_line(state, report),
         "Known: #{report.known}.",
@@ -1427,6 +1618,16 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       "#{path.specialization_stations}, lap #{path.specialization_lap}: judge " <>
       "this piston through that station first, from the report only; " <>
       "name what it would check in this organ and invent nothing."
+  end
+
+  defp knowledge_line(report) do
+    case AEliteEstrangeira.KnowledgeStation.detail(
+           report.path.specialization_station,
+           report.phase
+         ) do
+      nil -> "Knowledge: database station unavailable this piston; declared, not invented."
+      detail -> "Knowledge: " <> detail <> "."
+    end
   end
 
   defp hypothesis_line(path) do
@@ -1596,6 +1797,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           current_game: if(is_binary(saved["current_game"]), do: saved["current_game"]),
           current_event: if(is_binary(saved["current_event"]), do: saved["current_event"]),
           auto_rotate: saved["auto_rotate"] == true,
+          fusion_chamber: restore_fusion_chamber(saved["fusion_chamber"]),
           paused: saved["paused"] == true and get_in(saved, ["emergency", "latched"]) != true,
           paused_at: if(saved["paused"] == true, do: saved["paused_at"]),
           error:
@@ -1682,6 +1884,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       current_game: state.current_game,
       auto_rotate: state.auto_rotate,
       removed_batteries: removed_batteries(state),
+      fusion_chamber: fusion_chamber(state),
       notices: state.notices,
       last_notice: List.last(state.notices),
       metrics: metrics(state),
@@ -1731,6 +1934,9 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       |> Path.wildcard()
       |> Enum.sort()
       |> Enum.map(&cartridge(state, root, &1))
+      |> Enum.uniq_by(& &1.name)
+      |> Enum.with_index(1)
+      |> Enum.map(fn {cartridge, index} -> Map.put(cartridge, :load_order, index) end)
     else
       []
     end
@@ -1753,7 +1959,16 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           nil
       end
 
-    charge = if definition, do: 100, else: 0
+    fusion = definition && definition["fusion"]
+    fusion_state = fusion_state(fusion)
+    training_charge = fusion_charge(fusion)
+
+    charge =
+      cond do
+        definition == nil -> 0
+        fusion_state == "training" -> training_charge
+        true -> 100
+      end
 
     steps =
       case definition && definition["surface"] do
@@ -1773,14 +1988,33 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         _ -> 10
       end
 
-    fusion = definition && definition["fusion"]
+    text_life =
+      [
+        definition && definition["objective"],
+        definition && definition["known"],
+        definition && definition["toDiscover"]
+      ]
+      |> Enum.filter(&is_binary/1)
+      |> Enum.map(&String.length/1)
+      |> Enum.sum()
 
-    power =
+    stats = %{
+      attack: length(steps),
+      attack_range: steps |> Enum.uniq() |> length(),
+      attack_interval: max_cycles,
+      defense: if(is_binary(definition && definition["known"]), do: 1, else: 0),
+      life: max(20, text_life + length(steps) * 120 + max_cycles * 40),
+      velocity: max_cycles
+    }
+
+    breeding_order =
       case fusion do
+        %{"target_order" => value} when is_integer(value) -> min(240, max(1, value))
         %{"power" => value} when is_integer(value) -> min(240, max(1, value))
-        _ -> min(240, max(1, length(steps) * 12 + max_cycles * 2))
+        _ -> Fusion.order_from_life(stats.life)
       end
 
+    power = breeding_order
     active = Map.get(state, :current_game) == name
     latched = Map.get(state, :emergency_latched, false)
     paused = Map.get(state, :paused, false)
@@ -1788,7 +2022,8 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
     motion =
       cond do
-        charge != 100 -> "fault"
+        definition == nil -> "fault"
+        fusion_state == "training" -> "charging"
         latched -> "latched"
         paused and active -> "held"
         running and active -> "playing"
@@ -1797,12 +2032,28 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         true -> "ready"
       end
 
+    excluded_reason =
+      cond do
+        definition == nil -> "fault"
+        name == "mission-heartbeat" -> "engine"
+        String.contains?(String.downcase(name), "chained") -> "chained"
+        family == "worker" -> "worker"
+        get_in(definition, ["fusion", "excluded"]) == true -> "listed"
+        fusion_state == "training" -> "training"
+        true -> nil
+      end
+
     %{
       name: name,
       family: family,
       kind: if(family == "game", do: "game", else: "cartridge"),
       charge: charge,
-      state: if(charge == 100, do: "ready", else: "fault"),
+      state:
+        cond do
+          definition == nil -> "fault"
+          fusion_state == "training" -> "training"
+          true -> "ready"
+        end,
       active: active,
       animated: true,
       motion: motion,
@@ -1812,17 +2063,111 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       max_cycles: max_cycles,
       power: power,
       tier: tier(power),
-      training_seconds: 2000 * power,
-      excluded_from_fusion: name == "mission-heartbeat" or charge != 100,
+      training_seconds: Fusion.training_seconds(power),
+      breeding_order: breeding_order,
+      stats: stats,
+      fusion_state: fusion_state,
+      fusion: fusion,
+      excluded_from_fusion: not is_nil(excluded_reason),
+      excluded_reason: excluded_reason,
       objective: definition && definition["objective"],
       path: path
     }
   end
 
-  defp tier(power) when power > 219, do: 4
-  defp tier(power) when power > 149, do: 3
-  defp tier(power) when power > 74, do: 2
-  defp tier(_power), do: 1
+  defp tier(order), do: Fusion.tier(order)
+
+  defp fusion_state(%{"state" => "training", "ready_at" => ready_at}) do
+    if DateTime.compare(DateTime.utc_now(), parse_time(ready_at)) == :lt,
+      do: "training",
+      else: "ready"
+  end
+
+  defp fusion_state(%{"state" => state}) when is_binary(state), do: state
+  defp fusion_state(_fusion), do: nil
+
+  defp fusion_charge(%{"started_at" => started_at, "training_seconds" => seconds})
+       when is_integer(seconds) and seconds > 0 do
+    elapsed = max(0, DateTime.diff(DateTime.utc_now(), parse_time(started_at)))
+    min(99, div(elapsed * 100, seconds))
+  end
+
+  defp fusion_charge(_fusion), do: 0
+
+  defp parse_time(value) when is_binary(value) do
+    case DateTime.from_iso8601(value) do
+      {:ok, time, _offset} -> time
+      _ -> DateTime.utc_now()
+    end
+  end
+
+  defp parse_time(_value), do: DateTime.utc_now()
+
+  defp active_fusion(state) do
+    case Map.get(state, :fusion_chamber) do
+      %{} = chamber ->
+        if DateTime.compare(DateTime.utc_now(), parse_time(chamber.ready_at)) == :lt,
+          do: chamber,
+          else: chamber
+
+      _ ->
+        nil
+    end
+  end
+
+  defp fusion_chamber(state) do
+    chamber = Map.get(state, :fusion_chamber)
+
+    base = %{
+      capacity: Fusion.capacity(),
+      occupied: if(chamber, do: Fusion.capacity(), else: 0),
+      state:
+        if(chamber,
+          do: fusion_state(%{"state" => "training", "ready_at" => chamber.ready_at}),
+          else: "empty"
+        ),
+      powerups: Fusion.powerups()
+    }
+
+    if chamber, do: Map.merge(base, chamber), else: Map.merge(base, %{name: nil, parents: []})
+  end
+
+  defp restore_fusion_chamber(%{"name" => name, "parents" => parents} = saved)
+       when is_binary(name) and is_list(parents) do
+    %{
+      name: name,
+      parents: parents,
+      capacity: Fusion.capacity(),
+      occupied: Fusion.capacity(),
+      target_order: integer(saved["target_order"], 0),
+      tier: integer(saved["tier"], 1),
+      training_seconds: integer(saved["training_seconds"], 0),
+      powerup_level: integer(saved["powerup_level"], 0),
+      powerup_cost: integer(saved["powerup_cost"], 0),
+      order_increment: integer(saved["order_increment"], 0),
+      started_at: saved["started_at"],
+      ready_at: saved["ready_at"],
+      speedup_cost: integer_or_nil(saved["speedup_cost"])
+    }
+  end
+
+  defp restore_fusion_chamber(_saved), do: nil
+
+  defp update_fusion_definition(state, name, changes) do
+    case find_cartridge(state, name) do
+      %{path: path} ->
+        with {:ok, body} <- File.read(path),
+             {:ok, definition} <- Jason.decode(body) do
+          fusion = Map.merge(definition["fusion"] || %{}, changes)
+          File.write(path, Jason.encode!(Map.put(definition, "fusion", fusion)) <> "\n")
+        else
+          _ -> :error
+        end
+
+      _ ->
+        :error
+    end
+  end
 
   defp valid_slug?(name), do: name =~ ~r/^[a-z0-9][a-z0-9_-]{0,63}$/
 

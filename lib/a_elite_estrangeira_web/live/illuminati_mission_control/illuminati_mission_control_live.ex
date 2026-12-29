@@ -500,7 +500,10 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   end
 
   def handle_info({:mission_heartbeat, heartbeat, event}, socket) do
-    socket = assign(socket, heartbeat: heartbeat)
+    socket =
+      socket
+      |> assign(heartbeat: heartbeat)
+      |> put_flash(:info, "Mission heartbeat #{event}: cycle #{heartbeat[:cycles]}")
 
     socket =
       case event do
@@ -514,11 +517,25 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
 
         :stop ->
           socket
+          |> cancel_timeout()
           |> assign(
+            monitor_armed: false,
+            monitor_closed: true,
             heartbeat_active: false,
             monitor_status: "Heartbeat stopped; green start resumes from the same cycle"
           )
           |> push_event("monitor_send", %{text: heartbeat.message})
+
+        :cycles_reset ->
+          socket
+          |> cancel_timeout()
+          |> assign(
+            monitor_armed: false,
+            monitor_closed: true,
+            heartbeat_active: false,
+            heartbeat_sent_seq: 0,
+            monitor_status: "Cycles reset to zero; green start arms a fresh run"
+          )
 
         :pause ->
           socket
@@ -640,11 +657,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
 
       seq <= heartbeat.delivery.delivered_seq ->
         assign(socket, heartbeat_sent_seq: seq)
-
-      socket.assigns.monitor_armed and not socket.assigns.heartbeat_active ->
-        assign(socket,
-          monitor_status: "Heartbeat message waiting: monitor already armed"
-        )
 
       socket.assigns.heartbeat_active and socket.assigns.monitor_armed ->
         socket

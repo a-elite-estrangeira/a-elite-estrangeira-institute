@@ -1,0 +1,36 @@
+{
+  "family": "magic",
+  "known": "Green continues, yellow pauses, red latches stop; station consults the database; nothing irreversible without the owner",
+  "marker": "[CONTINUE]",
+  "maxCycles": 10,
+  "name": "enchantment-table",
+  "objective": "Enchantment table: chamber of two, empire and adventure mechanics tested against real life, one ring, verdict",
+  "surface": [
+    {
+      "action": "sense_skeleton"
+    },
+    {
+      "action": "collect_filesystem"
+    },
+    {
+      "action": "collect_database"
+    },
+    {
+      "action": "process_pressure"
+    },
+    {
+      "action": "analyze_security"
+    },
+    {
+      "action": "disseminate_tabs"
+    }
+  ],
+  "toDiscover": "Whether the ritual reading changes the next decision in real life, measured at the last pass",
+  "rubric": [
+    "type declared from the three ritual types before generation",
+    "five ingredients present: desire, time, image, direction, balance",
+    "thirteen steps adapted, invocation own wording, no original reproduced",
+    "direction after the ritual and practical decision named",
+    "claim-to-page map for every structural claim"
+  ]
+}

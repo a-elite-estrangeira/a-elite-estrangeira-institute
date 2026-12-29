@@ -25,6 +25,7 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.SurfaceBackend,
       {AEliteEstrangeira.MissionTabs, autostart: true},
       AEliteEstrangeira.DatabaseBoot,
+      AEliteEstrangeira.KnowledgeStation,
       AEliteEstrangeira.FilesystemWatch,
       AEliteEstrangeira.MissionHeartbeat,
       {Task.Supervisor, name: AEliteEstrangeira.TaskSupervisor},

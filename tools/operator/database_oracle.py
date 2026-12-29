@@ -460,3 +460,53 @@ WHERE p.valid_to IS NULL
                 "elapsed_ms": result.get("elapsed_ms")}
     return {"ok": True, "answers": answers if isinstance(answers, list)
             else [], "elapsed_ms": result.get("elapsed_ms")}
+
+def validate_knowledge_station(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("knowledge station payload must be an object")
+    station = payload.get("station")
+    if not isinstance(station, int) or isinstance(station, bool) or not 1 <= station <= 43:
+        raise ValueError("station must be an integer 1-43")
+    phase = payload.get("phase", "collection")
+    phases = ("planning_and_direction", "collection", "processing",
+              "analysis_and_production", "dissemination")
+    if phase not in phases:
+        raise ValueError("phase not declared")
+    return {"station": station, "phase": phase}
+
+
+def knowledge_station(station, phase="collection"):
+    if not _database_configured():
+        return {"ok": False, "error": "database not configured"}
+    offset = station - 1
+    sql = f"""
+SELECT course_code || '|' || family_code || '|' || page_count || '|' ||
+       checkpoint_count || '|' || pages_read || '|' || reading_state
+FROM course_catalog ORDER BY course_code
+OFFSET {offset} ROWS FETCH NEXT 1 ROWS ONLY;
+SELECT LISTAGG(term_text, ', ') WITHIN GROUP (ORDER BY opportunity_score DESC)
+FROM (SELECT t.term_text, t.opportunity_score
+      FROM knowledge_term t
+      JOIN knowledge_term_course tc ON tc.term_id = t.term_id
+      JOIN (SELECT course_code FROM course_catalog ORDER BY course_code
+            OFFSET {offset} ROWS FETCH NEXT 1 ROWS ONLY) c
+        ON c.course_code = tc.course_code
+      WHERE t.intent_phase = '{phase}'
+      ORDER BY t.opportunity_score DESC FETCH FIRST 5 ROWS ONLY);
+SELECT COUNT(*) || '|' || SUM(page_count) FROM course_catalog;
+"""
+    result = _database_run(sql, timeout=15)
+    if not result.get("ok"):
+        return result
+    lines = [line.strip() for line in result["output"].splitlines() if line.strip()]
+    if len(lines) < 3:
+        return {"ok": False, "error": "station not found in database", "lines": lines}
+    code, family, pages, checkpoints, pages_read, reading = lines[0].split("|")
+    total_courses, total_pages = lines[2].split("|")
+    return {"ok": True, "station": station, "phase": phase,
+            "course_code": code, "family_code": family,
+            "page_count": int(pages), "checkpoint_count": int(checkpoints),
+            "pages_read": int(pages_read), "reading_state": reading,
+            "terms": lines[1], "total_courses": int(total_courses),
+            "total_pages": int(total_pages),
+            "elapsed_ms": result.get("elapsed_ms")}

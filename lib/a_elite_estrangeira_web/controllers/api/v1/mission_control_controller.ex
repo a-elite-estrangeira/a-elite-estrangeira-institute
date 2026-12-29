@@ -15,6 +15,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     "emergency_reset",
     "heartbeat_start",
     "heartbeat_pause",
+    "heartbeat_reset_cycles",
     "heartbeat_stop",
     "heartbeat_tick",
     "heartbeat_announce_swap",
@@ -26,6 +27,8 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     "heartbeat_restore_battery",
     "heartbeat_create_game",
     "heartbeat_fuse_batteries",
+    "heartbeat_fusion_speedup",
+    "heartbeat_collect_fusion",
     "heartbeat_auto_rotate",
     "heartbeat_run_ring",
     "heartbeat_run_to_ring"
@@ -79,6 +82,9 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
         "heartbeat_pause" ->
           MissionHeartbeat.pause()
 
+        "heartbeat_reset_cycles" ->
+          MissionHeartbeat.reset_cycles(source(params))
+
         "heartbeat_stop" ->
           MissionHeartbeat.stop()
 
@@ -122,8 +128,15 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
         "heartbeat_fuse_batteries" ->
           MissionHeartbeat.fuse_batteries(
             to_string(params["first"] || ""),
-            to_string(params["second"] || "")
+            to_string(params["second"] || ""),
+            powerup_level(params)
           )
+
+        "heartbeat_fusion_speedup" ->
+          MissionHeartbeat.fusion_speedup(to_string(params["name"] || params["game"] || ""))
+
+        "heartbeat_collect_fusion" ->
+          MissionHeartbeat.collect_fusion(to_string(params["name"] || params["game"] || ""))
 
         "heartbeat_auto_rotate" ->
           MissionHeartbeat.set_auto_rotate(params["enabled"] == true)
@@ -318,6 +331,16 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
       {dimension, ""} when dimension > 0 -> dimension
       _ -> default
     end
+  end
+
+  defp powerup_level(params) do
+    case params["powerup_level"] do
+      value when is_integer(value) -> value
+      value when is_binary(value) -> Integer.parse(value) |> elem(0)
+      _ -> 0
+    end
+  rescue
+    _ -> 0
   end
 
   defp target_ring(params) do
