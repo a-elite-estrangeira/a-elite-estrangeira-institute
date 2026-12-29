@@ -2180,6 +2180,8 @@ pub(crate) const PAGE_JS: &str = concat!(
     include_str!("scripts/docs_header_labels.js"),
     include_str!("scripts/context_sliding_highlight.js"),
     include_str!("scripts/ask_ai_markdown.js"),
+    include_str!("scripts/ask_ai_panel.js"),
+    include_str!("scripts/ask_ai_mission.js"),
     include_str!("scripts/ask_ai.js"),
     include_str!("scripts/docs_fundamentals.js"),
     include_str!("scripts/system_utilities_spa.js"),

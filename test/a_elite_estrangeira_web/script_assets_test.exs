@@ -85,7 +85,7 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
   end
 
   test "mission planning is declared as not declared without blocking arm" do
-    js = File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai.js")
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai_mission.js")
 
     assert js =~ "return value || \"not declared\";"
     assert js =~ "function planningText(known, toDiscover)"
@@ -109,6 +109,8 @@ defmodule AEliteEstrangeiraWeb.ScriptAssetsTest do
   test "ask ai formats markdown, keeps past chats selector on top and spy out of the header" do
     js =
       File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai_markdown.js") <>
+        File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai_panel.js") <>
+        File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai_mission.js") <>
         File.read!("lib/a_elite_estrangeira/shell/scripts/ask_ai.js")
 
     panel =
