@@ -187,6 +187,54 @@ from the declared ring and piston, so closing the application
 pauses the machine without losing a cycle or duplicating a
 message.
 
+Metrics close the doubts the long run raised. Every completed
+ring is timed end to end: wall time from its first piston to its
+last, the sum of measured arm time inside it, the idle remainder,
+piston interval minimum, maximum and average, and errors seated
+in the ring; a ring resumed after a restart declares that its
+wall time includes downtime. Every announced message is counted
+exactly once as delivered, acknowledged, superseded undelivered
+while no surface could receive it, or superseded
+unacknowledged, with pending age and delivery and
+acknowledgement lag measured from generation. Per arm, runs,
+successes, errors, total, average, maximum and last measured
+time and budget breaches accumulate across rings. A bounded run
+to a target ring advances on the same beat and stops by itself
+when that ring seats, declaring completed, so a short test can
+prove the whole truth without an open-ended run.
+
+The announced message itself moves deterministically. Ten
+cycles form one path; passes one to ten hold the same heading,
+and at the boundary the heading turns 137 degrees, the message
+declares the curve turn, and a new path begins for the next ten
+passes. The turn is a function of the cycle alone, never of the
+reply, so a restart lands on the same path, pass and heading it
+left. Each path also advances one specialization station of
+forty-three, lap after lap, and the message asks for judgment
+through that station first, from the report only. Each path
+carries one hypothesis, that a named organ is stable, declared
+and inside its budget, rotating organ by organ for coverage;
+the ten passes collect evidence for and against it, the
+judgment tries to disprove it rather than confirm it, and the
+last pass owes the path verdict before the curve turns. Ring and
+piston still seat the tunnel; path and station steer what the
+judgment looks at. The continue marker never changes.
+
+Sensing alone does not evolve the house. At the last pass of
+each path the machine also pays one small batch of technical
+debt: the specialization station rotates the improvement
+family, the scan is deterministic, exactly one file changes,
+the change is verified before it is kept and the original is
+restored when verification fails. Families are formatting,
+nil comparison, empty-string length and text hygiene; a clean
+rotation declares clean and changes nothing. The improvement
+is named in the message with its file and verification, the
+focused test is owed before any publish, and the owner still
+approves anything irreversible and every publish. Small
+batches on a measured feedback loop evolve faster than rare
+large rewrites, and each path leaves the code measurably
+better than it found it or declares why it did not.
+
 ## Continuous Advance
 
 The five phases run as a continuous advance, not as batches

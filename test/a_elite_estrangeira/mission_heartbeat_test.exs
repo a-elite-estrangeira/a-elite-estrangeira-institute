@@ -133,6 +133,101 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     assert status.delivery.state == "awaiting_surface"
   end
 
+  test "metrics measure ring wall time and messages superseded while surface is closed" do
+    server = start_heartbeat()
+    MissionHeartbeat.start(server)
+    status = MissionHeartbeat.run_ring(server)
+    assert status.metrics.last_ring.ring == 1
+    assert status.metrics.last_ring.wall_ms >= status.metrics.last_ring.arm_ms_total
+    assert status.metrics.last_ring.idle_ms >= 0
+    assert status.metrics.last_ring.pistons == 6
+    assert status.metrics.delivery.generated == 2
+    assert status.metrics.delivery.superseded_undelivered == 1
+    assert status.metrics.delivery.pending_age_ms >= 0
+    assert Enum.all?(status.metrics.arms, &(&1.runs == 1))
+
+    status = MissionHeartbeat.mark_delivered(status.message_seq, server)
+    assert status.metrics.delivery.delivered == 2
+    assert status.metrics.delivery.last_delivery_lag_ms >= 0
+    status = MissionHeartbeat.mark_acknowledged(status.message_seq, server)
+    assert status.metrics.delivery.acknowledged == 2
+    assert status.metrics.delivery.last_ack_lag_ms >= 0
+  end
+
+  test "run_to_ring stops by itself at the target ring with metrics for every ring" do
+    server = start_heartbeat(interval_ms: 1)
+    status = MissionHeartbeat.run_to_ring(3, server)
+    assert status.target_ring == 3
+    assert status.running
+
+    status =
+      Enum.reduce_while(1..200, status, fn _, _acc ->
+        Process.sleep(10)
+        current = MissionHeartbeat.status(server)
+        if current.state == "completed", do: {:halt, current}, else: {:cont, current}
+      end)
+
+    assert status.state == "completed"
+    assert status.running == false
+    assert status.ring == 3
+    assert status.cycles == 18
+    assert Enum.map(status.metrics.rings, & &1.ring) == [1, 2, 3]
+    assert status.metrics.delivery.superseded_undelivered == 17
+  end
+
+  test "message path is deterministic: ten passes, curve turn, station advances" do
+    assert MissionHeartbeat.path_at(1).path == 1
+    assert MissionHeartbeat.path_at(10).pass == 10
+    assert MissionHeartbeat.path_at(10).specialization_station == 1
+    turned = MissionHeartbeat.path_at(11)
+    assert turned.path == 2
+    assert turned.pass == 1
+    assert turned.turned
+    assert turned.heading_degrees == 137
+    assert turned.specialization_station == 2
+    assert turned.next_turn_cycle == 21
+    assert MissionHeartbeat.path_at(21).heading_degrees == 274
+    assert MissionHeartbeat.path_at(21).specialization_station == 3
+    assert MissionHeartbeat.path_at(431).specialization_station == 1
+    assert MissionHeartbeat.path_at(431).specialization_lap == 2
+    assert MissionHeartbeat.path_at(11) == turned
+  end
+
+  test "piston messages change path after ten cycles and keep the marker" do
+    runner = fn action ->
+      arm = Microtask.arm(action)
+
+      {:ok,
+       %{
+         action: action,
+         ms: 0,
+         phase: arm.phase,
+         organ: arm.organ,
+         detail: "fixed detail",
+         predict: Microtask.predict(action)
+       }}
+    end
+
+    server = start_heartbeat(runner: runner)
+    messages = for _ <- 1..21, do: MissionHeartbeat.tick(server).message
+    assert Enum.at(messages, 0) =~ "Path 1, pass 1/10, heading 0 degrees"
+    assert Enum.at(messages, 0) =~ "Specialization station 1/43, lap 1"
+    refute Enum.at(messages, 0) =~ "Curve turn"
+    assert Enum.at(messages, 0) =~ "Hypothesis for this path: the skeleton organ"
+    assert Enum.at(messages, 9) =~ "Path 1, pass 10/10"
+    assert Enum.at(messages, 9) =~ "give the path verdict"
+    assert Enum.at(messages, 10) =~ "the filesystem_watch organ"
+    assert Enum.at(messages, 10) =~ "Curve turn: the previous path completed 10 passes"
+    assert Enum.at(messages, 10) =~ "Path 2, pass 1/10, heading 137 degrees"
+    assert Enum.at(messages, 10) =~ "Specialization station 2/43, lap 1"
+    assert Enum.at(messages, 20) =~ "Path 3, pass 1/10, heading 274 degrees"
+    assert Enum.all?(messages, &String.ends_with?(&1, "[CONTINUE]."))
+    status = MissionHeartbeat.status(server)
+    assert status.path.path == 3
+    assert status.path.pass == 2
+    assert status.last_report.path.specialization_station == 3
+  end
+
   test "mission-heartbeat definition exists, slug-named, composed of catalog arms" do
     root = SkeletonStore.root()
     assert root

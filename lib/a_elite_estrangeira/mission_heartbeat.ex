@@ -5,12 +5,16 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   require Logger
 
+  alias AEliteEstrangeira.CodeImprovement
   alias AEliteEstrangeira.FilesystemWatch
   alias AEliteEstrangeira.Microtask
 
   @default_interval_ms 30_000
   @max_history 20
   @max_consecutive_errors 3
+  @passes_per_path 10
+  @specialization_stations 43
+  @curve_turn_degrees 137
   @state_rel "hooks/state/mission-heartbeat.json"
 
   def start_link(opts \\ []) do
@@ -47,6 +51,13 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     :exit, _ -> absent()
   end
 
+  def run_to_ring(target_ring, server \\ __MODULE__)
+      when is_integer(target_ring) and target_ring > 0 do
+    GenServer.call(server, {:run_to_ring, target_ring}, 30_000)
+  catch
+    :exit, _ -> absent()
+  end
+
   def mark_delivered(seq, server \\ __MODULE__) when is_integer(seq) do
     GenServer.call(server, {:mark_delivered, seq})
   catch
@@ -69,6 +80,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       cycles: 0,
       marker: "[CONTINUE]",
       allowed: "read_only",
+      last_improvement: nil,
       known: nil,
       to_discover: nil,
       current_action: nil,
@@ -80,7 +92,10 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       last_tick_at: nil,
       message: nil,
       message_seq: 0,
+      target_ring: nil,
+      path: path_at(1),
       delivery: delivery(0, 0, 0),
+      metrics: empty_metrics(),
       error: "mission heartbeat not running"
     }
   end
@@ -110,6 +125,37 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       message_seq: 0,
       delivered_seq: 0,
       acknowledged_seq: 0,
+      target_ring: Keyword.get(opts, :target_ring),
+      ring_started_at: nil,
+      ring_started_mono: nil,
+      ring_arm_ms: 0,
+      ring_errors: 0,
+      ring_intervals: [],
+      ring_resumed: false,
+      ring_history: [],
+      last_piston_mono: nil,
+      message_generated_at: nil,
+      message_generated_mono: nil,
+      superseded_undelivered: 0,
+      superseded_unacknowledged: 0,
+      delivered_count: 0,
+      acknowledged_count: 0,
+      last_delivery_lag_ms: nil,
+      max_delivery_lag_ms: nil,
+      last_ack_lag_ms: nil,
+      max_ack_lag_ms: nil,
+      arm_stats: %{},
+      improve:
+        Keyword.get(
+          opts,
+          :improve,
+          Keyword.get(
+            config,
+            :improve,
+            Keyword.get(opts, :persist, Keyword.get(config, :persist, true))
+          )
+        ),
+      last_improvement: nil,
       error: nil
     }
 
@@ -128,7 +174,16 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         state
       else
         state
-        |> Map.merge(%{running: true, consecutive_errors: 0, error: nil})
+        |> Map.merge(%{
+          running: true,
+          consecutive_errors: 0,
+          error: nil,
+          target_ring:
+            if(state.target_ring && state.ring >= state.target_ring,
+              do: nil,
+              else: state.target_ring
+            )
+        })
         |> announce_start()
       end
       |> schedule()
@@ -148,7 +203,15 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   def handle_call({:mark_delivered, seq}, _from, state) do
     state =
       if seq > state.delivered_seq and seq <= state.message_seq do
-        %{state | delivered_seq: seq}
+        lag = lag_ms(state, seq)
+
+        %{
+          state
+          | delivered_seq: seq,
+            delivered_count: state.delivered_count + (seq - state.delivered_seq),
+            last_delivery_lag_ms: lag || state.last_delivery_lag_ms,
+            max_delivery_lag_ms: max_lag(state.max_delivery_lag_ms, lag)
+        }
       else
         state
       end
@@ -161,13 +224,42 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   def handle_call({:mark_acknowledged, seq}, _from, state) do
     state =
       if seq > state.acknowledged_seq and seq <= state.delivered_seq do
-        %{state | acknowledged_seq: seq}
+        lag = lag_ms(state, seq)
+
+        %{
+          state
+          | acknowledged_seq: seq,
+            acknowledged_count: state.acknowledged_count + (seq - state.acknowledged_seq),
+            last_ack_lag_ms: lag || state.last_ack_lag_ms,
+            max_ack_lag_ms: max_lag(state.max_ack_lag_ms, lag)
+        }
       else
         state
       end
 
     persist(state)
     broadcast(state, :acknowledged)
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:run_to_ring, target_ring}, _from, state) do
+    state =
+      if state.ring >= target_ring do
+        %{state | target_ring: target_ring, running: false} |> cancel()
+      else
+        state =
+          if state.running do
+            %{state | target_ring: target_ring}
+          else
+            %{state | target_ring: target_ring, running: true, consecutive_errors: 0, error: nil}
+            |> announce_start()
+          end
+
+        schedule(state)
+      end
+
+    persist(state)
+    broadcast(state, :start)
     {:reply, public(state), state}
   end
 
@@ -207,6 +299,25 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     arm = Enum.at(Microtask.catalog(), state.piston)
     completed_ring = state.ring
     completed_piston = state.piston
+    started_mono = System.monotonic_time(:millisecond)
+    started_at = DateTime.utc_now()
+
+    state =
+      if completed_piston == 0 do
+        %{
+          state
+          | ring_started_at: DateTime.to_iso8601(started_at),
+            ring_started_mono: started_mono,
+            ring_arm_ms: 0,
+            ring_errors: 0,
+            ring_intervals: []
+        }
+      else
+        state
+      end
+
+    interval_ms =
+      if state.last_piston_mono, do: started_mono - state.last_piston_mono
 
     report =
       try do
@@ -223,11 +334,47 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         piston: completed_piston,
         known: arm.known,
         to_discover: arm.to_discover,
-        allowed: arm.allowed
+        allowed: arm.allowed,
+        started_at: DateTime.to_iso8601(started_at),
+        completed_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+        interval_ms: interval_ms,
+        budget_ms: arm.budget_ms,
+        budget_breach: false,
+        path: path_at(state.cycles + 1)
       })
 
+    completed_mono = System.monotonic_time(:millisecond)
+    report = %{report | budget_breach: report.ms > arm.budget_ms}
     piston = state.piston + 1
     ring_complete = piston >= length(Microtask.catalog())
+    ring_arm_ms = state.ring_arm_ms + report.ms
+    ring_errors = state.ring_errors + if(report.ok, do: 0, else: 1)
+
+    ring_intervals =
+      if interval_ms, do: state.ring_intervals ++ [interval_ms], else: state.ring_intervals
+
+    ring_metric =
+      if ring_complete and state.ring_started_mono do
+        wall_ms = completed_mono - state.ring_started_mono
+
+        %{
+          ring: completed_ring + 1,
+          started_at: state.ring_started_at,
+          completed_at: report.completed_at,
+          wall_ms: wall_ms,
+          arm_ms_total: ring_arm_ms,
+          idle_ms: max(wall_ms - ring_arm_ms, 0),
+          pistons: length(Microtask.catalog()),
+          errors: ring_errors,
+          piston_interval_ms: interval_stats(ring_intervals),
+          includes_downtime: state.ring_resumed
+        }
+      end
+
+    report = if ring_metric, do: Map.put(report, :ring_timing, ring_metric), else: report
+
+    target_reached =
+      ring_complete and state.target_ring != nil and completed_ring + 1 >= state.target_ring
 
     consecutive_errors = if report.ok, do: 0, else: state.consecutive_errors + 1
     halted = consecutive_errors >= @max_consecutive_errors
@@ -240,7 +387,20 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         history: Enum.take(state.history ++ [report], -@max_history),
         last_report: report,
         consecutive_errors: consecutive_errors,
-        running: state.running and not halted,
+        running: state.running and not halted and not target_reached,
+        ring_started_at: if(ring_complete, do: nil, else: state.ring_started_at),
+        ring_started_mono: if(ring_complete, do: nil, else: state.ring_started_mono),
+        ring_arm_ms: if(ring_complete, do: 0, else: ring_arm_ms),
+        ring_errors: if(ring_complete, do: 0, else: ring_errors),
+        ring_intervals: if(ring_complete, do: [], else: ring_intervals),
+        ring_resumed: if(ring_complete, do: false, else: state.ring_resumed),
+        ring_history:
+          if(ring_metric,
+            do: Enum.take(state.ring_history ++ [ring_metric], -20),
+            else: state.ring_history
+          ),
+        last_piston_mono: completed_mono,
+        arm_stats: record_arm(state.arm_stats, report),
         last_tick_at: DateTime.utc_now() |> DateTime.to_iso8601(),
         error:
           if(halted,
@@ -249,7 +409,15 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           )
     }
 
-    state = if halted, do: cancel(state), else: state
+    state =
+      if state.improve and report.path.pass == report.path.passes_per_path and
+           is_binary(state.root) do
+        %{state | last_improvement: CodeImprovement.run(state.root, report.path)}
+      else
+        state
+      end
+
+    state = if halted or target_reached, do: cancel(state), else: state
 
     if announce do
       state = announce_piston(state, report)
@@ -270,14 +438,24 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         "Mission heartbeat started: the tunnel machine is armed and sending.",
         "Ring #{state.ring + 1}, piston #{state.piston + 1}/#{length(Microtask.catalog())}, cycle #{state.cycles}.",
         "Next arm: #{arm.action} (#{arm.phase}, organ #{arm.organ}, budget #{arm.budget_ms} ms).",
+        path_line(path_at(state.cycles + 1)),
+        station_line(path_at(state.cycles + 1)),
+        hypothesis_line(path_at(state.cycles + 1)),
         "Known: #{arm.known}.",
         "To discover: #{arm.to_discover}.",
-        "Allowed: read_only. Arms sense and report; the owner approves anything irreversible.",
+        allowed_line(state),
         "Reply with a short judgment on this report and end with exactly [CONTINUE]."
       ]
       |> Enum.join("\n")
 
-    %{state | message: message, message_seq: state.message_seq + 1}
+    state
+    |> supersede()
+    |> Map.merge(%{
+      message: message,
+      message_seq: state.message_seq + 1,
+      message_generated_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+      message_generated_mono: System.monotonic_time(:millisecond)
+    })
   end
 
   defp announce_piston(state, report) do
@@ -286,15 +464,26 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         "Mission heartbeat piston report: ring #{report.ring + 1}, piston #{report.piston + 1}/#{length(Microtask.catalog())}, cycle #{report.cycle}.",
         "Arm: #{report.action} (#{report.phase}, organ #{report.organ}) #{if report.ok, do: "ok", else: "failed"} in #{report.ms} ms.",
         "Detail: #{report.detail}",
+        path_line(report.path),
+        station_line(report.path),
+        hypothesis_line(report.path),
+        improvement_line(state, report),
         "Known: #{report.known}.",
         "To discover: #{report.to_discover}.",
-        "Allowed: read_only. Arms sense and report; the owner approves anything irreversible.",
+        allowed_line(state),
         "Predict: next arm #{report.predict.next_action} (#{report.predict.next_phase}, budget #{report.predict.budget_ms} ms).",
         "Reply with a short judgment on this report and end with exactly [CONTINUE]."
       ]
       |> Enum.join("\n")
 
-    %{state | message: message, message_seq: state.message_seq + 1}
+    state
+    |> supersede()
+    |> Map.merge(%{
+      message: message,
+      message_seq: state.message_seq + 1,
+      message_generated_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+      message_generated_mono: System.monotonic_time(:millisecond)
+    })
   end
 
   defp announce_ring(state, reports) do
@@ -312,16 +501,134 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
        ] ++
          lines ++
          [
+           path_line(path_at(max(state.cycles, 1))),
+           station_line(path_at(max(state.cycles, 1))),
+           hypothesis_line(path_at(max(state.cycles, 1))),
            "Known: #{next.known}.",
            "To discover: #{next.to_discover}.",
-           "Allowed: read_only. Arms sense and report; the owner approves anything irreversible.",
+           allowed_line(state),
            "Predict: next ring starts with #{next.action} (#{next.phase}, budget #{next.budget_ms} ms).",
            "Reply with a short judgment on this report and end with exactly [CONTINUE]."
          ])
       |> Enum.join("\n")
 
-    %{state | message: message, message_seq: state.message_seq + 1}
+    state
+    |> supersede()
+    |> Map.merge(%{
+      message: message,
+      message_seq: state.message_seq + 1,
+      message_generated_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+      message_generated_mono: System.monotonic_time(:millisecond)
+    })
   end
+
+  def path_at(cycle) when is_integer(cycle) and cycle > 0 do
+    path = div(cycle - 1, @passes_per_path) + 1
+    pass = rem(cycle - 1, @passes_per_path) + 1
+    station = rem(path - 1, @specialization_stations) + 1
+
+    %{
+      path: path,
+      pass: pass,
+      passes_per_path: @passes_per_path,
+      cycle: cycle,
+      heading_degrees: rem((path - 1) * @curve_turn_degrees, 360),
+      turn_degrees: if(path == 1, do: 0, else: @curve_turn_degrees),
+      turned: pass == 1 and path > 1,
+      next_turn_cycle: path * @passes_per_path + 1,
+      specialization_station: station,
+      specialization_stations: @specialization_stations,
+      specialization_lap: div(path - 1, @specialization_stations) + 1,
+      hypothesis_organ:
+        Enum.at(Microtask.catalog(), rem(path - 1, length(Microtask.catalog()))).organ,
+      basis:
+        "deterministic from cycle alone: ten passes per path, heading turns " <>
+          "#{@curve_turn_degrees} degrees at each path boundary, specialization " <>
+          "station advances one of #{@specialization_stations} per path"
+    }
+  end
+
+  defp path_line(path) do
+    turn =
+      if path.turned do
+        "Curve turn: the previous path completed #{path.passes_per_path} passes, " <>
+          "so the heading turned #{path.turn_degrees} degrees and this message " <>
+          "changed path deterministically. "
+      else
+        ""
+      end
+
+    turn <>
+      "Path #{path.path}, pass #{path.pass}/#{path.passes_per_path}, " <>
+      "heading #{path.heading_degrees} degrees; next turn at cycle " <>
+      "#{path.next_turn_cycle}."
+  end
+
+  defp station_line(path) do
+    "Specialization station #{path.specialization_station}/" <>
+      "#{path.specialization_stations}, lap #{path.specialization_lap}: judge " <>
+      "this piston through that station first, from the report only; " <>
+      "name what it would check in this organ and invent nothing."
+  end
+
+  defp hypothesis_line(path) do
+    verdict =
+      if path.pass == path.passes_per_path do
+        " This is the last pass: give the path verdict, disproven or standing, " <>
+          "from the ten passes of evidence."
+      else
+        ""
+      end
+
+    "Hypothesis for this path: the #{path.hypothesis_organ} organ is stable, " <>
+      "declared and inside its budget. Collect evidence for and against it " <>
+      "across the ten passes and try to disprove it, not confirm it." <> verdict
+  end
+
+  defp allowed(%{improve: true}), do: "read_only_plus_one_small_code_improvement_per_path"
+  defp allowed(_state), do: "read_only"
+
+  defp allowed_line(state) do
+    if state.improve do
+      "Allowed: read_only arms, plus one small code improvement at the last " <>
+        "pass of each path, verified and rolled back on failure; the owner " <>
+        "approves anything irreversible and every publish."
+    else
+      "Allowed: read_only. Arms sense and report; the owner approves anything irreversible."
+    end
+  end
+
+  defp improvement_line(state, report) do
+    cond do
+      report.path.pass == report.path.passes_per_path and state.last_improvement ->
+        "Improvement: #{state.last_improvement.detail}. " <>
+          "Verify: #{state.last_improvement.verify}."
+
+      state.improve ->
+        "Improvement: one small code batch is owed at pass " <>
+          "#{report.path.passes_per_path} of this path, then tested before publish."
+
+      true ->
+        "Improvement: disabled; this run only senses and reports."
+    end
+  end
+
+  defp restore_improvement(%{} = saved) do
+    %{
+      changed: saved["changed"] == true,
+      family: saved["family"],
+      file: saved["file"],
+      replacements: integer(saved["replacements"], 0),
+      station: integer_or_nil(saved["station"]),
+      path: integer_or_nil(saved["path"]),
+      ms: integer(saved["ms"], 0),
+      verify: saved["verify"],
+      rollback: saved["rollback"],
+      detail: saved["detail"]
+    }
+  end
+
+  defp restore_improvement(_saved), do: nil
 
   defp failed(arm, reason) do
     %{
@@ -362,7 +669,37 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           message: if(is_binary(saved["message"]), do: saved["message"]),
           message_seq: integer(saved["message_seq"], 0),
           delivered_seq: integer(get_in(saved, ["delivery", "delivered_seq"]), 0),
-          acknowledged_seq: integer(get_in(saved, ["delivery", "acknowledged_seq"]), 0)
+          acknowledged_seq: integer(get_in(saved, ["delivery", "acknowledged_seq"]), 0),
+          target_ring: integer_or_nil(saved["target_ring"]),
+          ring_started_at: get_in(saved, ["metrics", "current_ring", "started_at"]),
+          ring_started_mono: restored_ring_mono(saved),
+          ring_arm_ms: integer(get_in(saved, ["metrics", "current_ring", "arm_ms_total"]), 0),
+          ring_resumed: integer(saved["piston"], 0) > 0,
+          ring_history: restore_rings(get_in(saved, ["metrics", "rings"])),
+          superseded_undelivered:
+            integer(get_in(saved, ["metrics", "delivery", "superseded_undelivered"]), 0),
+          superseded_unacknowledged:
+            integer(get_in(saved, ["metrics", "delivery", "superseded_unacknowledged"]), 0),
+          delivered_count:
+            max(
+              integer(get_in(saved, ["metrics", "delivery", "delivered"]), 0),
+              integer(get_in(saved, ["delivery", "delivered_seq"]), 0)
+            ),
+          acknowledged_count:
+            max(
+              integer(get_in(saved, ["metrics", "delivery", "acknowledged"]), 0),
+              integer(get_in(saved, ["delivery", "acknowledged_seq"]), 0)
+            ),
+          last_delivery_lag_ms:
+            integer_or_nil(get_in(saved, ["metrics", "delivery", "last_delivery_lag_ms"])),
+          max_delivery_lag_ms:
+            integer_or_nil(get_in(saved, ["metrics", "delivery", "max_delivery_lag_ms"])),
+          last_ack_lag_ms:
+            integer_or_nil(get_in(saved, ["metrics", "delivery", "last_ack_lag_ms"])),
+          max_ack_lag_ms:
+            integer_or_nil(get_in(saved, ["metrics", "delivery", "max_ack_lag_ms"])),
+          arm_stats: restore_arm_stats(get_in(saved, ["metrics", "arms"])),
+          last_improvement: restore_improvement(saved["last_improvement"])
       }
     else
       _ -> state
@@ -400,14 +737,20 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     arm = Enum.at(Microtask.catalog(), state.piston)
 
     %{
-      state: if(state.running, do: "running", else: "stopped"),
+      state:
+        cond do
+          state.running -> "running"
+          state.target_ring != nil and state.ring >= state.target_ring -> "completed"
+          true -> "stopped"
+        end,
       running: state.running,
       ring: state.ring,
       piston: state.piston,
       pistons_per_ring: length(Microtask.catalog()),
       cycles: state.cycles,
       marker: "[CONTINUE]",
-      allowed: "read_only",
+      allowed: allowed(state),
+      last_improvement: state.last_improvement,
       known: arm.known,
       to_discover: arm.to_discover,
       current_action: arm.action,
@@ -422,10 +765,207 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       last_tick_at: state.last_tick_at,
       message: state.message,
       message_seq: state.message_seq,
+      target_ring: state.target_ring,
+      path: path_at(state.cycles + 1),
       delivery: delivery(state.message_seq, state.delivered_seq, state.acknowledged_seq),
+      metrics: metrics(state),
       error: state.error
     }
   end
+
+  defp metrics(state) do
+    now_mono = System.monotonic_time(:millisecond)
+
+    elapsed_ms =
+      if state.ring_started_mono, do: max(now_mono - state.ring_started_mono, 0)
+
+    %{
+      current_ring: %{
+        ring: state.ring + 1,
+        pistons_done: state.piston,
+        started_at: state.ring_started_at,
+        elapsed_ms: elapsed_ms,
+        arm_ms_total: state.ring_arm_ms,
+        idle_ms: if(elapsed_ms, do: max(elapsed_ms - state.ring_arm_ms, 0)),
+        errors: state.ring_errors,
+        piston_interval_ms: interval_stats(state.ring_intervals),
+        includes_downtime: state.ring_resumed
+      },
+      last_ring: List.last(state.ring_history),
+      rings: state.ring_history,
+      delivery: %{
+        generated: state.message_seq,
+        delivered: state.delivered_count,
+        acknowledged: state.acknowledged_count,
+        superseded_undelivered: state.superseded_undelivered,
+        superseded_unacknowledged: state.superseded_unacknowledged,
+        pending_age_ms:
+          if(state.message_seq > state.delivered_seq and state.message_generated_mono,
+            do: max(now_mono - state.message_generated_mono, 0)
+          ),
+        last_delivery_lag_ms: state.last_delivery_lag_ms,
+        max_delivery_lag_ms: state.max_delivery_lag_ms,
+        last_ack_lag_ms: state.last_ack_lag_ms,
+        max_ack_lag_ms: state.max_ack_lag_ms
+      },
+      arms:
+        Enum.map(Microtask.catalog(), fn arm ->
+          stats = Map.get(state.arm_stats, arm.action, empty_arm())
+
+          Map.merge(stats, %{
+            action: arm.action,
+            budget_ms: arm.budget_ms,
+            avg_ms: if(stats.runs > 0, do: Float.round(stats.total_ms / stats.runs, 2))
+          })
+        end)
+    }
+  end
+
+  defp empty_metrics do
+    %{
+      current_ring: %{
+        ring: 1,
+        pistons_done: 0,
+        started_at: nil,
+        elapsed_ms: nil,
+        arm_ms_total: 0,
+        idle_ms: nil,
+        errors: 0,
+        piston_interval_ms: interval_stats([]),
+        includes_downtime: false
+      },
+      last_ring: nil,
+      rings: [],
+      delivery: %{
+        generated: 0,
+        delivered: 0,
+        acknowledged: 0,
+        superseded_undelivered: 0,
+        superseded_unacknowledged: 0,
+        pending_age_ms: nil,
+        last_delivery_lag_ms: nil,
+        max_delivery_lag_ms: nil,
+        last_ack_lag_ms: nil,
+        max_ack_lag_ms: nil
+      },
+      arms: []
+    }
+  end
+
+  defp empty_arm,
+    do: %{runs: 0, ok: 0, errors: 0, total_ms: 0, max_ms: 0, last_ms: nil, budget_breaches: 0}
+
+  defp record_arm(stats, report) do
+    current = Map.get(stats, report.action, empty_arm())
+
+    Map.put(stats, report.action, %{
+      runs: current.runs + 1,
+      ok: current.ok + if(report.ok, do: 1, else: 0),
+      errors: current.errors + if(report.ok, do: 0, else: 1),
+      total_ms: current.total_ms + report.ms,
+      max_ms: max(current.max_ms, report.ms),
+      last_ms: report.ms,
+      budget_breaches: current.budget_breaches + if(report.budget_breach, do: 1, else: 0)
+    })
+  end
+
+  defp supersede(state) do
+    cond do
+      state.message_seq == 0 ->
+        state
+
+      state.message_seq > state.delivered_seq ->
+        %{state | superseded_undelivered: state.superseded_undelivered + 1}
+
+      state.message_seq > state.acknowledged_seq ->
+        %{state | superseded_unacknowledged: state.superseded_unacknowledged + 1}
+
+      true ->
+        state
+    end
+  end
+
+  defp lag_ms(state, seq) do
+    if seq == state.message_seq and state.message_generated_mono do
+      max(System.monotonic_time(:millisecond) - state.message_generated_mono, 0)
+    end
+  end
+
+  defp max_lag(nil, lag), do: lag
+  defp max_lag(current, nil), do: current
+  defp max_lag(current, lag), do: max(current, lag)
+
+  defp interval_stats([]), do: %{count: 0, min_ms: nil, max_ms: nil, avg_ms: nil}
+
+  defp interval_stats(intervals) do
+    %{
+      count: length(intervals),
+      min_ms: Enum.min(intervals),
+      max_ms: Enum.max(intervals),
+      avg_ms: Float.round(Enum.sum(intervals) / length(intervals), 2)
+    }
+  end
+
+  defp integer_or_nil(value) when is_integer(value) and value >= 0, do: value
+  defp integer_or_nil(_value), do: nil
+
+  defp restored_ring_mono(saved) do
+    with started when is_binary(started) <-
+           get_in(saved, ["metrics", "current_ring", "started_at"]),
+         {:ok, datetime, _offset} <- DateTime.from_iso8601(started) do
+      System.monotonic_time(:millisecond) -
+        max(DateTime.diff(DateTime.utc_now(), datetime, :millisecond), 0)
+    else
+      _ -> nil
+    end
+  end
+
+  defp restore_rings(rings) when is_list(rings) do
+    Enum.map(rings, fn ring ->
+      %{
+        ring: integer(ring["ring"], 0),
+        started_at: ring["started_at"],
+        completed_at: ring["completed_at"],
+        wall_ms: integer(ring["wall_ms"], 0),
+        arm_ms_total: integer(ring["arm_ms_total"], 0),
+        idle_ms: integer(ring["idle_ms"], 0),
+        pistons: integer(ring["pistons"], 0),
+        errors: integer(ring["errors"], 0),
+        piston_interval_ms: restore_interval(ring["piston_interval_ms"]),
+        includes_downtime: ring["includes_downtime"] == true
+      }
+    end)
+  end
+
+  defp restore_rings(_rings), do: []
+
+  defp restore_interval(%{} = stats) do
+    %{
+      count: integer(stats["count"], 0),
+      min_ms: integer_or_nil(stats["min_ms"]),
+      max_ms: integer_or_nil(stats["max_ms"]),
+      avg_ms: stats["avg_ms"]
+    }
+  end
+
+  defp restore_interval(_stats), do: interval_stats([])
+
+  defp restore_arm_stats(arms) when is_list(arms) do
+    Map.new(arms, fn arm ->
+      {arm["action"],
+       %{
+         runs: integer(arm["runs"], 0),
+         ok: integer(arm["ok"], 0),
+         errors: integer(arm["errors"], 0),
+         total_ms: integer(arm["total_ms"], 0),
+         max_ms: integer(arm["max_ms"], 0),
+         last_ms: integer_or_nil(arm["last_ms"]),
+         budget_breaches: integer(arm["budget_breaches"], 0)
+       }}
+    end)
+  end
+
+  defp restore_arm_stats(_arms), do: %{}
 
   defp delivery(message_seq, delivered_seq, acknowledged_seq) do
     state =

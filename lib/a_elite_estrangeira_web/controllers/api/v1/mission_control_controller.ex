@@ -13,7 +13,8 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     "heartbeat_start",
     "heartbeat_stop",
     "heartbeat_tick",
-    "heartbeat_run_ring"
+    "heartbeat_run_ring",
+    "heartbeat_run_to_ring"
   ]
   @actions @surface_actions ++ @tab_actions ++ @heartbeat_actions
 
@@ -51,6 +52,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
         "heartbeat_stop" -> MissionHeartbeat.stop()
         "heartbeat_tick" -> MissionHeartbeat.tick()
         "heartbeat_run_ring" -> MissionHeartbeat.run_ring()
+        "heartbeat_run_to_ring" -> MissionHeartbeat.run_to_ring(target_ring(params))
       end
 
     conn
@@ -201,6 +203,13 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     case Integer.parse(to_string(value || "")) do
       {dimension, ""} when dimension > 0 -> dimension
       _ -> default
+    end
+  end
+
+  defp target_ring(params) do
+    case Integer.parse(to_string(params["target_ring"] || "3")) do
+      {target, ""} when target > 0 -> target
+      _ -> 3
     end
   end
 end

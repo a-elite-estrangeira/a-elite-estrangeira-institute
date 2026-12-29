@@ -26,3 +26,25 @@ Heartbeat: what to check periodically.
   hand. Pausing is closing: the state stays written, and a
   restart resumes from the declared ring and piston without
   losing a cycle or duplicating a message.
+- Metrics are measured, never estimated: every completed ring
+  records wall time end to end, arm time, idle time, piston
+  intervals and errors; every message records whether it was
+  delivered, acknowledged, or superseded undelivered or
+  unacknowledged while the surface was closed, with delivery and
+  acknowledgement lag. A bounded run to a target ring stops by
+  itself at that ring and declares completed. The message moves
+  deterministically with the cycle: ten passes hold one path and
+  heading, the boundary turns the heading 137 degrees and
+  declares the curve turn, and each path advances one
+  specialization station of forty-three for the judgment to use
+  first. Each path carries one hypothesis about a named organ,
+  rotating for coverage; the passes collect evidence for and
+  against it, the judgment tries to disprove it, and the last
+  pass owes the verdict. The continue marker never changes.
+  At the last pass the machine also alters code in one small
+  verified batch, family rotated by the specialization
+  station, one file only, original restored on failed
+  verification, focused test owed before publish; a clean
+  rotation declares clean. Arms stay read-only, improvement
+  is the declared exception, and the owner approves anything
+  irreversible and every publish.
