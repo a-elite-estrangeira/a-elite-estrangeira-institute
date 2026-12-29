@@ -2167,7 +2167,7 @@ pub(crate) const PAGE_JS: &str = concat!(
     include_str!("scripts/boot_marks.js"),
     include_str!("scripts/theme_boot.js"),
     include_str!("scripts/spa_state.js"),
-    include_str!("scripts/spa_policy.js"),
+    include_str!("scripts/shell_router.js"),
     "document.addEventListener('DOMContentLoaded',function(){\n",
     include_str!("scripts/agent_md.js"),
     "});\n",
@@ -2176,17 +2176,17 @@ pub(crate) const PAGE_JS: &str = concat!(
     include_str!("scripts/ui_overlay_manager.js"),
     include_str!("scripts/button_loading.js"),
     include_str!("scripts/site_footer.js"),
-    include_str!("scripts/docs_fundamentals.js"),
+    include_str!("scripts/docs_header_labels.js"),
     include_str!("scripts/context_sliding_highlight.js"),
     include_str!("scripts/ask_ai.js"),
-    include_str!("scripts/shell_router.js"),
+    include_str!("scripts/docs_fundamentals.js"),
     include_str!("scripts/system_utilities_spa.js"),
-    include_str!("scripts/site_menus.js"),
+    include_str!("scripts/navigation_config.js"),
     include_str!("scripts/page_ready.js"),
     include_str!("scripts/site_theme.js"),
     include_str!("scripts/site_context_menu.js"),
     include_str!("scripts/site_search.js"),
-    include_str!("scripts/navigation_config.js")
+    include_str!("scripts/site_menus.js")
 );
 
 pub(crate) const TELEGRAM_CLONE_JS: &str = include_str!("scripts/telegram_clone.js");
