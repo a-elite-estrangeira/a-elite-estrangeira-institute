@@ -1,4 +1,6 @@
 pub(crate) mod boot;
+pub(crate) mod browser_event;
+pub(crate) mod browser_profiles;
 pub(crate) mod classification;
 pub(crate) mod constants;
 pub(crate) mod crypto;
@@ -12,5 +14,6 @@ pub(crate) mod phoenix_process;
 pub(crate) mod scripts;
 pub(crate) mod security;
 pub(crate) mod shell_log;
+pub(crate) mod url_policy;
 pub(crate) mod webviews;
 pub(crate) mod win32;

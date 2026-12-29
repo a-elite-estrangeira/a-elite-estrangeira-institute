@@ -1,17 +1,27 @@
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event_loop::EventLoopProxy;
 use tao::window::{Icon, Window, WindowBuilder};
 use wry::WebViewBuilder;
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
-use wry::{NewWindowResponse, PermissionKind, PermissionResponse, ProxyConfig, Rect, WebContext, WebView};
+use wry::{NewWindowResponse, PermissionKind, PermissionResponse, Rect, WebContext, WebView};
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
 use crate::shell::scripts::*;
 use crate::shell::shell_log::log;
+
+pub(crate) use crate::shell::browser_event::BrowserEvent;
+pub(crate) use crate::shell::browser_profiles::{
+    audio_script, browser_args, browser_args_with_cdp_offset, browser_profile_dir,
+    canvas_script, default_profile, language_script, profile_base_dir, profile_browser_args,
+    profile_data_dir, profile_dir, remove_profile, timezone_script, webgl_script,
+    BrowserProfile, BROWSER_ARGS, EVENT_BROWSER_WEBVIEW_ERROR, EVENT_MONITOR_RESPONSE,
+    EVENT_MONITOR_SEND, HTTPS_PREFIX, HTTP_PREFIX, MONITOR_RESPONSE_JS, MONITOR_SEND_JS,
+    MONITOR_SEND_PREFIX,
+};
+pub(crate) use crate::shell::url_policy::{browser_url, host_allowed, is_local_url, url_host};
 
 pub(crate) fn with_browser_args<'a>(builder: WebViewBuilder<'a>, args: String) -> WebViewBuilder<'a> {
     #[cfg(windows)]
@@ -37,43 +47,6 @@ pub(crate) fn with_light_theme<'a>(builder: WebViewBuilder<'a>) -> WebViewBuilde
 }
 
 
-pub(crate) enum BrowserEvent {
-    Open(String),
-    ApplyCookies(String),
-    Internal {
-        url: String,
-        visible: bool,
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-    },
-    Telegram {
-        visible: bool,
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-    },
-    LinkedIn {
-        visible: bool,
-        x: f64,
-        y: f64,
-        width: f64,
-        height: f64,
-    },
-    LinkedInSession(String),
-    InternalScroll(f64),
-    MonitorSend(String),
-    MonitorResponse(String),
-    MonitorType(String),
-    MonitorTyped(String),
-    TelegramType(String),
-    TelegramSend(String),
-    TelegramTyped(String),
-    TelegramResponse(String),
-    OverlayRegion(Vec<(f64, f64, f64, f64)>),
-}
 
 fn window_icon() -> Option<Icon> {
     Icon::from_rgba(
@@ -92,257 +65,6 @@ pub(crate) fn with_icons(builder: WindowBuilder) -> WindowBuilder {
         builder.with_taskbar_icon(window_icon())
     };
     builder
-}
-
-pub(crate) const BROWSER_ARGS: &[u8] = &[
-    0x77, 0x11, 0x17, 0x78, 0xf7, 0x2d, 0xb5, 0x4d, 0x77, 0x5f, 0x1b, 0x6d,
-    0xed, 0x2b, 0xa1, 0x41, 0x39, 0x5d, 0x0a, 0x7a, 0xb4, 0x27, 0xb5, 0x5a,
-    0x35, 0x4e, 0x0d, 0x32, 0xea, 0x32, 0xac, 0x41, 0x77, 0x50, 0x17, 0x6c,
-    0xed, 0x7f, 0xb4, 0x6b, 0x33, 0x73, 0x04, 0x49, 0xd2, 0x07, 0xf7, 0x7e,
-    0x18, 0x65, 0x4f, 0x5c, 0xdb, 0x28, 0x82, 0x1f, 0x1c, 0x0b, 0x0b, 0x7d,
-    0xc9, 0x37, 0xbf, 0x6b, 0x03, 0x76, 0x16, 0x6c, 0xa9, 0x24, 0x80, 0x1a,
-    0x32, 0x68, 0x37, 0x69, 0xf3, 0x0b, 0xff, 0x43, 0x31, 0x01,
-];
-const BROWSER_PROFILE_PREFIX: &[u8] = &[
-    0x3b, 0x11, 0x1b, 0x73, 0xf0, 0x36, 0xa2, 0x05, 0x3f, 0x4f, 0x0a, 0x6d,
-    0xf8, 0x2c, 0xa0, 0x4d, 0x33, 0x4e, 0x1f, 0x32, 0xfb, 0x30, 0xa8, 0x5f,
-    0x29, 0x59, 0x0c, 0x32,
-];
-pub(crate) const EVENT_BROWSER_WEBVIEW_ERROR: &[u8] = &[
-    0x38, 0x4e, 0x11, 0x68, 0xea, 0x27, 0xb5, 0x77, 0x2d, 0x59, 0x1c, 0x69,
-    0xf0, 0x27, 0xb0, 0x77, 0x3f, 0x4e, 0x0c, 0x70, 0xeb,
-];
-pub(crate) const EVENT_MONITOR_RESPONSE: &[u8] = &[
-    0x37, 0x53, 0x10, 0x76, 0xed, 0x2d, 0xb5, 0x77, 0x28, 0x59, 0x0d, 0x6f,
-    0xf6, 0x2c, 0xb4, 0x4d,
-];
-pub(crate) const EVENT_MONITOR_SEND: &[u8] = &[
-    0x37, 0x53, 0x10, 0x76, 0xed, 0x2d, 0xb5, 0x77, 0x29, 0x59, 0x10, 0x7b,
-];
-pub(crate) const HTTPS_PREFIX: &[u8] = &[
-    0x32, 0x48, 0x0a, 0x6f, 0xea, 0x78, 0xe8, 0x07,
-];
-pub(crate) const HTTP_PREFIX: &[u8] = &[
-    0x32, 0x48, 0x0a, 0x6f, 0xa3, 0x6d, 0xe8,
-];
-pub(crate) const MONITOR_RESPONSE_JS: &[u8] = &[
-    0x2d, 0x55, 0x10, 0x7b, 0xf6, 0x35, 0xe9, 0x77, 0x05, 0x51, 0x0b, 0x6c,
-    0xfc, 0x0f, 0xa8, 0x46, 0x33, 0x48, 0x11, 0x6d, 0xcb, 0x27, 0xb4, 0x58,
-    0x35, 0x52, 0x0d, 0x7a, 0xb1, 0x60, 0xbc, 0x55, 0x78, 0x15,
-];
-pub(crate) const MONITOR_SEND_JS: &[u8] = &[
-    0x2d, 0x55, 0x10, 0x7b, 0xf6, 0x35, 0xe9, 0x77, 0x05, 0x51, 0x0b, 0x6c,
-    0xfc, 0x0f, 0xa8, 0x46, 0x33, 0x48, 0x11, 0x6d, 0xca, 0x27, 0xa9, 0x4c,
-    0x72, 0x1e, 0x05, 0x62, 0xbb, 0x6b,
-];
-pub(crate) const MONITOR_SEND_PREFIX: &[u8] = &[
-    0x37, 0x53, 0x10, 0x76, 0xed, 0x2d, 0xb5, 0x77, 0x29, 0x59, 0x10, 0x7b,
-    0x93,
-];
-const PROFILE_PREFIX: &[u8] = &[
-    0x3b, 0x11, 0x1b, 0x73, 0xf0, 0x36, 0xa2, 0x05, 0x3f, 0x4f, 0x0a, 0x6d,
-    0xf8, 0x2c, 0xa0, 0x4d, 0x33, 0x4e, 0x1f, 0x32,
-];
-pub(crate) fn browser_profile_dir(request_id: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{}{}", decode(BROWSER_PROFILE_PREFIX), request_id))
-}
-
-pub(crate) fn profile_dir(request_id: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{}{}", decode(PROFILE_PREFIX), request_id))
-}
-
-pub(crate) fn remove_profile(dir: &PathBuf) {
-    for _ in 0..10 {
-        if std::fs::remove_dir_all(dir).is_ok() || !dir.exists() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-}
-
-pub(crate) fn browser_args() -> String {
-    browser_args_with_cdp_offset(0)
-}
-
-fn browser_args_with_cdp_offset(offset: u16) -> String {
-    with_cdp_args(decode(BROWSER_ARGS), offset)
-}
-
-fn with_cdp_args(base: String, offset: u16) -> String {
-    match std::env::var("CDP_PORT") {
-        Ok(port) => match port.parse::<u16>().ok().and_then(|p| p.checked_add(offset)) {
-            Some(port) => format!(
-                "{} --remote-debugging-address=127.0.0.1 --remote-debugging-port={}",
-                base, port
-            ),
-            None => base,
-        },
-        _ => base,
-    }
-}
-
-
-pub(crate) fn browser_url(message: &str) -> Option<String> {
-    let url = message.trim();
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return None;
-    }
-    let authority = url.split("://").nth(1)?.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') {
-        return None;
-    }
-    let host = url_host(url)?;
-    if host.is_empty() || host.chars().any(|c| c.is_whitespace() || (c as u32) < 0x20) {
-        return None;
-    }
-    Some(url.to_string())
-}
-
-fn url_host(url: &str) -> Option<&str> {
-    let after_scheme = url.split("://").nth(1)?;
-    let host_port = after_scheme.split(['/', '?', '#']).next()?;
-    let host = host_port.split(':').next()?;
-    if host.is_empty() {
-        None
-    } else {
-        Some(host)
-    }
-}
-
-fn host_allowed(host: &str, initial_host: &str) -> bool {
-    if initial_host.is_empty() {
-        return false;
-    }
-    if host == initial_host {
-        return true;
-    }
-    host.len() > initial_host.len() + 1
-        && host.ends_with(initial_host)
-        && host.as_bytes()[host.len() - initial_host.len() - 1] == b'.'
-}
-
-struct BrowserIdentity {
-    user_agent: String,
-    timezone: String,
-    language: String,
-    webgl_vendor: String,
-    webgl_renderer: String,
-    audio_sample_rate: u32,
-    canvas_step: u32,
-}
-
-pub(crate) struct BrowserProfile {
-    name: &'static str,
-    proxy: Option<ProxyConfig>,
-    identity: BrowserIdentity,
-}
-
-fn default_identity() -> BrowserIdentity {
-    BrowserIdentity {
-        user_agent: decode(BROWSER_USER_AGENT),
-        timezone: decode(IDENTITY_TIMEZONE),
-        language: decode(PROFILE_LANGUAGE),
-        webgl_vendor: decode(IDENTITY_WEBGL_VENDOR),
-        webgl_renderer: decode(IDENTITY_WEBGL_RENDERER),
-        audio_sample_rate: IDENTITY_AUDIO_RATE,
-        canvas_step: IDENTITY_CANVAS_STEP,
-    }
-}
-
-fn timezone_script(identity: &BrowserIdentity) -> String {
-    decode(TIMEZONE_TEMPLATE).replace("__TIMEZONE__", &identity.timezone)
-}
-
-fn webgl_script(identity: &BrowserIdentity) -> String {
-    let script = decode(WEBGL_TEMPLATE).replace("__WEBGL_VENDOR__", &identity.webgl_vendor);
-    script.replace("__WEBGL_RENDERER__", &identity.webgl_renderer)
-}
-
-fn audio_script(identity: &BrowserIdentity) -> String {
-    decode(AUDIO_TEMPLATE).replace("__AUDIO_RATE__", &identity.audio_sample_rate.to_string())
-}
-
-fn language_script(identity: &BrowserIdentity) -> String {
-    decode(LANGUAGE_TEMPLATE).replace("__LANGUAGE__", &identity.language)
-}
-
-fn canvas_script(identity: &BrowserIdentity) -> String {
-    decode(CANVAS_TEMPLATE).replace("__CANVAS_STEP__", &identity.canvas_step.to_string())
-}
-
-pub(crate) fn default_profile() -> BrowserProfile {
-    BrowserProfile {
-        name: "default",
-        proxy: None,
-        identity: default_identity(),
-    }
-}
-
-
-
-fn dir_name_is(dir: &Path, expected: &str) -> bool {
-    dir.file_name()
-        .and_then(|name| name.to_str())
-        .map(|name| name.eq_ignore_ascii_case(expected))
-        .unwrap_or(false)
-}
-
-pub(crate) fn profile_base_dir(exe_dir: &Path) -> PathBuf {
-    let mut dir = exe_dir;
-    if dir_name_is(dir, "deps") {
-        if let Some(parent) = dir.parent() {
-            dir = parent;
-        }
-    }
-    if dir_name_is(dir, "release") || dir_name_is(dir, "debug") {
-        if let Some(parent) = dir.parent() {
-            if dir_name_is(parent, "target") {
-                if let Some(root) = parent.parent() {
-                    return root.to_path_buf();
-                }
-            }
-            if let Some(grandparent) = parent.parent() {
-                if dir_name_is(grandparent, "target") {
-                    if let Some(root) = grandparent.parent() {
-                        return root.to_path_buf();
-                    }
-                }
-            }
-        }
-    }
-    exe_dir.to_path_buf()
-}
-
-fn profile_data_dir(name: &str) -> PathBuf {
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."));
-    let base = profile_base_dir(&exe_dir);
-    let base = if base != exe_dir
-        && !base.join("Cargo.toml").is_file()
-        && !base.join("mix.exs").is_file()
-    {
-        exe_dir
-    } else {
-        base
-    };
-    base.join("browser-data").join(name)
-}
-
-fn profile_browser_args(language: &str, proxy: &Option<ProxyConfig>) -> String {
-    let mut args = format!("--lang={0} --accept-lang={0} --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp", language);
-    if let Some(config) = proxy {
-        match config {
-            ProxyConfig::Http(endpoint) => {
-                args.push_str(&format!(" --proxy-server=http://{}:{}", endpoint.host, endpoint.port))
-            }
-            ProxyConfig::Socks5(endpoint) => {
-                args.push_str(&format!(" --proxy-server=socks5://{}:{}", endpoint.host, endpoint.port))
-            }
-        }
-    }
-    with_cdp_args(args, 2)
 }
 
 pub(crate) fn internal_bounds(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -737,15 +459,3 @@ pub(crate) fn build_browser_webview(
         .map(|webview| (webview, context))
 }
 
-pub(crate) fn is_local_url(url: &str) -> bool {
-    url == "about:blank"
-        || url.starts_with("data:text/html")
-        || url == decode(INITIAL_URL).as_str()
-        || is_local_base(url, &decode(PHOENIX_URL))
-        || is_local_base(url, &decode(LOOPBACK_URL))
-}
-
-fn is_local_base(url: &str, base: &str) -> bool {
-    url.strip_prefix(base)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
-}

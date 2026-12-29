@@ -758,6 +758,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
     }
 
     let webviews = include_str!("webviews.rs");
+    let browser_event = include_str!("browser_event.rs");
     let boot = include_str!("boot.rs");
     let event_loop = include_str!("event_loop.rs");
     fn segment<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
@@ -773,7 +774,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
         "TelegramTyped(String),",
         "TelegramResponse(String),",
     ] {
-        assert!(webviews.contains(needle), "clone event missing: {needle}");
+        assert!(browser_event.contains(needle), "clone event missing: {needle}");
     }
 
     assert_eq!(
