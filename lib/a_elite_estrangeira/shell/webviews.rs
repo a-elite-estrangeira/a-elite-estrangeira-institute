@@ -17,10 +17,12 @@ pub(crate) use crate::shell::browser_profiles::{
     audio_script, browser_args, browser_args_with_cdp_offset, browser_profile_dir,
     canvas_script, default_profile, language_script, profile_base_dir, profile_browser_args,
     profile_data_dir, profile_dir, remove_profile, timezone_script, webgl_script,
-    BrowserProfile, BROWSER_ARGS, EVENT_BROWSER_WEBVIEW_ERROR, EVENT_MONITOR_RESPONSE,
+    BrowserProfile, EVENT_BROWSER_WEBVIEW_ERROR, EVENT_MONITOR_RESPONSE,
     EVENT_MONITOR_SEND, HTTPS_PREFIX, HTTP_PREFIX, MONITOR_RESPONSE_JS, MONITOR_SEND_JS,
     MONITOR_SEND_PREFIX,
 };
+#[cfg(test)]
+pub(crate) use crate::shell::browser_profiles::BROWSER_ARGS;
 pub(crate) use crate::shell::url_policy::{browser_url, host_allowed, is_local_url, url_host};
 
 pub(crate) fn with_browser_args<'a>(builder: WebViewBuilder<'a>, args: String) -> WebViewBuilder<'a> {

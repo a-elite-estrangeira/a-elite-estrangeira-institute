@@ -1,6 +1,6 @@
 use std::process;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use tao::event_loop::EventLoopBuilder;
 use tao::window::WindowBuilder;

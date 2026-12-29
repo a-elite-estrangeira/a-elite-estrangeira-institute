@@ -1,21 +1,23 @@
+#[cfg(windows)]
 use std::collections::HashSet;
-use std::io::Write;
-use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(windows)]
+use std::time::Instant;
 use crate::shell::shell_log::{log, unix_now};
 use crate::shell::phoenix_process::stop_phoenix_global;
 use crate::shell::classification::*;
 use crate::shell::constants::*;
-use crate::shell::crypto::{ct_eq, fingerprint_v1_from_parts, fingerprint_v2_from_parts};
+#[cfg(windows)]
+use crate::shell::crypto::{fingerprint_v1_from_parts, fingerprint_v2_from_parts};
 #[cfg(windows)]
 use crate::shell::win32::*;
 
+pub(crate) use crate::shell::ban_marker::{hardware_banned, marker_pepper, record_ban_marker};
+#[cfg(test)]
 pub(crate) use crate::shell::ban_marker::{
-    ban_marker_path, delete_ban_marker, delete_ban_marker_unix, delete_marker_file,
-    hardware_banned, marker_pepper, read_ban_marker, read_ban_marker_unix, read_marker_file,
-    record_ban_marker, record_ban_marker_unix, recovery_accepted, write_marker_file,
+    delete_marker_file, read_marker_file, write_marker_file,
 };
 
 pub(crate) static SHUTDOWN_STARTED: AtomicBool = AtomicBool::new(false);
