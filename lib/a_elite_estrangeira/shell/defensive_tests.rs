@@ -777,16 +777,22 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
         assert!(browser_event.contains(needle), "clone event missing: {needle}");
     }
 
+    let telegram_webview = include_str!("telegram_webview.rs");
     assert_eq!(
-        webviews.matches(".with_initialization_script(TELEGRAM_CLONE_JS)").count(),
+        telegram_webview
+            .matches(".with_initialization_script(TELEGRAM_CLONE_JS)")
+            .count(),
         1,
         "clone script must be installed exactly once"
     );
-    let telegram = segment(
-        webviews,
-        "pub(crate) fn build_telegram_webview",
-        "pub(crate) const LINKEDIN_URL",
+    assert!(
+        !webviews.contains(".with_initialization_script(TELEGRAM_CLONE_JS)"),
+        "clone script must live only in the telegram webview"
     );
+    let telegram_start = telegram_webview
+        .find("pub(crate) fn build_telegram_webview")
+        .expect("telegram builder missing");
+    let telegram = &telegram_webview[telegram_start..];
     for needle in [
         "proxy: EventLoopProxy<BrowserEvent>,",
         ".with_initialization_script(TELEGRAM_CLONE_JS)",
@@ -817,7 +823,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
     let internal = segment(
         webviews,
         "pub(crate) fn build_internal_webview",
-        "pub(crate) const TELEGRAM_URL",
+        "pub(crate) const LINKEDIN_URL",
     );
     assert!(internal.contains(".with_initialization_script(decode(MONITOR_JS))"));
     assert!(internal.contains(".with_initialization_script(CAMOUFLAGE_JS)"));

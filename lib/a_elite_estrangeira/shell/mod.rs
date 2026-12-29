@@ -17,6 +17,7 @@ pub(crate) mod phoenix_waiting;
 pub(crate) mod scripts;
 pub(crate) mod security;
 pub(crate) mod shell_log;
+pub(crate) mod telegram_webview;
 pub(crate) mod url_policy;
 pub(crate) mod webviews;
 pub(crate) mod win32;
