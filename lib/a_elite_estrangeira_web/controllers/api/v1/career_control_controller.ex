@@ -301,7 +301,7 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
         locale: CareerSession.locale()
       },
       profiles: Enum.map(profiles, &Map.delete(&1, :path)),
-      personal_detected: personal != nil,
+      personal_detected: not is_nil(personal),
       import_status: BrowserProfileImport.import_status(),
       resumes: CareerResume.existing(dir: CareerResume.configured_dir()),
       explorer: %{

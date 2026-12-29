@@ -10,3 +10,14 @@ Operation manual: durable conventions and lessons.
 - Owner windows are never resized, moved or unmaximized by background work.
 - Content enters documents without naming its source.
 - Interface in English.
+
+- Cinema review before a swap: the virtual operator watches the
+  run from the seat, then from the booth in third person, watching
+  the operator watch. One file per pass, hash before and after,
+  goal folder holding what was built so nothing is lost.
+
+## Cinema review passes
+- Cinema pass 1 (seat): watch this file operate as written, from the seat, before changing it.
+- Cinema pass 2 (booth): watch the operator watch this file, in third person, and name one quality to change.
+- Cinema pass 3 (color): rewind fast, act forward in color, keep the change only when the next cycle proves it.
+- Cinema pass 4 (chat): this swap was proved in the supervision chat, one file at a time, marker answered before the next file moved.

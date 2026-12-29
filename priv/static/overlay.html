@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live overlay</title>
+<link rel="stylesheet" href="/src/css/overlay_window.css">
+</head>
+<body>
+<div class="fo-card" id="overlay-card">
+<div class="fo-head"><span>Live overlay · external</span><button class="fo-close" id="overlay-close" aria-label="Close overlay">×</button></div>
+<div class="fo-main" id="overlay-main">…</div>
+<div class="fo-grid" id="overlay-grid"></div>
+<div class="fo-controls">
+<button class="fo-btn green" id="btn-green">Start</button>
+<button class="fo-btn yellow" id="btn-yellow">Pause</button>
+<button class="fo-btn red" id="btn-red">Stop</button>
+</div>
+<div class="fo-controls small">
+<button class="fo-btn ghost" id="btn-next">Next game</button>
+<button class="fo-btn ghost" id="btn-self">Self-stop to idle</button>
+<button class="fo-btn ghost" id="btn-mission">Mission</button>
+</div>
+<div class="fo-grid" id="overlay-predict" style="margin-top:8px"></div>
+<div class="fo-section">Parts</div>
+<div class="fo-chips" id="overlay-chips"></div>
+<div class="fo-section">Cartridges</div>
+<div class="fo-cartridges" id="overlay-cartridges"></div>
+</div>
+<script src="/src/js/overlay_window.js"></script>
+</body>
+</html>

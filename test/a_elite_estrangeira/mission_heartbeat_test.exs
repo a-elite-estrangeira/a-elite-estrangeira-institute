@@ -35,6 +35,24 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     assert status.last_report.ok
   end
 
+  test "file swap announcement names the file and both hashes with the marker" do
+    server = start_heartbeat()
+    before = MissionHeartbeat.status(server)
+
+    status =
+      MissionHeartbeat.announce_swap("SOUL.md", "472212948a9d", "8c483fcf9fc4", server)
+
+    assert status.message_seq == before.message_seq + 1
+    assert status.message =~ "SOUL.md updated one file at a time"
+    assert status.message =~ "Hash before: 472212948a9d"
+    assert status.message =~ "Hash after: 8c483fcf9fc4"
+    assert status.message =~ "[CONTINUE]"
+    assert List.last(status.notices).kind == "file_swap"
+
+    refused = MissionHeartbeat.announce_swap("secret.txt", "472212948a9d", "8c483fcf9fc4", server)
+    assert refused.message_seq == status.message_seq
+  end
+
   test "run_ring advances until the ring completes and the next ring begins" do
     server = start_heartbeat()
     MissionHeartbeat.tick(server)
@@ -407,6 +425,7 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     status = MissionHeartbeat.status(resumed)
     assert status.emergency.latched
     assert status.emergency.reset_pending
+
     assert Enum.map(status.notices, & &1.kind) == [
              "pre_stop",
              "emergency_stop",
@@ -431,4 +450,97 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     actions = Enum.map(definition["surface"], & &1["action"])
     assert actions == Microtask.actions()
   end
+  test "self-stop confirms each step alone and ends idle; control, batteries, parts, event swap" do
+    server = start_heartbeat()
+    assert MissionHeartbeat.status(server).control.state == "idle"
+    assert MissionHeartbeat.start(server).control.state == "running"
+
+    status = MissionHeartbeat.self_stop("owner", server)
+    assert status.control.state == "idle"
+    assert status.running == false
+    assert status.emergency.latched == false
+    assert status.message =~ "[IDLE]"
+
+    kinds = Enum.map(status.notices, & &1.kind)
+    assert kinds == ["pre_stop", "emergency_stop", "emergency_reset_request", "emergency_reset", "self_stop_confirmed"]
+
+    assert status.batteries != []
+    assert Enum.all?(status.batteries, &(&1.charge in [0, 100]))
+    assert Enum.map(status.parts, & &1.file) == ~w(AGENTS.md SOUL.md IDENTITY.md USER.md MEMORY.md TOOLS.md HEARTBEAT.md)
+
+    swapped = MissionHeartbeat.swap_event("cinema-review", "self-stop", server)
+    assert swapped.current_event == "self-stop"
+    assert swapped.message =~ "cinema-review -> self-stop"
+    assert MissionHeartbeat.swap_event("Bad Name", "x", server).current_event == "self-stop"
+  end
+
+  test "cartridges play, swap themselves, remove, restore, create and fuse" do
+    root =
+      Path.join(System.tmp_dir!(), "heartbeat-games-#{System.unique_integer([:positive])}")
+
+    for {family, name} <- [{"game", "ping-pong"}, {"game", "knowledge-test"}, {"microtask", "mission-heartbeat"}] do
+      dir = Path.join([root, "hooks", "definitions", family])
+      File.mkdir_p!(dir)
+
+      File.write!(
+        Path.join(dir, name <> ".json"),
+        Jason.encode!(%{
+          "name" => name,
+          "family" => family,
+          "objective" => "Objective #{name}",
+          "marker" => "[CONTINUE]",
+          "maxCycles" => 10,
+          "surface" => Enum.map(Microtask.actions(), &%{"action" => &1})
+        })
+      )
+    end
+
+    runner = fn action -> arm = Enum.find(Microtask.catalog(), &(&1.action == action)); {:ok, %{action: action, phase: arm.phase, organ: arm.organ, ms: 0, detail: "ok", predict: %{next_action: "collect_filesystem", next_phase: "collection", budget_ms: 250}}} end
+    server = start_heartbeat(root: root, runner: runner, improve: false)
+
+    status = MissionHeartbeat.play_game("ping-pong", server)
+    assert status.current_game == "ping-pong"
+    assert status.message =~ "ping-pong"
+    assert List.last(status.notices).kind == "game_played"
+    ping = Enum.find(status.batteries, &(&1.name == "ping-pong"))
+    assert ping.animated and ping.active and ping.motion == "breathing"
+    assert ping.power > 0 and ping.tier in 1..4
+    assert ping.training_seconds == 2000 * ping.power
+    refute Map.has_key?(ping, :path)
+
+    status = MissionHeartbeat.next_game("owner", server)
+    assert status.current_game != "ping-pong"
+    assert List.last(status.notices).kind == "game_swapped"
+
+    status = MissionHeartbeat.set_auto_rotate(true, server)
+    assert status.auto_rotate
+    seated = status.current_game
+    status = Enum.reduce(1..10, status, fn _, _ -> MissionHeartbeat.tick(server) end)
+    assert status.current_game != seated
+    assert Enum.any?(status.notices, &(&1.kind == "game_swapped" and &1.source == "auto"))
+    MissionHeartbeat.set_auto_rotate(false, server)
+
+    status = MissionHeartbeat.create_game("knowledge-test-2", nil, server)
+    assert status.current_game == "knowledge-test-2"
+    assert File.regular?(Path.join([root, "hooks", "definitions", "game", "knowledge-test-2.json"]))
+
+    status = MissionHeartbeat.fuse_batteries("ping-pong", "knowledge-test", server)
+    assert status.current_game == "ping-pong-knowledge-test"
+    fused = Enum.find(status.batteries, &(&1.name == status.current_game))
+    assert fused.power > ping.power
+    assert List.last(status.notices).kind == "game_fused"
+    assert MissionHeartbeat.fuse_batteries("ping-pong", "mission-heartbeat", server).current_game ==
+             status.current_game
+
+    status = MissionHeartbeat.remove_battery("knowledge-test-2", server)
+    refute Enum.any?(status.batteries, &(&1.name == "knowledge-test-2"))
+    assert Enum.any?(status.removed_batteries, &(&1.name == "knowledge-test-2"))
+    assert MissionHeartbeat.remove_battery("mission-heartbeat", server).batteries
+           |> Enum.any?(&(&1.name == "mission-heartbeat"))
+
+    status = MissionHeartbeat.restore_battery("knowledge-test-2", server)
+    assert Enum.any?(status.batteries, &(&1.name == "knowledge-test-2"))
+    File.rm_rf!(root)
+  end
+
 end

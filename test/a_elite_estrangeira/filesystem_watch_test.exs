@@ -86,6 +86,10 @@ defmodule AEliteEstrangeira.FilesystemWatchTest do
     assert status.changes.created == ["workspace/goals/new.md"]
     assert status.changes.removed == ["SOUL.md"]
     assert "MEMORY.md" in status.divergences
+
+    assert status.divergence_hashes["MEMORY.md"] ==
+             String.slice(FilesystemWatch.hash_content("memory changed\n"), 0, 12)
+
     assert_receive {:log_event, payload}, 1_000
     assert payload.event_type == "skeleton_change"
     assert payload.changed == ["MEMORY.md"]

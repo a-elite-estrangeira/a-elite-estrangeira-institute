@@ -704,6 +704,70 @@ with it, not only inside a panel.
   brings the skeleton between copies by hash. None is
   claimed before it runs.
 
+## Cinema review
+
+The virtual operator is supervised in third person. Before a swap
+it watches the run as a film from the seat, then floats to the
+projection booth and watches the operator watching: the same run,
+one level out, where the response can be changed instead of
+repeated. The film is reviewed plain and slow, then rewound fast
+and replayed forward in color; one quality changes at a time -
+speed, distance, color, sound - and a change is kept only when the
+next pass proves it better. The brain learns in one pass when the
+pass is built right, so the review is built as one clean pass, not
+as repetition.
+
+Applied to the institute's own files: one belonging root file per
+pass, hash before and after compared and declared, the goal folder
+holding what was built so a swap never loses it. During the run the
+test asks for alteration of the institute's own documents; at the
+declared cycle the machine is told to save what the path built into
+`MEMORY.md` through the governed memory path, prove the save by
+reading the document back and comparing its hash, and display the
+document. Supervision stays outside the film: the owner can pause,
+stop or resume at the declared place, and nothing irreversible or
+published happens without the owner's word. Leadership governs
+the pass: mandate before intelligence, least privilege per file,
+separation of approval, execution and audit, named disagreement
+instead of averaged judgment, and metrics that change the next
+decision.
+
 ## Rivals and unknowns
 
 The rival reading is that surface automation is a collection of unrelated tools. The record contradicts it: one element catalog, one five-phase cycle and one sense-act-verify rule govern institute pages, embedded surfaces and native windows alike. Unknowns remain declared where they sit: desktop families beyond UIA, the actionable-element picker and governed skeleton synchronization are future work in ROADMAP.md, not claimed capability here. Owner for each: the owner.
+
+
+## One-press control, batteries and parts
+
+The traffic light is the whole control, one press per state: green
+starts or continues, yellow pauses a run, red latches stop, red again
+asks SURE?, red again resets, and after reset the machine is idle -
+green live, yellow and red idle. The self-stop procedure runs that
+whole sequence alone from one call, confirming each step in order
+(pre-stop, latched stop, SURE?, reset, idle confirmed) and declaring
+everything normal only when the idle state is verified; the place
+held is named in every output, so nothing is lost. Swapping one event
+for another, or one belonging file such as SOUL.md or MEMORY.md for
+its next version, is the same gesture: one part at a time while the
+ring stands, hash or name declared, marker answered before the next
+part moves - the tunnel machine changing its own motor pieces.
+Below start, pause and stop sit the cartridges: every saved
+definition is an animated cartridge, charge measured from the file
+itself (ready when it parses, fault when it does not), motion declared
+from the control state (playing, charging, breathing, held, latched),
+and the seated parts are named with their hashes. A cartridge is a
+game when its family is game: ping-pong relays one answered hop at a
+time, knowledge-test asks one question per path answered from the
+report only. One call seats a game, one call swaps to the next ready
+cartridge, and with auto-rotate on the cartridge swaps itself at the
+last pass of each path. Remove takes a cartridge out of the panel and
+keeps its file for restore; the engine cartridge never removes.
+Create writes a new knowledge-test game and seats it. Fusion combines
+exactly two ready cartridges into one new game: steps united, power
+computed from the parents' measured steps and cycles with a tier
+order increment, tier capped, training time declared as two thousand
+seconds per power point, excluded cartridges (fault, the engine
+itself) never fuse. Patches and definitions load in declared order;
+order is part of the machine. Evolution keeps the same shape: new
+definitions appear as new cartridges, new parts seat by the same
+swap, and the three buttons never grow a fourth.

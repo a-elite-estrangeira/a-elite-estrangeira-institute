@@ -98,4 +98,18 @@ Heartbeat: what to check periodically.
   continuing and yellow is live; while paused, yellow is held and
   green is live; while latched, green and yellow are dead until the
   deliberate reset, and reset still never restarts by itself.
-  
+
+- Cinema review mission: at the declared cycle the machine is told
+  to save what the path built into `MEMORY.md` through the governed
+  memory path, then prove the save by reading the document back and
+  comparing its hash, and display the document. The swap test asks
+  for alteration of the institute's own root files during the run,
+  one file per pass, supervised in third person from the booth;
+  goals in `workspace/goals/` hold what was built so a swap never
+  loses it.
+
+## Cinema review passes
+- Cinema pass 1 (seat): watch this file operate as written, from the seat, before changing it.
+- Cinema pass 2 (booth): watch the operator watch this file, in third person, and name one quality to change.
+- Cinema pass 3 (color): rewind fast, act forward in color, keep the change only when the next cycle proves it.
+- Cinema pass 4 (chat): this swap was proved in the supervision chat, one file at a time, marker answered before the next file moved.

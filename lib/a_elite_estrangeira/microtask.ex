@@ -116,16 +116,7 @@ defmodule AEliteEstrangeira.Microtask do
   end
 
   defp sense("collect_filesystem") do
-    status = FilesystemWatch.status()
-    changes = status[:changes] || %{}
-    divergences = status[:divergences] || []
-    created = length(changes[:created] || [])
-    changed = length(changes[:changed] || [])
-    removed = length(changes[:removed] || [])
-
-    "filesystem watch #{status.state}: #{status.watched} files watched, " <>
-      "#{created} created, #{changed} changed, #{removed} removed, " <>
-      "#{length(divergences)} divergences"
+    filesystem_detail(FilesystemWatch.status())
   end
 
   defp sense("collect_database") do
@@ -162,5 +153,42 @@ defmodule AEliteEstrangeira.Microtask do
       "(#{snapshot.external_count} external, #{snapshot.internal_count} internal, " <>
       "launched_on_boot #{snapshot.launched_on_boot}), " <>
       "#{length(snapshot.hops)} hops relayed, dance phase declared per tab"
+  end
+
+  def filesystem_detail(status) do
+    changes = status[:changes] || %{}
+    divergences = status[:divergences] || []
+    hashes = status[:divergence_hashes] || %{}
+    created = length(changes[:created] || [])
+    changed = length(changes[:changed] || [])
+    removed = length(changes[:removed] || [])
+
+    base =
+      "filesystem watch #{status.state}: #{status.watched} files watched, " <>
+        "#{created} created, #{changed} changed, #{removed} removed, " <>
+        "#{length(divergences)} divergences"
+
+    case divergences do
+      [] ->
+        base
+
+      _ ->
+        named =
+          divergences
+          |> Enum.take(7)
+          |> Enum.map_join(", ", fn path ->
+            case hashes[path] do
+              hash when is_binary(hash) and hash != "" -> "#{path}@#{hash}"
+              _ -> path
+            end
+          end)
+
+        more =
+          if length(divergences) > 7,
+            do: ", +#{length(divergences) - 7} more",
+            else: ""
+
+        base <> "; divergent files: " <> named <> more
+    end
   end
 end

@@ -19,7 +19,7 @@ defmodule AEliteEstrangeiraWeb do
 
   def static_paths,
     do:
-      ~w(crl assets fonts images src footer navigation yESTcHK.ico robots.txt NxQEvVh8bqucGd42ozMQGhytaLTtH1X9Yb6dn79RdeQxFTsB-MXJDoJeQktip_osioPDESqps608yqhvlrvVJw.css enterprise.html pricing.html sales.html login.html signup.html index.html)
+      ~w(crl assets fonts images src footer navigation yESTcHK.ico robots.txt NxQEvVh8bqucGd42ozMQGhytaLTtH1X9Yb6dn79RdeQxFTsB-MXJDoJeQktip_osioPDESqps608yqhvlrvVJw.css enterprise.html pricing.html sales.html login.html signup.html index.html overlay.html)
 
   def router do
     quote do

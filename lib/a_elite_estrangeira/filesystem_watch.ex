@@ -241,6 +241,10 @@ defmodule AEliteEstrangeira.FilesystemWatch do
       watched: state.watched,
       changes: state.changes,
       divergences: state.divergences,
+      divergence_hashes:
+        Map.new(state.divergences, fn path ->
+          {path, state.files |> Map.get(path, "") |> String.slice(0, 12)}
+        end),
       scans: state.scans,
       last_scan_at: state.last_scan_at,
       map_path: state.map_path,

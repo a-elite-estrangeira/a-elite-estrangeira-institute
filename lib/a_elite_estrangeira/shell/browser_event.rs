@@ -37,4 +37,5 @@ pub(crate) enum BrowserEvent {
     TelegramTyped(String),
     TelegramResponse(String),
     OverlayRegion(Vec<(f64, f64, f64, f64)>),
+    OverlayWindow(String),
 }

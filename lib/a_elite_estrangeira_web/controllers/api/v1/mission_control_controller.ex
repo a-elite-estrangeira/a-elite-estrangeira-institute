@@ -17,6 +17,16 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     "heartbeat_pause",
     "heartbeat_stop",
     "heartbeat_tick",
+    "heartbeat_announce_swap",
+    "heartbeat_self_stop",
+    "heartbeat_swap_event",
+    "heartbeat_play_game",
+    "heartbeat_next_game",
+    "heartbeat_remove_battery",
+    "heartbeat_restore_battery",
+    "heartbeat_create_game",
+    "heartbeat_fuse_batteries",
+    "heartbeat_auto_rotate",
     "heartbeat_run_ring",
     "heartbeat_run_to_ring"
   ]
@@ -54,15 +64,75 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
 
     heartbeat =
       case action do
-        "emergency_stop" -> MissionHeartbeat.emergency_stop(source(params))
-        "emergency_reset_request" -> MissionHeartbeat.emergency_reset_request(source(params))
-        "emergency_reset" -> MissionHeartbeat.emergency_reset(source(params))
-        "heartbeat_start" -> MissionHeartbeat.start()
-        "heartbeat_pause" -> MissionHeartbeat.pause()
-        "heartbeat_stop" -> MissionHeartbeat.stop()
-        "heartbeat_tick" -> MissionHeartbeat.tick()
-        "heartbeat_run_ring" -> MissionHeartbeat.run_ring()
-        "heartbeat_run_to_ring" -> MissionHeartbeat.run_to_ring(target_ring(params))
+        "emergency_stop" ->
+          MissionHeartbeat.emergency_stop(source(params))
+
+        "emergency_reset_request" ->
+          MissionHeartbeat.emergency_reset_request(source(params))
+
+        "emergency_reset" ->
+          MissionHeartbeat.emergency_reset(source(params))
+
+        "heartbeat_start" ->
+          MissionHeartbeat.start()
+
+        "heartbeat_pause" ->
+          MissionHeartbeat.pause()
+
+        "heartbeat_stop" ->
+          MissionHeartbeat.stop()
+
+        "heartbeat_tick" ->
+          MissionHeartbeat.tick()
+
+        "heartbeat_announce_swap" ->
+          MissionHeartbeat.announce_swap(
+            to_string(params["file"] || ""),
+            to_string(params["hash_before"] || ""),
+            to_string(params["hash_after"] || "")
+          )
+
+        "heartbeat_self_stop" ->
+          MissionHeartbeat.self_stop(source(params))
+
+        "heartbeat_swap_event" ->
+          MissionHeartbeat.swap_event(
+            to_string(params["from_event"] || ""),
+            to_string(params["to_event"] || "")
+          )
+
+        "heartbeat_play_game" ->
+          MissionHeartbeat.play_game(to_string(params["game"] || params["name"] || ""))
+
+        "heartbeat_next_game" ->
+          MissionHeartbeat.next_game(source(params))
+
+        "heartbeat_remove_battery" ->
+          MissionHeartbeat.remove_battery(to_string(params["name"] || params["game"] || ""))
+
+        "heartbeat_restore_battery" ->
+          MissionHeartbeat.restore_battery(to_string(params["name"] || params["game"] || ""))
+
+        "heartbeat_create_game" ->
+          MissionHeartbeat.create_game(
+            to_string(params["name"] || ""),
+            if(is_binary(params["objective"]), do: params["objective"])
+          )
+
+        "heartbeat_fuse_batteries" ->
+          MissionHeartbeat.fuse_batteries(
+            to_string(params["first"] || ""),
+            to_string(params["second"] || "")
+          )
+
+        "heartbeat_auto_rotate" ->
+          MissionHeartbeat.set_auto_rotate(params["enabled"] == true)
+
+        "heartbeat_run_ring" ->
+          MissionHeartbeat.run_ring()
+
+        "heartbeat_run_to_ring" ->
+          MissionHeartbeat.run_to_ring(target_ring(params))
       end
 
     notices =

@@ -13,6 +13,7 @@ use gtk::prelude::*;
 use wry::WebViewBuilderExtUnix;
 
 use crate::shell::event_loop::run;
+use crate::shell::external_overlay::build_external_overlay;
 use crate::shell::classification::CheckVerdict;
 use crate::shell::constants::*;
 use crate::shell::ipc::*;
@@ -203,7 +204,12 @@ pub(crate) fn boot() {
                 log("warning", &decode(EVENT_IPC_THROTTLED), &ipc_id);
                 return;
             }
-            if let Some(rest) = body.strip_prefix("mission_open_tab\n") {
+            if let Some(rest) = body.strip_prefix("overlay_window\n") {
+                let action = rest.trim();
+                if action == "overlay_show" || action == "overlay_close" {
+                    let _ = proxy.send_event(BrowserEvent::OverlayWindow(action.to_string()));
+                }
+            } else if let Some(rest) = body.strip_prefix("mission_open_tab\n") {
                 if let Some((tab, url)) = rest.split_once('\n') {
                     if tab.starts_with("external-") {
                         if let Some(url) = browser_url(url) {
@@ -350,6 +356,14 @@ pub(crate) fn boot() {
     };
     window.set_visible(true);
     log("info", &decode(EVENT_WEBVIEW_OPENED), &request_id);
+    let overlay_proxy = event_loop.create_proxy();
+    let overlay = build_external_overlay(
+        &event_loop,
+        &window,
+        overlay_proxy,
+        phoenix_ready,
+        &request_id,
+    );
     start_phoenix_watchdog(request_id.clone());
     if !phoenix_ready {
         wait_for_phoenix_then_swap(health_proxy, request_id.clone());
@@ -369,7 +383,7 @@ pub(crate) fn boot() {
         check_thread_enumeration_cross(&checks_id);
         start_periodic_checks(checks_id, text_baseline);
     });
-    run(event_loop, request_id, main_id, window, webview, context, dir);
+    run(event_loop, request_id, main_id, window, webview, context, dir, overlay);
 }
 
 trait BuildMain {

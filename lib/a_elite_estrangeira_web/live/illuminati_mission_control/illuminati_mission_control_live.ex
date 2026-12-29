@@ -504,14 +504,12 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
 
     socket =
       case event do
-        event when event in [:start, :advance] ->
+        event when event in [:start, :advance, :file_swap] ->
           deliver_heartbeat(socket, heartbeat)
 
         event when event in [:pre_pause, :pre_stop] ->
           socket
-          |> assign(
-            monitor_status: "Warning sent and recorded before the machine changes state"
-          )
+          |> assign(monitor_status: "Warning sent and recorded before the machine changes state")
           |> push_event("monitor_send", %{text: heartbeat.message})
 
         :stop ->

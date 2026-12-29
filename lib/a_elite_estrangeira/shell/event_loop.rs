@@ -13,6 +13,7 @@ use crate::shell::embedded_brave::{classify_title, imported_profile_dir, Embedde
 use crate::shell::mission_tabs::{
     grid_layout, MissionTabs, TabKind, MAX_EXTERNAL_TABS, MISSION_CORE, MISSION_SESSION,
 };
+use crate::shell::external_overlay::{anchor_position, ExternalOverlay};
 use crate::shell::overlay::{apply_overlay_region, invalidate_overlay_region};
 use crate::shell::phoenix_process::stop_phoenix_global;
 use crate::shell::shell_log::{js_escape, log};
@@ -152,6 +153,7 @@ pub(crate) fn run(
     main_webview: WebView,
     main_context: WebContext,
     main_dir: PathBuf,
+    overlay: Option<ExternalOverlay>,
 ) {
     let mut external_tabs: [Option<(Window, WebView, String)>; MAX_EXTERNAL_TABS] =
         std::array::from_fn(|_| None);
@@ -173,6 +175,8 @@ pub(crate) fn run(
     let mut telegram_visible = false;
     let mut linkedin_visible = false;
     let mut linkedin_session_state = "unknown".to_string();
+    let mut overlay = overlay;
+    let overlay_id = overlay.as_ref().map(|overlay| overlay.window.id());
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -544,6 +548,48 @@ pub(crate) fn run(
             Event::UserEvent(BrowserEvent::TelegramType(text)) => { let js = format!("window.__telegramCloneType && window.__telegramCloneType(\"{}\")", js_escape(&text)); if let Some((webview, _)) = &telegram { let _ = webview.evaluate_script(&js); } }
             Event::UserEvent(BrowserEvent::TelegramTyped(text)) => { if let Some(webview) = &main_webview { let js = format!("window.__askAiTelegramType && window.__askAiTelegramType(\"{}\")", js_escape(&text)); let _ = webview.evaluate_script(&js); } }
             Event::UserEvent(BrowserEvent::TelegramResponse(text)) => { if let Some(webview) = &main_webview { let js = format!("window.__instituteTelegramResponse && window.__instituteTelegramResponse(\"{}\")", js_escape(&text)); let _ = webview.evaluate_script(&js); } }
+            Event::UserEvent(BrowserEvent::OverlayWindow(action)) => {
+                if let Some(overlay) = &mut overlay {
+                    match action.as_str() {
+                        "overlay_drag" => {
+                            overlay.dragged = true;
+                            let _ = overlay.window.drag_window();
+                        }
+                        "overlay_close" => overlay.window.set_visible(false),
+                        "overlay_mission" => {
+                            if let Some(webview) = &main_webview {
+                                let _ = webview.evaluate_script(
+                                    "window.location.assign('/illuminati-mission-control')",
+                                );
+                            }
+                            main_window.set_focus();
+                        }
+                        "overlay_show" => {
+                            if !overlay.dragged {
+                                overlay
+                                    .window
+                                    .set_outer_position(anchor_position(&main_window));
+                            }
+                            overlay.window.set_visible(true);
+                            overlay.window.set_always_on_top(true);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Moved(_) | WindowEvent::Resized(_),
+                window_id,
+                ..
+            } if window_id == main_id => {
+                if let Some(overlay) = &overlay {
+                    if !overlay.dragged {
+                        overlay
+                            .window
+                            .set_outer_position(anchor_position(&main_window));
+                    }
+                }
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 window_id,
@@ -563,11 +609,16 @@ pub(crate) fn run(
                     }
                     drop(internal.take());
                     drop(mission_core.take());
+                    drop(overlay.take());
                     drop(main_webview.take());
                     drop(main_context.take());
                     remove_profile(&browser_dir);
                     remove_profile(&main_dir);
                     *control_flow = ControlFlow::Exit;
+                } else if Some(window_id) == overlay_id {
+                    if let Some(overlay) = &overlay {
+                        overlay.window.set_visible(false);
+                    }
                 } else {
                     for (window, _, _) in external_tabs.iter().flatten() {
                         if window.id() == window_id {

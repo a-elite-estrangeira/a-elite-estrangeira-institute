@@ -11,6 +11,7 @@ pub(crate) mod crypto;
 pub(crate) mod defensive_tests;
 pub(crate) mod embedded_brave;
 pub(crate) mod event_loop;
+pub(crate) mod external_overlay;
 pub(crate) mod hardware_identity;
 pub(crate) mod image_checks;
 pub(crate) mod internal_webview;

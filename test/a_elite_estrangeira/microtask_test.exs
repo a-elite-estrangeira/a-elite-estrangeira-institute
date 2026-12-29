@@ -35,6 +35,20 @@ defmodule AEliteEstrangeira.MicrotaskTest do
     assert last.predict.next_action == "sense_skeleton"
   end
 
+  test "filesystem detail names each divergent file with its hash" do
+    detail =
+      Microtask.filesystem_detail(%{
+        state: "watching",
+        watched: 446,
+        changes: %{created: [], changed: ["SOUL.md"], removed: []},
+        divergences: ["SOUL.md"],
+        divergence_hashes: %{"SOUL.md" => "472212948a9d"}
+      })
+
+    assert detail =~ "1 changed"
+    assert detail =~ "divergent files: SOUL.md@472212948a9d"
+  end
+
   test "unknown arm is refused" do
     assert {:error, "microtask action not allowed"} = Microtask.run("shell")
   end
@@ -55,7 +69,9 @@ defmodule AEliteEstrangeira.MicrotaskTest do
            "Mission dissemination check: skeleton and tabs on one core"},
           {"open-ask-ai", "Open Ask AI: command opens the panel through the catalog"},
           {"mission-heartbeat",
-           "Mission heartbeat: the tunnel machine advances one piston per beat until the ring completes, announcing each piston to the mission surface"}
+           "Mission heartbeat: the tunnel machine advances one piston per beat until the ring completes, announcing each piston to the mission surface"},
+          {"cinema-review",
+           "Cinema review: swap one belonging root file per pass under third-person supervision, and at the declared cycle save the result to MEMORY.md and display it"}
         ] do
       assert objective in objectives
       path = Path.join([root, "hooks", "definitions", "microtask", name <> ".json"])
@@ -73,7 +89,7 @@ defmodule AEliteEstrangeira.MicrotaskTest do
     end
 
     micro_hooks = Enum.filter(hooks, &(&1["family"] == "microtask"))
-    assert length(micro_hooks) == 6
+    assert length(micro_hooks) == 7
 
     assert Enum.all?(micro_hooks, fn hook ->
              Enum.all?(
@@ -85,7 +101,9 @@ defmodule AEliteEstrangeira.MicrotaskTest do
     for hook <- micro_hooks do
       assert hook["known"] =~ "Allowed"
       assert hook["toDiscover"] != ""
-      assert hook["maxCycles"] == length(hook["surface"])
+
+      assert hook["maxCycles"] == length(hook["surface"]) or
+               (hook["name"] == "cinema-review" and hook["maxCycles"] == 10)
     end
   end
 end

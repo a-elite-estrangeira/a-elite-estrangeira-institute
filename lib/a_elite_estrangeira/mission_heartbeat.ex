@@ -16,6 +16,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   @specialization_stations 43
   @curve_turn_degrees 137
   @state_rel "hooks/state/mission-heartbeat.json"
+  @root_files ~w(AGENTS.md SOUL.md IDENTITY.md USER.md MEMORY.md TOOLS.md HEARTBEAT.md)
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -66,6 +67,70 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   def emergency_reset(source, server) when is_binary(source) do
     GenServer.call(server, {:emergency_reset, source})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def announce_swap(file, hash_before, hash_after, server \\ __MODULE__)
+      when is_binary(file) and is_binary(hash_before) and is_binary(hash_after) do
+    GenServer.call(server, {:announce_swap, file, hash_before, hash_after})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def self_stop(source \\ "owner", server \\ __MODULE__) when is_binary(source) do
+    GenServer.call(server, {:self_stop, source}, 30_000)
+  catch
+    :exit, _ -> absent()
+  end
+
+  def swap_event(from_event, to_event, server \\ __MODULE__)
+      when is_binary(from_event) and is_binary(to_event) do
+    GenServer.call(server, {:swap_event, from_event, to_event})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def play_game(name, server \\ __MODULE__) when is_binary(name) do
+    GenServer.call(server, {:play_game, name, "owner"})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def next_game(source \\ "owner", server \\ __MODULE__) when is_binary(source) do
+    GenServer.call(server, {:next_game, source})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def remove_battery(name, server \\ __MODULE__) when is_binary(name) do
+    GenServer.call(server, {:remove_battery, name})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def restore_battery(name, server \\ __MODULE__) when is_binary(name) do
+    GenServer.call(server, {:restore_battery, name})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def create_game(name, objective \\ nil, server \\ __MODULE__)
+      when is_binary(name) and (is_binary(objective) or is_nil(objective)) do
+    GenServer.call(server, {:create_game, name, objective})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def fuse_batteries(first, second, server \\ __MODULE__)
+      when is_binary(first) and is_binary(second) do
+    GenServer.call(server, {:fuse_batteries, first, second})
+  catch
+    :exit, _ -> absent()
+  end
+
+  def set_auto_rotate(enabled, server \\ __MODULE__) when is_boolean(enabled) do
+    GenServer.call(server, {:set_auto_rotate, enabled})
   catch
     :exit, _ -> absent()
   end
@@ -131,6 +196,13 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       last_notice: nil,
       paused: false,
       paused_at: nil,
+      control: control(%{}),
+      batteries: [],
+      parts: [],
+      current_event: nil,
+      current_game: nil,
+      auto_rotate: false,
+      removed_batteries: [],
       metrics: empty_metrics(),
       error: "mission heartbeat not running"
     }
@@ -200,6 +272,9 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       emergency_reset_requested_at: nil,
       emergency_reset_source: nil,
       notices: [],
+      current_event: nil,
+      current_game: nil,
+      auto_rotate: false,
       paused: false,
       paused_at: nil,
       error: nil
@@ -525,6 +600,330 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     {:reply, public(state), state}
   end
 
+  def handle_call({:announce_swap, file, hash_before, hash_after}, _from, state) do
+    state =
+      if file in @root_files and hash_before =~ ~r/^[0-9a-f]{12,64}$/ and
+           hash_after =~ ~r/^[0-9a-f]{12,64}$/ and hash_before != hash_after do
+        heading = path_at(state.cycles + 1).heading_degrees
+
+        message =
+          [
+            "File swap proved in the supervision chat: #{file} updated one file at a time.",
+            "Hash before: #{hash_before}. Hash after: #{hash_after}.",
+            place_line(state),
+            "Curve options for the next path: A keep heading #{heading} degrees, " <>
+              "B turn #{@curve_turn_degrees} degrees to #{rem(heading + @curve_turn_degrees, 360)} degrees, " <>
+              "C close the curve, turn #{2 * @curve_turn_degrees} degrees to #{rem(heading + 2 * @curve_turn_degrees, 360)} degrees.",
+            "The next file moves only after this message is answered, so the chat itself proves each swap in order.",
+            "Reply with a short judgment naming #{file}, choose one curve letter A, B or C, and end with exactly [CONTINUE]."
+          ]
+          |> Enum.join("\n")
+
+        state = put_message(state, message, "file_swap")
+        persist(state)
+        broadcast(state, :file_swap)
+        state
+      else
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:swap_event, from_event, to_event}, _from, state) do
+    valid = ~r/^[a-z0-9][a-z0-9_-]{0,63}$/
+
+    state =
+      if from_event =~ valid and to_event =~ valid and from_event != to_event and
+           not state.emergency_latched do
+        message =
+          [
+            "Event swap: #{from_event} -> #{to_event}, one event at a time.",
+            place_line(state),
+            "The machine holds its ring, piston and cycle; only the event in the seat changes, like a part swapped in the tunnel machine while the ring stands.",
+            "Reply with a short judgment naming #{to_event} and end with exactly [CONTINUE]."
+          ]
+          |> Enum.join("\n")
+
+        state = put_message(%{state | current_event: to_event}, message, "event_swap")
+        persist(state)
+        broadcast(state, :event_swap)
+        state
+      else
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:self_stop, source}, _from, state) do
+    state =
+      if not state.running and not state.paused and not state.emergency_latched do
+        message =
+          [
+            "SELF-STOP CONFIRMED: already idle, nothing to stop.",
+            place_line(state),
+            "Green start is live, yellow pause and red stop are idle. Everything normal.",
+            "Reply with a short judgment on this idle state and end with exactly [IDLE]."
+          ]
+          |> Enum.join("\n")
+
+        state = put_message(state, message, "self_stop_confirmed", source)
+        persist(state)
+        broadcast(state, :self_stop_confirmed)
+        state
+      else
+        state =
+          state
+          |> cancel()
+          |> Map.merge(%{running: false, target_ring: nil})
+          |> announce_pre_stop(source)
+
+        persist(state)
+        broadcast(state, :pre_stop)
+
+        state =
+          state
+          |> Map.merge(%{
+            running: false,
+            target_ring: nil,
+            emergency_latched: true,
+            emergency_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+            emergency_source: source,
+            emergency_count: state.emergency_count + 1,
+            emergency_reset_pending: false,
+            emergency_reset_requested_at: nil,
+            emergency_reset_source: nil,
+            paused: false,
+            paused_at: nil,
+            error: "emergency stop latched by #{source}; self-stop procedure confirming"
+          })
+          |> cancel()
+          |> announce_emergency_stop()
+
+        persist(state)
+        broadcast(state, :emergency_stop)
+        true = state.emergency_latched and not state.running
+
+        state =
+          state
+          |> Map.merge(%{
+            emergency_reset_pending: true,
+            emergency_reset_requested_at: DateTime.utc_now() |> DateTime.to_iso8601(),
+            emergency_reset_source: source
+          })
+          |> announce_reset_sure(source)
+
+        persist(state)
+        broadcast(state, :emergency_reset_request)
+        true = state.emergency_latched and state.emergency_reset_pending
+
+        state =
+          cancel(%{
+            state
+            | running: false,
+              emergency_latched: false,
+              emergency_at: nil,
+              emergency_source: nil,
+              emergency_reset_pending: false,
+              emergency_reset_requested_at: nil,
+              emergency_reset_source: nil,
+              paused: false,
+              paused_at: nil,
+              error: nil
+          })
+          |> announce_emergency_reset(source)
+
+        persist(state)
+        broadcast(state, :emergency_reset)
+        true = not state.emergency_latched and not state.running and not state.paused
+
+        message =
+          [
+            "SELF-STOP CONFIRMED: pre-stop, latched stop, SURE? and reset each confirmed in order; the machine is idle.",
+            place_line(state),
+            "Green start is live, yellow pause and red stop are idle. Everything normal; green resumes from this same place.",
+            "Reply with a short judgment on this idle state and end with exactly [IDLE]."
+          ]
+          |> Enum.join("\n")
+
+        state = put_message(state, message, "self_stop_confirmed", source)
+        persist(state)
+        broadcast(state, :self_stop_confirmed)
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:play_game, name, source}, _from, state) do
+    state = seat_game(state, name, source, "game_played")
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:next_game, source}, _from, state) do
+    state = rotate_game(state, source)
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:set_auto_rotate, enabled}, _from, state) do
+    message =
+      [
+        "Auto-rotate #{if enabled, do: "on", else: "off"}: at the last pass of each path the cartridge swaps itself to the next ready game.",
+        place_line(state),
+        "Green continues, yellow pauses, red latches stop; the swap never overrides a latched stop.",
+        "Reply with a short judgment and end with exactly [CONTINUE]."
+      ]
+      |> Enum.join("\n")
+
+    state = put_message(%{state | auto_rotate: enabled}, message, "auto_rotate")
+    persist(state)
+    broadcast(state, :auto_rotate)
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:remove_battery, name}, _from, state) do
+    state =
+      with true <- name != "mission-heartbeat",
+           %{} = cartridge <- find_cartridge(state, name),
+           :ok <- File.rename(cartridge.path, cartridge.path <> ".removed") do
+        seated =
+          if state.current_game == name do
+            next_ready_name(%{state | current_game: nil})
+          else
+            state.current_game
+          end
+
+        message =
+          [
+            "Battery removed: #{name} left the panel; its file is kept as #{name}.json.removed and restore brings it back.",
+            "Seated now: #{seated || "none"}.",
+            place_line(state),
+            "Reply with a short judgment naming #{name} and end with exactly [CONTINUE]."
+          ]
+          |> Enum.join("\n")
+
+        state =
+          put_message(
+            %{state | current_game: seated, current_event: seated || state.current_event},
+            message,
+            "battery_removed"
+          )
+
+        persist(state)
+        broadcast(state, :battery_removed)
+        state
+      else
+        _ -> state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:restore_battery, name}, _from, state) do
+    state =
+      case removed_path(state, name) do
+        nil ->
+          state
+
+        path ->
+          case File.rename(path, String.replace_suffix(path, ".removed", "")) do
+            :ok ->
+              message =
+                [
+                  "Battery restored: #{name} is back in the panel, charge measured from its file.",
+                  place_line(state),
+                  "Reply with a short judgment naming #{name} and end with exactly [CONTINUE]."
+                ]
+                |> Enum.join("\n")
+
+              state = put_message(state, message, "battery_restored")
+              persist(state)
+              broadcast(state, :battery_restored)
+              state
+
+            _ ->
+              state
+          end
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:create_game, name, objective}, _from, state) do
+    state =
+      if valid_slug?(name) and is_binary(state.root) and find_cartridge(state, name) == nil and
+           removed_path(state, name) == nil do
+        definition = %{
+          "name" => name,
+          "family" => "game",
+          "objective" =>
+            objective ||
+              "Knowledge test #{name}: one question per path from the seated station, answer from the report only, invent nothing, verdict at the last pass",
+          "known" =>
+            "Allowed read-only arms plus the answer in the supervision chat; green continues, yellow pauses, red latches stop",
+          "toDiscover" =>
+            "Whether the answer used only the report, named what it would check, and gave the verdict at the last pass",
+          "marker" => "[CONTINUE]",
+          "maxCycles" => 10,
+          "surface" => Enum.map(Microtask.actions(), &%{"action" => &1})
+        }
+
+        case write_definition(state, "game", name, definition) do
+          :ok -> seat_game(state, name, "owner", "game_created")
+          _ -> state
+        end
+      else
+        state
+      end
+
+    {:reply, public(state), state}
+  end
+
+  def handle_call({:fuse_batteries, first, second}, _from, state) do
+    state =
+      with true <- first != second,
+           %{} = a <- find_cartridge(state, first),
+           %{} = b <- find_cartridge(state, second),
+           true <- a.charge == 100 and b.charge == 100,
+           false <- a.excluded_from_fusion or b.excluded_from_fusion do
+        increment = Enum.at([1, 2, 4, 8, 15, 20], min(a.tier, b.tier) - 1, 1)
+        power = min(240, a.power + b.power + increment)
+        name = fusion_name(state, first, second)
+        steps = Enum.uniq(a.steps ++ b.steps)
+
+        definition = %{
+          "name" => name,
+          "family" => "game",
+          "objective" =>
+            "Fusion game: #{first} and #{second} combined into one cartridge, power #{power}, tier #{tier(power)}, training #{2000 * power} seconds declared",
+          "known" =>
+            "Allowed exactly two ready cartridges fused into one; excluded cartridges never fuse; green continues, yellow pauses, red latches stop",
+          "toDiscover" =>
+            "Whether the fused game keeps both parents' steps, holds its declared power, and swaps like any cartridge",
+          "marker" => "[CONTINUE]",
+          "maxCycles" => min(30, a.max_cycles + b.max_cycles),
+          "surface" => Enum.map(steps, &%{"action" => &1}),
+          "fusion" => %{
+            "parents" => [first, second],
+            "power" => power,
+            "tier" => tier(power),
+            "training_seconds" => 2000 * power,
+            "order_increment" => increment
+          }
+        }
+
+        case write_definition(state, "game", name, definition) do
+          :ok -> seat_game(state, name, "owner", "game_fused")
+          _ -> state
+        end
+      else
+        _ -> state
+      end
+
+    {:reply, public(state), state}
+  end
+
   def handle_call(:tick, _from, state) do
     state =
       if state.emergency_latched or state.paused,
@@ -703,6 +1102,15 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
     if announce do
       state = announce_piston(state, report)
+
+      state =
+        if state.auto_rotate and report.path.pass == report.path.passes_per_path and
+             not state.emergency_latched and not state.paused do
+          rotate_game(state, "auto")
+        else
+          state
+        end
+
       persist(state)
       broadcast(state, :advance)
       state
@@ -1185,6 +1593,9 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           emergency_reset_requested_at: get_in(saved, ["emergency", "reset_requested_at"]),
           emergency_reset_source: get_in(saved, ["emergency", "reset_source"]),
           notices: restore_notices(saved["notices"]),
+          current_game: if(is_binary(saved["current_game"]), do: saved["current_game"]),
+          current_event: if(is_binary(saved["current_event"]), do: saved["current_event"]),
+          auto_rotate: saved["auto_rotate"] == true,
           paused: saved["paused"] == true and get_in(saved, ["emergency", "latched"]) != true,
           paused_at: if(saved["paused"] == true, do: saved["paused_at"]),
           error:
@@ -1264,11 +1675,304 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       paused: state.paused,
       paused_at: state.paused_at,
       emergency: emergency_public(state),
+      control: control(state),
+      batteries: batteries(state),
+      parts: parts(state),
+      current_event: state.current_event,
+      current_game: state.current_game,
+      auto_rotate: state.auto_rotate,
+      removed_batteries: removed_batteries(state),
       notices: state.notices,
       last_notice: List.last(state.notices),
       metrics: metrics(state),
       error: state.error
     }
+  end
+
+  defp control(state) do
+    latched = Map.get(state, :emergency_latched, false)
+    sure = latched and Map.get(state, :emergency_reset_pending, false)
+    paused = Map.get(state, :paused, false) and not latched
+    running = Map.get(state, :running, false) and not latched and not paused
+
+    name =
+      cond do
+        sure -> "sure"
+        latched -> "latched"
+        paused -> "paused"
+        running -> "running"
+        true -> "idle"
+      end
+
+    %{
+      state: name,
+      green: %{
+        label: if(paused, do: "CONTINUE", else: "START"),
+        enabled: not running and not latched
+      },
+      yellow: %{label: "PAUSE", enabled: running},
+      red: %{
+        label: if(sure, do: "SURE?", else: "STOP"),
+        enabled: running or paused or latched
+      },
+      hint:
+        "one press per state: green starts or continues, yellow pauses the run, red latches stop; after stop and reset the machine is idle"
+    }
+  end
+
+  defp batteries(state), do: Enum.map(cartridges(state), &Map.delete(&1, :path))
+
+  defp cartridges(state) do
+    root = Map.get(state, :root)
+
+    if is_binary(root) do
+      root
+      |> Path.join("hooks/definitions/**/*.json")
+      |> Path.wildcard()
+      |> Enum.sort()
+      |> Enum.map(&cartridge(state, root, &1))
+    else
+      []
+    end
+  end
+
+  defp cartridge(state, root, path) do
+    rel = Path.relative_to(path, Path.join(root, "hooks/definitions"))
+    family = Path.dirname(rel)
+    name = Path.basename(rel, ".json")
+
+    definition =
+      case File.read(path) do
+        {:ok, body} ->
+          case Jason.decode(body) do
+            {:ok, %{} = decoded} -> decoded
+            _ -> nil
+          end
+
+        _ ->
+          nil
+      end
+
+    charge = if definition, do: 100, else: 0
+
+    steps =
+      case definition && definition["surface"] do
+        list when is_list(list) ->
+          Enum.flat_map(list, fn
+            %{"action" => action} when is_binary(action) -> [action]
+            _ -> []
+          end)
+
+        _ ->
+          []
+      end
+
+    max_cycles =
+      case definition && definition["maxCycles"] do
+        value when is_integer(value) and value > 0 -> value
+        _ -> 10
+      end
+
+    fusion = definition && definition["fusion"]
+
+    power =
+      case fusion do
+        %{"power" => value} when is_integer(value) -> min(240, max(1, value))
+        _ -> min(240, max(1, length(steps) * 12 + max_cycles * 2))
+      end
+
+    active = Map.get(state, :current_game) == name
+    latched = Map.get(state, :emergency_latched, false)
+    paused = Map.get(state, :paused, false)
+    running = Map.get(state, :running, false)
+
+    motion =
+      cond do
+        charge != 100 -> "fault"
+        latched -> "latched"
+        paused and active -> "held"
+        running and active -> "playing"
+        running -> "charging"
+        active -> "breathing"
+        true -> "ready"
+      end
+
+    %{
+      name: name,
+      family: family,
+      kind: if(family == "game", do: "game", else: "cartridge"),
+      charge: charge,
+      state: if(charge == 100, do: "ready", else: "fault"),
+      active: active,
+      animated: true,
+      motion: motion,
+      period_ms: if(active, do: 600, else: 1600),
+      steps: steps,
+      step_count: length(steps),
+      max_cycles: max_cycles,
+      power: power,
+      tier: tier(power),
+      training_seconds: 2000 * power,
+      excluded_from_fusion: name == "mission-heartbeat" or charge != 100,
+      objective: definition && definition["objective"],
+      path: path
+    }
+  end
+
+  defp tier(power) when power > 219, do: 4
+  defp tier(power) when power > 149, do: 3
+  defp tier(power) when power > 74, do: 2
+  defp tier(_power), do: 1
+
+  defp valid_slug?(name), do: name =~ ~r/^[a-z0-9][a-z0-9_-]{0,63}$/
+
+  defp find_cartridge(state, name) do
+    Enum.find(cartridges(state), &(&1.name == name))
+  end
+
+  defp ready_cartridges(state) do
+    Enum.filter(cartridges(state), &(&1.charge == 100))
+  end
+
+  defp next_ready_name(state) do
+    ready = ready_cartridges(state)
+    names = Enum.map(ready, & &1.name)
+
+    case Enum.find_index(names, &(&1 == state.current_game)) do
+      nil -> List.first(names)
+      index -> Enum.at(names, rem(index + 1, length(names)))
+    end
+  end
+
+  defp seat_game(state, name, source, kind) do
+    case find_cartridge(state, name) do
+      %{charge: 100} = cartridge when not state.emergency_latched ->
+        verb =
+          case kind do
+            "game_created" -> "New game created and seated"
+            "game_fused" -> "Fusion complete and seated"
+            "game_swapped" -> "Cartridge swapped itself"
+            _ -> "Game seated"
+          end
+
+        message =
+          [
+            "#{verb}: #{name} (#{cartridge.kind}, power #{cartridge.power}, tier #{cartridge.tier}, charge #{cartridge.charge}%, motion #{cartridge.motion}).",
+            "Objective: #{cartridge.objective}",
+            place_line(state),
+            "Green continues, yellow pauses, red latches stop; next cartridge, remove, restore, create and fuse are one call each.",
+            "Reply with a short judgment naming #{name} and end with exactly [CONTINUE]."
+          ]
+          |> Enum.join("\n")
+
+        state =
+          put_message(
+            %{state | current_game: name, current_event: name},
+            message,
+            kind,
+            source
+          )
+
+        persist(state)
+        broadcast(state, String.to_atom(kind))
+        state
+
+      _ ->
+        state
+    end
+  end
+
+  defp rotate_game(state, source) do
+    case next_ready_name(state) do
+      nil -> state
+      name -> seat_game(state, name, source, "game_swapped")
+    end
+  end
+
+  defp removed_batteries(state) do
+    root = Map.get(state, :root)
+
+    if is_binary(root) do
+      root
+      |> Path.join("hooks/definitions/**/*.json.removed")
+      |> Path.wildcard()
+      |> Enum.sort()
+      |> Enum.map(fn path ->
+        %{name: path |> Path.basename() |> String.replace_suffix(".json.removed", "")}
+      end)
+    else
+      []
+    end
+  end
+
+  defp removed_path(state, name) do
+    root = Map.get(state, :root)
+
+    if is_binary(root) and valid_slug?(name) do
+      root
+      |> Path.join("hooks/definitions/**/#{name}.json.removed")
+      |> Path.wildcard()
+      |> List.first()
+    end
+  end
+
+  defp write_definition(state, family, name, definition) do
+    dir = Path.join([state.root, "hooks", "definitions", family])
+    File.mkdir_p!(dir)
+    path = Path.join(dir, name <> ".json")
+
+    if File.exists?(path) do
+      :error
+    else
+      File.write(path, Jason.encode!(definition) <> "\n")
+    end
+  rescue
+    _ -> :error
+  end
+
+  defp fusion_name(state, first, second) do
+    base =
+      (first <> "-" <> second)
+      |> String.slice(0, 56)
+      |> String.trim_trailing("-")
+
+    if find_cartridge(state, base) == nil and removed_path(state, base) == nil do
+      base
+    else
+      Enum.find_value(2..99, fn n ->
+        candidate = "#{String.slice(base, 0, 52)}-#{n}"
+        if find_cartridge(state, candidate) == nil, do: candidate
+      end)
+    end
+  end
+
+  defp parts(state) do
+    root = Map.get(state, :root)
+
+    roles = %{
+      "AGENTS.md" => "operation",
+      "SOUL.md" => "voice",
+      "IDENTITY.md" => "identity",
+      "USER.md" => "owner",
+      "MEMORY.md" => "memory",
+      "TOOLS.md" => "tools",
+      "HEARTBEAT.md" => "heartbeat"
+    }
+
+    Enum.map(@root_files, fn file ->
+      hash =
+        if is_binary(root) do
+          case File.read(Path.join(root, file)) do
+            {:ok, body} ->
+              :crypto.hash(:sha256, body) |> Base.encode16(case: :lower) |> binary_part(0, 12)
+
+            _ ->
+              nil
+          end
+        end
+
+      %{file: file, role: roles[file], hash: hash, state: if(hash, do: "seated", else: "missing")}
+    end)
   end
 
   defp metrics(state) do

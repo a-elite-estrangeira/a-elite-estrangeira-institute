@@ -1,0 +1,37 @@
+@keyframes fo-sway{0%,100%{transform:translateY(0) rotate(-.4deg)}50%{transform:translateY(-7px) rotate(.4deg)}}
+@keyframes fo-chip{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes fo-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes fo-charge{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+html,body{margin:0;padding:0;background:transparent;overflow:hidden;font-family:system-ui,sans-serif;color:#e0f2fe}
+.fo-card{margin:10px;border:none;padding:12px 14px;background:transparent;animation:fo-sway 7s ease-in-out infinite;cursor:move;user-select:none}
+.fo-head,.fo-main,.fo-grid,.fo-section{text-shadow:0 2px 10px rgba(0,0,0,.95),0 0 18px rgba(37,99,235,.55)}
+.fo-grid>div{background:rgba(2,6,23,.34);border:1px solid rgba(147,197,253,.22);border-radius:10px;padding:3px 8px;box-shadow:0 8px 22px rgba(0,0,0,.38)}
+.fo-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#bfdbfe;text-shadow:0 1px 6px rgba(2,6,23,.8)}
+.fo-close{background:none;border:none;color:#dbeafe;cursor:pointer;font-size:16px;line-height:1}
+.fo-main{font-size:16px;font-weight:700;margin:7px 0 8px;color:#fff;text-shadow:0 1px 8px rgba(2,6,23,.9)}
+.fo-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:11.5px;line-height:1.5;color:#dbeafe;text-shadow:0 1px 6px rgba(2,6,23,.85)}
+.fo-grid b{color:#93c5fd;font-weight:600;text-transform:uppercase;font-size:10px;letter-spacing:.08em;margin-right:5px}
+.fo-controls{display:flex;gap:8px;margin-top:11px}
+.fo-controls.small{margin-top:7px}
+.fo-btn{flex:1;border-radius:999px;padding:8px 0;font-size:12.5px;font-weight:700;cursor:pointer;border:1px solid rgba(255,255,255,.35);color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.5);transition:transform .15s,opacity .15s}
+.fo-btn:hover:not(:disabled){transform:translateY(-2px)}
+.fo-btn:disabled{opacity:.32;cursor:default}
+.fo-btn.green{background:rgba(22,163,74,.55);box-shadow:0 0 16px rgba(34,197,94,.45)}
+.fo-btn.yellow{background:rgba(202,138,4,.55);box-shadow:0 0 16px rgba(234,179,8,.4)}
+.fo-btn.red{background:rgba(220,38,38,.58);box-shadow:0 0 16px rgba(239,68,68,.45)}
+.fo-btn.ghost{background:rgba(30,64,175,.28);font-weight:600;font-size:11.5px;padding:6px 0}
+.fo-section{margin-top:11px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:#93c5fd;text-shadow:0 1px 6px rgba(2,6,23,.85)}
+.fo-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.fo-chip{font-size:10px;padding:3px 8px;border-radius:999px;border:1px solid rgba(147,197,253,.45);background:rgba(30,64,175,.22);color:#e0f2fe;animation:fo-chip 4s ease-in-out infinite}
+.fo-cartridges{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+.fo-cart{border:1px solid rgba(147,197,253,.35);border-radius:12px;padding:6px 8px;background:rgba(2,6,23,.34);box-shadow:0 10px 26px rgba(0,0,0,.42);cursor:pointer;animation:fo-chip 5s ease-in-out infinite;transition:transform .15s,border-color .15s}
+.fo-cart:hover{transform:translateY(-2px);border-color:rgba(147,197,253,.8)}
+.fo-cart.active{border-color:#22c55e;box-shadow:0 0 14px rgba(34,197,94,.5)}
+.fo-cart .name{font-size:11px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fo-cart .meta{font-size:10px;color:#bfdbfe;margin-top:1px}
+.fo-cart .bar{height:4px;border-radius:99px;margin-top:5px;background:linear-gradient(90deg,rgba(37,99,235,.25),rgba(96,165,250,.85),rgba(37,99,235,.25));background-size:200% 100%;animation:fo-charge 2.4s linear infinite}
+.fo-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#64748b;margin-right:4px}
+.fo-dot.playing{background:#22c55e;box-shadow:0 0 8px #22c55e;animation:fo-pulse 1.2s infinite}
+.fo-dot.charging{background:#38bdf8;box-shadow:0 0 8px #38bdf8;animation:fo-pulse 2s infinite}
+.fo-dot.held,.fo-dot.breathing{background:#eab308;box-shadow:0 0 8px #eab308}
+.fo-dot.latched,.fo-dot.fault{background:#ef4444;box-shadow:0 0 8px #ef4444;animation:fo-pulse 1s infinite}
