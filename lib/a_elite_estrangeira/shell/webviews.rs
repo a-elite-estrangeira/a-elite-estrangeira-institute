@@ -458,4 +458,3 @@ pub(crate) fn build_browser_webview(
         .build(window)
         .map(|webview| (webview, context))
 }
-

@@ -11,6 +11,7 @@ pub(crate) mod event_loop;
 pub(crate) mod ipc;
 pub(crate) mod overlay;
 pub(crate) mod phoenix_process;
+pub(crate) mod phoenix_waiting;
 pub(crate) mod scripts;
 pub(crate) mod security;
 pub(crate) mod shell_log;
