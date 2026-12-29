@@ -644,18 +644,10 @@ fn linkedin_internal_ipc_carries_no_url() {
 
 #[test]
 fn linkedin_child_has_no_injected_dark() {
-    let webviews = include_str!("webviews.rs");
-    fn segment<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
-        let from = src.find(start).unwrap_or_else(|| panic!("segment start missing: {start}"));
-        let rest = &src[from..];
-        let to = rest.find(end).unwrap_or_else(|| panic!("segment end missing: {end}"));
-        &rest[..to]
-    }
-    let linkedin = segment(
-        webviews,
-        "pub(crate) fn build_linkedin_webview",
-        "pub(crate) fn build_browser_webview",
-    );
+    let linkedin_webview = include_str!("linkedin_webview.rs");
+    let linkedin = &linkedin_webview[linkedin_webview
+        .find("pub(crate) fn build_linkedin_webview")
+        .expect("linkedin builder missing")..];
     for forbidden in [
         "LINKEDIN_DARK_JS",
         "LINKEDIN_BACKGROUND",
@@ -675,7 +667,8 @@ fn linkedin_child_has_no_injected_dark() {
         "linkedin light theme wiring missing"
     );
     assert!(
-        webviews.contains("ipc_origin_allowed(url, &[(\"https\", \"www.linkedin.com\", Some(443))])"),
+        linkedin_webview
+            .contains("ipc_origin_allowed(url, &[(\"https\", \"www.linkedin.com\", Some(443))])"),
         "linkedin allowlist must stay intact"
     );
 }
@@ -698,11 +691,11 @@ fn linkedin_session_health_uses_visible_markers_only() {
             "session health must not read {forbidden}"
         );
     }
-    let webviews = include_str!("webviews.rs");
+    let linkedin_webview = include_str!("linkedin_webview.rs");
     let event_loop = include_str!("event_loop.rs");
-    assert!(webviews.contains("profile_data_dir(\"linkedin\")"));
-    assert!(webviews.contains("--lang=pt-BR --accept-lang=pt-BR"));
-    assert!(webviews.contains("BrowserEvent::LinkedInSession(state.to_string())"));
+    assert!(linkedin_webview.contains("profile_data_dir(\"linkedin\")"));
+    assert!(linkedin_webview.contains("--lang=pt-BR --accept-lang=pt-BR"));
+    assert!(linkedin_webview.contains("BrowserEvent::LinkedInSession(state.to_string())"));
     assert!(event_loop.contains("career-session-label"));
     assert!(event_loop.contains("Checkpoint and 2FA stay manual."));
 }
@@ -823,7 +816,7 @@ fn telegram_clone_wiring_is_installed_only_in_the_telegram_child() {
     let internal = segment(
         webviews,
         "pub(crate) fn build_internal_webview",
-        "pub(crate) const LINKEDIN_URL",
+        "pub(crate) fn build_browser_webview",
     );
     assert!(internal.contains(".with_initialization_script(decode(MONITOR_JS))"));
     assert!(internal.contains(".with_initialization_script(CAMOUFLAGE_JS)"));
