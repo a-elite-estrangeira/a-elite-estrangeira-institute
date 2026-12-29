@@ -2,18 +2,12 @@
 from __future__ import annotations
 import base64
 import binascii
-import hashlib
 import json
 import math
-import copy
 import os
-import pathlib
 import re
 import sys
-import tempfile
 import time
-import urllib.error
-import urllib.request
 
 _OPERATOR_DIR = os.path.dirname(os.path.abspath(__file__))
 if _OPERATOR_DIR not in sys.path:
@@ -21,32 +15,12 @@ if _OPERATOR_DIR not in sys.path:
 
 from operator_common import (
     MAX_EXPRESSION_CHARS,
-    MAX_OUTPUT_BYTES,
-    MAX_SCREENSHOT_BYTES,
     MAX_SELECTOR_CHARS,
     PHASES,
     CdpError,
-    PhaseLog,
-    _as_list,
     _cap_log_value,
     _cap_str,
-    _migrate_legacy_file,
     emit,
-)
-from career_browser import JOB_SCOPE, RESUME_STOP_MARKERS
-from career_job_parse import (
-    JOB_APPLY_MAX_ATTEMPTS,
-    JOB_APPLY_MAX_STEPS,
-    JOB_CHROME,
-    JOB_CONFIRMATIONS,
-    JOB_FILTER_CHIPS,
-    JOB_FILTER_LABELS,
-    JOB_MAX_ATTEMPTS,
-    JOB_QUESTION,
-    JOB_RESULTS_COUNT,
-    _JobFailure,
-    _job_segments,
-    _job_selector_text,
 )
 
 
@@ -189,7 +163,6 @@ _LAZY_EXPORTS = {
     "RESUME_JOBS_URL": "career_browser",
     "RESUME_MAX_ATTEMPTS": "career_browser",
     "RESUME_MAX_BYTES": "career_browser",
-    "RESUME_SCOPE": "career_browser",
     "_ResumeFailure": "career_resume",
     "_brave_exe": "career_browser",
     "_brave_profile_dir": "career_browser",
@@ -207,7 +180,6 @@ _LAZY_EXPORTS = {
     "DESKTOP_PS": "desktop_uia",
     "DESKTOP_ROLE_MAP": "desktop_uia",
     "DESKTOP_SCOPED_MAX_DEPTH": "desktop_uia",
-    "JOB_RAW_ROLE": "desktop_uia",
     "_DESKTOP_BRANCH_CACHE": "desktop_uia",
     "_DesktopBranchCache": "desktop_uia",
     "_catalog_module": "desktop_uia",

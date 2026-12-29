@@ -15,7 +15,6 @@ from operator_common import _cap_str
 
 RESUME_EXTERNAL_SCOPE = "//form[name*='LinkedIn - Brave']"
 RESUME_EMBEDDED_SCOPE = "//form[name='A Elite Estrangeira']"
-RESUME_SCOPE = RESUME_EXTERNAL_SCOPE
 RESUME_MAX_BYTES = 2 * 1024 * 1024
 RESUME_STOP_MARKERS = ("checkpoint", "sign in", "log in")
 RESUME_MAX_ATTEMPTS = 3

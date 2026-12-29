@@ -13,12 +13,8 @@ if _OPERATOR_DIR not in sys.path:
 from career_browser import (
     RESUME_EMBEDDED_SCOPE,
     RESUME_EXTERNAL_SCOPE,
-    RESUME_JOBS_URL,
     RESUME_MAX_ATTEMPTS,
-    RESUME_MAX_BYTES,
     RESUME_STOP_MARKERS,
-    _brave_exe,
-    _brave_profile_dir,
     _launch_external_brave,
     _resume_pdf_names,
     _resume_stop_marker,

@@ -1651,4 +1651,3 @@ def desktop(mode, text="", runner=None, cache_path=None, value=None,
             "phases": phases.as_list()}
 
 
-JOB_RAW_ROLE = {value: key for key, value in DESKTOP_ROLE_MAP.items()}
