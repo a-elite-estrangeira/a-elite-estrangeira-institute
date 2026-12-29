@@ -1,8 +1,6 @@
 defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
   use AEliteEstrangeiraWeb.ConnCase, async: false
 
-  alias AEliteEstrangeiraWeb.BrowserOpenerHook
-
   test "GET /illuminati-bhv-telegram renders the site shell placeholder", %{conn: conn} do
     html =
       conn
@@ -18,40 +16,41 @@ defmodule AEliteEstrangeiraWeb.IlluminatiBhvTelegramLiveTest do
     refute html =~ ~s(id="muse-internal")
   end
 
-  test "telegram IPC framing carries visibility and bounds, never a URL" do
-    assert BrowserOpenerHook.telegram_message(true, {1.2, 2.6, 300, 400}) ==
-             "telegram_internal\ntrue\n1,3,300,400"
+  test "telegram IPC framing carries visibility and rounded bounds, never a URL" do
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/browser_opener.js")
 
-    assert BrowserOpenerHook.telegram_message(false, {0, 0, 0, 0}) ==
-             "telegram_internal\nfalse\n0,0,0,0"
-
-    refute BrowserOpenerHook.telegram_message(true, {0, 0, 10, 10}) =~ "http"
+    assert js =~ ~S|"telegram_internal\n" + visible + "\n" + bounds|
+    assert js =~ ".map((value) => Math.round(value))"
+    assert js =~ ~S|window.ipc.postMessage("telegram_internal\nfalse\n0,0,0,0")|
+    refute js =~ ~S|"telegram_internal\n" + CONFIG.internalUrl|
   end
 
   test "muse IPC framing is unchanged" do
-    assert BrowserOpenerHook.internal_message("https://muse.ai", true, {1.2, 2.6, 300, 400}) ==
-             "muse_internal\nhttps://muse.ai\ntrue\n1,3,300,400"
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/browser_opener.js")
+
+    assert js =~ ~s|"internalUrl":"https://muse.ai"|
+    assert js =~ ~S|"muse_internal\n" + CONFIG.internalUrl + "\n" + visible + "\n" + bounds|
   end
 
   test "generated hook syncs both placeholders and hides telegram on destroy" do
-    js = BrowserOpenerHook.js()
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/browser_opener.js")
 
     assert js =~ ~S|"telegram_internal\n" + visible + "\n" + bounds|
     assert js =~ ~S|"muse_internal\n" + CONFIG.internalUrl + "\n" + visible + "\n" + bounds|
     assert js =~ ~S|window.ipc.postMessage("telegram_internal\nfalse\n0,0,0,0")|
-    assert BrowserOpenerHook.config()["telegramInternalId"] == "telegram-internal"
-    assert BrowserOpenerHook.config()["internalId"] == "muse-internal"
+    assert js =~ ~s|"telegramInternalId":"telegram-internal"|
+    assert js =~ ~s|"internalId":"muse-internal"|
   end
 
   test "overlay none framing clears the region" do
-    assert BrowserOpenerHook.overlay_message([]) == "overlay_region\nnone"
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/browser_opener.js")
 
-    assert BrowserOpenerHook.overlay_message(["1,2,300,400"]) ==
-             "overlay_region\n1,2,300,400"
+    assert js =~ ~S|"overlay_region\n" + (rects.length ? rects.join("\n") : "none")|
+    assert js =~ ~S|window.ipc.postMessage("overlay_region\nnone")|
   end
 
   test "generated hook retries overlay none and show instead of deduping a dropped post" do
-    js = BrowserOpenerHook.js()
+    js = File.read!("lib/a_elite_estrangeira/shell/scripts/browser_opener.js")
 
     assert js =~ "const syncOverlayRegion = (force) => {"
     assert js =~ "if (!force && payload === lastOverlayPayload) return"

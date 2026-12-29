@@ -10,6 +10,16 @@ Steering: the owner chairs; product, legal, operations and technology seats are 
 
 Decisions are recorded with owner and deadline; exceptions carry justification and expiry. Risk appetite: exposed session is contained in minutes; acceptable interruption is defined per product in its charter.
 
+## Administration roles
+
+The installer of an institute is deterministically its Owner Admin; no election, no claim. Below that seat, approval, execution and audit are separate roles, each with the least privilege its mandate needs: Operator executes approved missions and never approves its own work; Analyst reads, judges and recommends and never executes; Auditor is read-only over logs, counts and hashes. Client is an authenticated account with its own panel and no administration or audit mandate. Exterior is outside the installation and sees only declared public content and the entrances to sign in, sign up and the Client panel; protected sections and role mandates are not sent to it. The avatar menu declares Admin, Exterior and Client below Sign in and Sign up, or below Sign out for an active account, and `GET /api/v1/admin-roles` declares the current role, the three panels and, only for an authorized administrator, every mandate.
+
+The Admin panel gathers the existing administration contents: the five surfaces, access control and its security counts, database state, filesystem watch, skeleton state and recovery-code issuance. The Exterior panel gathers the existing public contents: the institute statement, courses, the intelligence cycle and account entrances. The Client panel gathers the account entrance or active session, the five surfaces, seven-minute grants, lock and pause, and the copy and export gate; later client pages attach there without claiming a function before they run.
+
+Account pages live inside the one official shell, like every other page: header, footer and Ask AI stay, and only the main content changes. The restored account content keeps its own isolated styling inside that main area, so it cannot restyle the house around it, and the house cannot restyle it. Sign-in and sign-up open from the avatar menu and from their direct addresses in the same place, directly on the account screen itself with no intermediate page before it; returning restores the previous main content with its original nodes. One shell, one owner per state, no second house inside the first.
+
+Accounts are local to the installation. Passwords are stored only as salted hashes; personal name, gender and birth date are not stored, and birth date is checked only as a valid date because no age threshold was recovered with the account pages. A child profile requires an authenticated guardian and declared consent, and does not store the child's birth date. Recovery codes are issued only from the installation itself, expire, work once and revoke existing sessions when used.
+
 ## Document hierarchy
 
 Document hierarchy: charter, policy, standard, guideline, procedure. Mandatory levels require owner approval.

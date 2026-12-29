@@ -5,6 +5,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
 
   alias AEliteEstrangeira.CareerFileExplorer
   alias AEliteEstrangeira.CareerJobSearch
+  alias AEliteEstrangeira.Microtask
   alias AEliteEstrangeira.CareerResume
   alias AEliteEstrangeira.OperatorCommand
 
@@ -12,7 +13,9 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
   @timeout_ms 120_000
   @drop_timeout_ms 300_000
   @job_timeout_ms 600_000
-  @actions ~w(open_folder create_text_document rename close_window select_resume drop_resume configure_job_filters search_jobs collect_jobs apply_jobs)
+  @micro_actions Microtask.actions()
+  @actions ~w(open_folder create_text_document rename close_window select_resume drop_resume configure_job_filters search_jobs collect_jobs apply_jobs) ++
+             @micro_actions
   @job_actions ~w(configure_job_filters search_jobs collect_jobs apply_jobs)
   @job_phases %{
     "configure_job_filters" => "configure_filters",
@@ -78,6 +81,12 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     end
   end
 
+  defp validate_step(%{"action" => action} = step) when action in @micro_actions do
+    if map_size(step) == 1,
+      do: :ok,
+      else: {:error, "invalid parameters for #{action}"}
+  end
+
   defp validate_step(%{"action" => action}) when action in @actions,
     do: {:error, "invalid parameters for #{action}"}
 
@@ -124,6 +133,7 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
     do: :resume
 
   defp step_kind(%{"action" => action}) when action in @job_actions, do: :job
+  defp step_kind(%{"action" => action}) when action in @micro_actions, do: :microtask
   defp step_kind(_step), do: :surface
 
   defp execute_chunk([%{"action" => action} | _] = chunk)
@@ -141,6 +151,27 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
       report = execute_job_step(step)
       reports = reports ++ [report]
       if report.ok, do: {:cont, {reports, true}}, else: {:halt, {reports, false}}
+    end)
+  end
+
+  defp execute_chunk([%{"action" => action} | _] = chunk)
+       when action in @micro_actions do
+    Enum.reduce_while(chunk, {[], true}, fn step, {reports, _ok} ->
+      case Microtask.run(step["action"]) do
+        {:ok, report} ->
+          {:cont, {reports ++ [report], true}}
+
+        {:error, message} ->
+          {:halt,
+           {reports ++
+              [
+                step_report(
+                  step["action"],
+                  {:error, message},
+                  System.monotonic_time(:millisecond)
+                )
+              ], false}}
+      end
     end)
   end
 
@@ -314,5 +345,4 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventController do
       _ -> nil
     end
   end
-
 end

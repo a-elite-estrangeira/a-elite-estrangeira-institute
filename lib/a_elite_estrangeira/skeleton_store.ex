@@ -7,6 +7,7 @@ defmodule AEliteEstrangeira.SkeletonStore do
   @max_text 500
   @max_objective 300
   @max_events 20
+  @hook_families ~w(surface microtask)
   @secret_pattern ~r/(password|passwd|token|cookie|secret|api[_-]?key|private[_-]?key)\s*[:=]/i
 
   def root(opts \\ []), do: FilesystemWatch.find_root(opts)
@@ -55,8 +56,11 @@ defmodule AEliteEstrangeira.SkeletonStore do
     |> json_files()
     |> Enum.flat_map(fn path ->
       case path |> File.read!() |> Jason.decode() do
-        {:ok, %{"objective" => objective} = event} when is_binary(objective) -> [event]
-        _ -> []
+        {:ok, %{"objective" => objective} = event} when is_binary(objective) ->
+          [Map.merge(event, hook_identity(root, path))]
+
+        _ ->
+          []
       end
     end)
     |> Enum.take(@max_events)
@@ -69,6 +73,8 @@ defmodule AEliteEstrangeira.SkeletonStore do
     with {:ok, root} <- require_root(opts),
          :ok <- validate_text(objective, @max_objective) do
       entry = %{
+        "name" => hook_name(event, objective),
+        "family" => hook_family(event),
         "objective" => String.trim(objective),
         "known" => text_field(event, "known"),
         "toDiscover" => text_field(event, "toDiscover"),
@@ -77,9 +83,9 @@ defmodule AEliteEstrangeira.SkeletonStore do
         "surface" => surface_field(event)
       }
 
-      dir = Path.join(root, "hooks/definitions")
+      dir = Path.join([root, "hooks", "definitions", entry["family"]])
       File.mkdir_p!(dir)
-      path = Path.join(dir, slug(objective) <> ".json")
+      path = Path.join(dir, entry["name"] <> ".json")
       atomic_write(path, Jason.encode!(entry) <> "\n")
       {:ok, entry}
     end
@@ -89,8 +95,18 @@ defmodule AEliteEstrangeira.SkeletonStore do
 
   def delete_hook(objective, opts \\ []) when is_binary(objective) do
     with {:ok, root} <- require_root(opts) do
-      path = Path.join([root, "hooks", "definitions", slug(objective) <> ".json"])
-      removed = File.rm(path) == :ok
+      path =
+        root
+        |> Path.join("hooks/definitions")
+        |> json_files()
+        |> Enum.find(fn candidate ->
+          case candidate |> File.read!() |> Jason.decode() do
+            {:ok, %{"objective" => ^objective}} -> true
+            _ -> false
+          end
+        end)
+
+      removed = path != nil and File.rm(path) == :ok
       {:ok, %{removed: removed}}
     end
   end
@@ -211,13 +227,67 @@ defmodule AEliteEstrangeira.SkeletonStore do
     :ok
   end
 
+  defp hook_identity(root, path) do
+    relative =
+      path
+      |> Path.relative_to(Path.join(root, "hooks/definitions"))
+      |> Path.split()
+
+    case relative do
+      [family, file] when family in @hook_families ->
+        %{"name" => Path.rootname(file), "family" => family}
+
+      [file] ->
+        %{"name" => Path.rootname(file), "family" => "surface"}
+
+      _ ->
+        %{}
+    end
+  end
+
+  defp hook_name(event, objective) do
+    case event["name"] do
+      name when is_binary(name) ->
+        if slug(name) == name and String.length(name) <= 40,
+          do: name,
+          else: short_slug(objective)
+
+      _ ->
+        short_slug(objective)
+    end
+  end
+
+  defp short_slug(objective) do
+    objective
+    |> String.split(":", parts: 2)
+    |> hd()
+    |> slug()
+    |> String.slice(0, 40)
+    |> String.trim("-")
+    |> case do
+      "" -> "item"
+      name -> name
+    end
+  end
+
+  defp hook_family(event) do
+    if event["family"] in @hook_families, do: event["family"], else: "surface"
+  end
+
   defp json_files(dir) do
     case File.ls(dir) do
       {:ok, entries} ->
         entries
-        |> Enum.filter(&String.ends_with?(&1, ".json"))
         |> Enum.sort()
-        |> Enum.map(&Path.join(dir, &1))
+        |> Enum.flat_map(fn entry ->
+          path = Path.join(dir, entry)
+
+          cond do
+            File.dir?(path) -> json_files(path)
+            String.ends_with?(entry, ".json") -> [path]
+            true -> []
+          end
+        end)
 
       _ ->
         []

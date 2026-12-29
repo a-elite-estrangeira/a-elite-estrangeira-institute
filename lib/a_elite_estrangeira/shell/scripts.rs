@@ -2169,6 +2169,7 @@ pub(crate) const PAGE_JS: &str = concat!(
     include_str!("scripts/theme_boot.js"),
     include_str!("scripts/spa_state.js"),
     include_str!("scripts/shell_router.js"),
+    include_str!("scripts/account_spa.js"),
     "document.addEventListener('DOMContentLoaded',function(){\n",
     include_str!("scripts/agent_md.js"),
     "});\n",

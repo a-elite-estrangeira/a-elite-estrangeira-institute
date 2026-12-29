@@ -18,6 +18,20 @@ defmodule AEliteEstrangeiraWeb.Router do
     plug AEliteEstrangeiraWeb.Plugs.AccessGuard, format: :json
   end
 
+  pipeline :account_pages do
+    plug :accepts, ["html"]
+    plug :fetch_session
+    plug :fetch_live_flash
+    plug :put_root_layout, html: {AEliteEstrangeiraWeb.Layouts, :root}
+    plug :protect_from_forgery
+  end
+
+  pipeline :auth do
+    plug :accepts, ["json"]
+    plug :fetch_session
+    plug :protect_from_forgery
+  end
+
   pipeline :admin_api do
     plug :accepts, ["json"]
     plug AEliteEstrangeiraWeb.Plugs.AdminAuth
@@ -35,11 +49,31 @@ defmodule AEliteEstrangeiraWeb.Router do
     live "/illuminati-whatsapp-leads", IlluminatiWhatsAppLeadsLive
   end
 
+  scope "/", AEliteEstrangeiraWeb do
+    pipe_through :account_pages
+
+    get "/login", AuthController, :login_page
+    get "/signup", AuthController, :signup_page
+  end
+
+  scope "/auth", AEliteEstrangeiraWeb do
+    pipe_through :auth
+
+    get "/session", AuthController, :session
+    post "/login", AuthController, :login
+    post "/register", AuthController, :register
+    post "/child", AuthController, :child
+    post "/logout", AuthController, :logout
+    post "/recover", AuthController, :recover
+    post "/recovery-codes", AuthController, :recovery_code
+  end
+
   scope "/api", AEliteEstrangeiraWeb do
     pipe_through :api
     post "/ask-ai", Api.AskAIController, :create
     post "/surface-events/run", Api.SurfaceEventController, :run
     get "/v1/session/state", Api.V1.SessionStateController, :show
+    get "/v1/admin-roles", Api.V1.AdminRolesController, :index
     post "/v1/session-alerts", Api.V1.SessionAlertController, :create
     get "/v1/career-control", Api.V1.CareerControlController, :index
     post "/v1/career-control/actions", Api.V1.CareerControlController, :run_action

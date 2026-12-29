@@ -174,4 +174,33 @@ defmodule AEliteEstrangeiraWeb.Api.SurfaceEventControllerTest do
     assert %{"ok" => false, "error" => error} = json_response(conn, 422)
     assert error =~ "max_applications"
   end
+
+  test "microtask arms run one intelligence cycle with predict", %{conn: conn} do
+    steps =
+      Enum.map(
+        ~w(sense_skeleton collect_filesystem collect_database process_pressure
+           analyze_security disseminate_tabs),
+        &%{"action" => &1}
+      )
+
+    conn = post(conn, "/api/surface-events/run", %{"steps" => steps})
+    body = json_response(conn, 200)
+    assert body["ok"] == true
+    assert length(body["steps"]) == 6
+    assert Enum.all?(body["steps"], & &1["ok"])
+    assert Enum.at(body["steps"], 0)["phase"] == "planning_and_direction"
+    assert Enum.at(body["steps"], 0)["predict"]["next_action"] == "collect_filesystem"
+    assert Enum.at(body["steps"], 5)["phase"] == "dissemination"
+    assert Enum.at(body["steps"], 5)["predict"]["next_action"] == "sense_skeleton"
+  end
+
+  test "microtask arms refuse parameters", %{conn: conn} do
+    conn =
+      post(conn, "/api/surface-events/run", %{
+        "steps" => [%{"action" => "sense_skeleton", "path" => "/etc"}]
+      })
+
+    assert %{"ok" => false, "error" => error} = json_response(conn, 422)
+    assert error =~ "invalid parameters"
+  end
 end

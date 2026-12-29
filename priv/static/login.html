@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Entrar | A Elite Estrangeira</title>
+<link rel="icon" type="image/x-icon" href="/yESTcHK.ico">
+
+
+<link href="/src/css/roboto-local.css" rel="stylesheet">
+<link href="/src/css/account.css" rel="stylesheet">
+<script src="/src/js/account_theme.js"></script>
+<script defer src="/src/js/account.js"></script>
+
+<script src="/src/js/drag_notice.js" defer></script>
+<script src="/src/js/content_copy_guard.js" defer></script></head>
+<body data-original-drag-notice>
+<div class="page" data-account="login">
+  <div class="frame">
+    <main class="card">
+      <section class="intro" aria-label="A Elite Estrangeira">
+        <a href="/"><img class="brand-icon" alt="Símbolo da A Elite Estrangeira" width="48" height="48" src="/yESTcHK.ico"></a>
+        <h1 class="heading" tabindex="-1">Entrar</h1>
+        <p class="subtitle">Use sua conta da A Elite Estrangeira</p>
+      </section>
+      <section class="form-view" aria-label="Entrar">
+        <form data-account-form novalidate>
+          <label class="field"><input id="account-identifier" required aria-describedby="identifier-error" type="text" inputmode="email" autocomplete="off" spellcheck="false" placeholder=" "><span class="field-label">E-mail ou telefone</span></label>
+          <p class="field-error" id="identifier-error" role="alert" hidden></p>
+          <button class="help-link text-action" type="button" id="forgot-link">Esqueceu o e-mail?</button>
+          <p class="description">Não está no seu computador? Use o modo visitante para fazer login com privacidade. <a href="#">Saiba como usar o modo visitante.</a></p>
+          <div class="action-row">
+            <details class="account-options">
+              <summary class="secondary text-action">Criar conta</summary>
+              <ul class="account-options-list">
+                <li><a data-account-tipo="pessoal" tabindex="0" style="cursor:pointer">Para uso pessoal</a></li>
+                <li><a data-account-tipo="crianca" tabindex="0" style="cursor:pointer">Para uma criança</a></li>
+                <li><a data-account-tipo="empresa" tabindex="0" style="cursor:pointer">Para trabalho ou empresa</a></li>
+              </ul>
+            </details>
+            <button type="submit" class="primary">Avançar</button>
+          </div>
+        </form>
+        <form data-recovery-form novalidate hidden>
+          <label class="field"><input id="recovery-identifier" type="text" autocomplete="off" required aria-describedby="recovery-error" placeholder=" "><span class="field-label">Número de telefone ou e-mail</span></label>
+          <p class="field-error" id="recovery-error" role="alert" hidden></p>
+          <div class="action-row"><button type="button" class="text-action back-action" data-return>Voltar</button><button type="submit" class="primary">Avançar</button></div>
+        </form>
+        <form data-reset-password novalidate hidden>
+          <label class="field"><input id="recovery-code" type="text" maxlength="64" autocomplete="off" spellcheck="false" required placeholder=" "><span class="field-label">Código de recuperação</span></label>
+          <label class="field"><input id="recovery-password" type="password" maxlength="72" autocomplete="new-password" required placeholder=" "><span class="field-label">Crie uma senha</span></label>
+          <label class="field"><input id="recovery-confirm" type="password" maxlength="72" autocomplete="new-password" required aria-describedby="reset-error" placeholder=" "><span class="field-label">Confirme sua senha</span></label>
+          <p class="field-error" id="reset-error" role="alert" hidden></p>
+          <div class="action-row"><button type="button" class="text-action back-action" data-return>Voltar</button><button type="submit" class="primary">Alterar senha</button></div>
+        </form>
+        <form data-sign-in novalidate hidden>
+          <label class="field"><input id="sign-in-password" type="password" autocomplete="current-password" maxlength="1024" required aria-describedby="password-error" placeholder=" "><span class="field-label">Senha</span></label>
+          <p class="field-error" id="password-error" role="alert" hidden></p>
+          <div class="action-row"><button type="button" class="text-action back-action" data-return>Voltar</button><button type="submit" class="primary">Entrar</button></div>
+        </form>
+        <div class="action-row" data-session-actions hidden><button type="button" class="primary" data-sign-out>Sair</button></div>
+        <p id="layout-notice" role="status" class="status" hidden></p>
+      </section>
+    </main>
+  </div>
+</div>
+<script src="/src/js/signup_type.js"></script>
+</body>
+</html>

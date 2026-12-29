@@ -80,6 +80,19 @@
           </div>
         </div>
         
+        <div
+          role="tablist"
+          aria-label="AI models"
+          data-ask-ai-models=""
+          class="flex shrink-0 items-center"
+          style="gap:4px;padding:6px 12px;box-shadow:0 1px 0 0 var(--ds-gray-alpha-400)"
+        >
+          <button type="button" role="tab" aria-selected="true" data-ask-ai-model="muse" class="flex items-center justify-center rounded-md bg-transparent font-medium cursor-pointer select-none hover:!bg-gray-alpha-100" style="height:28px;padding:0 10px;font-size:13px;line-height:20px;color:inherit;background:var(--ds-gray-alpha-200)">Muse</button>
+          <button type="button" role="tab" aria-selected="false" data-ask-ai-model="ask-ai" class="flex items-center justify-center rounded-md bg-transparent font-medium cursor-pointer select-none hover:!bg-gray-alpha-100" style="height:28px;padding:0 10px;font-size:13px;line-height:20px;color:inherit">Ask AI</button>
+          <button type="button" data-microtask-offer="" data-microtask-action="open_ask_ai" data-microtask-warm="false" title="Run open_ask_ai" class="flex items-center justify-center rounded-md bg-transparent font-medium cursor-pointer select-none hover:!bg-gray-alpha-100" style="height:28px;padding:0 10px;font-size:13px;line-height:20px;color:inherit;margin-left:auto">open_ask_ai</button>
+          <button type="button" data-microtask-dismiss="" aria-label="Ignore predicted arm" title="Ignore predicted arm" class="hidden flex items-center justify-center rounded-md bg-transparent font-medium cursor-pointer select-none hover:!bg-gray-alpha-100" style="height:28px;padding:0 8px;font-size:13px;line-height:20px;color:inherit">Ignore</button>
+        </div>
+
         <div class="relative overflow-y-auto flex-1" role="log">
           <div class="inline-21">
             <div class="p-4"></div>
