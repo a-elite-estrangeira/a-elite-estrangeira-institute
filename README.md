@@ -2,6 +2,25 @@
 
 The Foreign Elite. We know what we are, where we can go, and what we can achieve.
 
+## Governing
+
+The governing documents, in the order a reader needs them:
+
+- [Code of Conduct](CODE_OF_CONDUCT.md) — what we are
+- [Schedule](schedules/README.md) — when work runs
+- [Security](SECURITY.md) — what we refuse
+- [Naming](NAMING.md) — what things are called
+- [Charter](docs/CHARTER.md) — what we may do
+- [Contributing](CONTRIBUTING.md) — how to support
+- [Products](docs/products/) — what we offer
+
+## Community
+
+The public rooms of the institute:
+
+- [Wiki](https://github.com/kaua-silbershlach-parodes/a-elite-estrangeira-institute/wiki)
+- [Discussions](https://github.com/kaua-silbershlach-parodes/a-elite-estrangeira-institute/discussions)
+
 ## Measured
 
 Snapshot measured 2026-12-30, not estimated. The heartbeat
@@ -23,25 +42,6 @@ JavaScript and Python, 399 declared Elixir tests, 15 saved event definitions,
 boot: 2 open at the stop, 1 external and 1 internal. These
 numbers move as the house moves; the state file and the tree
 are the source, this section is only their last reading.
-
-## Governing
-
-The governing documents, in the order a reader needs them:
-
-- [Code of Conduct](CODE_OF_CONDUCT.md) — what we are
-- [Schedule](schedules/README.md) — when work runs
-- [Security](SECURITY.md) — what we refuse
-- [Naming](NAMING.md) — what things are called
-- [Charter](docs/CHARTER.md) — what we may do
-- [Contributing](CONTRIBUTING.md) — how to support
-- [Products](docs/products/) — what we offer
-
-## Community
-
-The public rooms of the institute:
-
-- [Wiki](https://github.com/kaua-silbershlach-parodes/a-elite-estrangeira-institute/wiki)
-- [Discussions](https://github.com/kaua-silbershlach-parodes/a-elite-estrangeira-institute/discussions)
 
 ## License
 
