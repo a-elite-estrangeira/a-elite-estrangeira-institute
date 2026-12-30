@@ -907,3 +907,21 @@ descending, respawn by watchdog, loot to the owner, never pull
 what is irreversible without the owner, and leave alive over loot.
 A level that rises without the rubric hardening is theatre and is
 declared failed.
+
+## Geometry shadow
+
+Every definition declares geometry from its real surface actions:
+range is the problem classes its organs reach, elevation is the
+layers it operates on, minDistance counts the sense and collect
+actions before acting, population is its step count, and aggro is
+read-only plus declared work. Velocity, interval and bestAgainst
+stay empty until measured arm runs exist: velocity is arm
+milliseconds over runs, interval is the measured cycle time, and
+bestAgainst is the measured success rate per class over the overall
+rate. The selector runs in shadow before it may act: hard gates
+refuse with a declared reason, then measured score chooses, and the
+piston message records chosen, current, divergence and refusals
+without changing the seated definition. If shadow never diverges
+from the current choice, geometry changes no decision and is
+declared failed. External split screens and split rotation are off
+by default; they open only when the owner asks to see them.

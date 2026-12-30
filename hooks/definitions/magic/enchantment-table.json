@@ -1,8 +1,73 @@
 {
   "academy": "magic",
   "family": "magic",
+  "geometry": {
+    "aggro": "read_only_plus_declared",
+    "basis": "velocity=armMs/runs; interval=cycleMs; bestAgainst cleanRate=(ok-budgetBreaches)/runs per class over overall clean rate",
+    "bestAgainst": [
+      {
+        "budgetBreaches": 0,
+        "class": "database",
+        "cleanRate": 1.0,
+        "multiplier": 1.0,
+        "runs": 191
+      },
+      {
+        "budgetBreaches": 0,
+        "class": "pressure",
+        "cleanRate": 1.0,
+        "multiplier": 1.0,
+        "runs": 191
+      },
+      {
+        "budgetBreaches": 0,
+        "class": "security",
+        "cleanRate": 1.0,
+        "multiplier": 1.0,
+        "runs": 190
+      },
+      {
+        "budgetBreaches": 1,
+        "class": "skeleton",
+        "cleanRate": 0.99,
+        "multiplier": 1.0,
+        "runs": 191
+      },
+      {
+        "budgetBreaches": 0,
+        "class": "tabs",
+        "cleanRate": 1.0,
+        "multiplier": 1.0,
+        "runs": 190
+      },
+      {
+        "budgetBreaches": 2,
+        "class": "filesystem",
+        "cleanRate": 0.99,
+        "multiplier": 0.99,
+        "runs": 191
+      }
+    ],
+    "elevation": [
+      "backend",
+      "database",
+      "external"
+    ],
+    "intervalMs": 25095.0,
+    "minDistance": 3,
+    "population": 6,
+    "range": [
+      "skeleton",
+      "filesystem",
+      "database",
+      "pressure",
+      "security",
+      "tabs"
+    ],
+    "velocityMsPerArm": 3.27
+  },
   "known": "Green continues, yellow pauses, red latches stop; station consults the database; nothing irreversible without the owner",
-  "level": 8,
+  "level": 1,
   "marker": "[CONTINUE]",
   "maxCycles": 10,
   "minLevel": 1,
@@ -54,81 +119,81 @@
         "analyze_security",
         "disseminate_tabs"
       ],
-      "armMs": 2580,
+      "armMs": 3736,
       "budgetBreaches": 3,
-      "budgetTotalMs": 32350,
-      "cycleMs": 25365.67,
+      "budgetTotalMs": 200350,
+      "cycleMs": 25095.0,
       "errors": 0,
       "formula": "xpPerCycle=rubricCount*(ok/runs)*(1-budgetBreaches/runs); buildSeconds=ceil(cycleMs*maxCycles/1000); xpLevels thresholds=xpPerCycle*ringPistons*level*(level+1)/2; precision=100*(1-armMs/budgetTotalMs); robustness=100*ok/runs; chance=100*(errors+budgetBreaches)/runs",
       "maxCycles": 10,
-      "measuredAt": "2026-12-29T23:49:33.366000Z",
-      "ok": 184,
+      "measuredAt": "2026-12-30T09:45:29.197000Z",
+      "ok": 1144,
       "ringPistons": 6,
       "rubricCount": 5,
-      "runs": 184,
+      "runs": 1144,
       "state": "measured"
     },
-    "buildSeconds": 254,
+    "buildSeconds": 251,
     "capacitySteps": 6,
     "energyBudgetMs": 1050,
     "upgradesTo": "enchantment-table-2",
-    "xp": 893.78,
+    "xp": 0,
     "xpLevels": [
       [
-        29.52,
-        92.02,
+        29.94,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        88.56,
-        92.02,
+        89.82,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        177.12,
-        92.02,
+        179.64,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        295.2,
-        92.02,
+        299.4,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        442.8,
-        92.02,
+        449.1,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        619.92,
-        92.02,
+        628.74,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        826.56,
-        92.02,
+        838.32,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        1062.72,
-        92.02,
+        1077.84,
+        98.14,
         100.0,
-        1.63
+        0.26
       ],
       [
-        1328.4,
-        92.02,
+        1347.3,
+        98.14,
         100.0,
-        1.63
+        0.26
       ]
     ],
-    "xpPerCycle": 4.92
+    "xpPerCycle": 4.99
   }
 }

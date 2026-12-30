@@ -220,9 +220,21 @@ defmodule AEliteEstrangeira.FusionTest do
     assert status.fusion_chamber.order_increment == 0
     assert status.fusion_chamber.training_seconds == 140_000
   end
+
   test "fusion is universal across kinds, not only cartridges" do
-    part = %{name: "SOUL.md", kind: "part", order: Fusion.order_from_life(1532), steps: ["sense_skeleton"]}
-    resident = %{name: "resident-a", kind: "resident", order: 74, steps: ["analyze_security", "sense_skeleton"]}
+    part = %{
+      name: "SOUL.md",
+      kind: "part",
+      order: Fusion.order_from_life(1532),
+      steps: ["sense_skeleton"]
+    }
+
+    resident = %{
+      name: "resident-a",
+      kind: "resident",
+      order: 74,
+      steps: ["analyze_security", "sense_skeleton"]
+    }
 
     assert {:ok, plan} = Fusion.plan(part, resident, 3)
     assert plan.parent_kinds == ["part", "resident"]
@@ -236,11 +248,20 @@ defmodule AEliteEstrangeira.FusionTest do
   end
 
   test "universal fusion refuses excluded and unknown kinds" do
-    engine = %{name: "mission-heartbeat", kind: "definition", order: 100, excluded_reason: "engine"}
+    engine = %{
+      name: "mission-heartbeat",
+      kind: "definition",
+      order: 100,
+      excluded_reason: "engine"
+    }
+
     goal = %{name: "goal-a", kind: "goal", order: 50}
 
     assert {:error, {:excluded, "mission-heartbeat", "engine"}} = Fusion.plan(engine, goal)
-    assert {:error, {:excluded, "x", nil}} = Fusion.plan(%{name: "x", kind: "unknown", order: 1}, goal)
+
+    assert {:error, {:excluded, "x", nil}} =
+             Fusion.plan(%{name: "x", kind: "unknown", order: 1}, goal)
+
     assert {:error, :same_parent} = Fusion.plan(goal, goal)
   end
 end

@@ -34,12 +34,14 @@ defmodule AEliteEstrangeira.SkeletonStoreTest do
   test "hooks save, list, state and delete", %{root: root} do
     event = %{"objective" => "Test objective", "marker" => "[CONTINUE]", "maxCycles" => 3}
     assert {:ok, _} = SkeletonStore.save_hook(event, root: root)
+
     assert [%{"objective" => "Test objective", "name" => "test-objective", "family" => "surface"}] =
              SkeletonStore.list_hooks(root)
 
     assert File.regular?(
              Path.join([root, "hooks", "definitions", "surface", "test-objective.json"])
            )
+
     assert {:ok, %{saved: true}} = SkeletonStore.save_hook_state(event, root: root)
     assert SkeletonStore.read_hook_state(root)["objective"] == "Test objective"
     assert {:ok, %{saved: false}} = SkeletonStore.save_hook_state(nil, root: root)

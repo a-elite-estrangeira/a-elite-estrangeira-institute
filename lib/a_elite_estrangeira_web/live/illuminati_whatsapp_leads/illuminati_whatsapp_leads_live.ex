@@ -5,7 +5,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiWhatsAppLeadsLive do
 
   alias AEliteEstrangeira.WhatsApp.Workspace
 
-  embed_templates "*.html"
+  embed_templates("*.html")
 
   @impl true
   def render(assigns), do: illuminati_whatsapp_leads_live(assigns)

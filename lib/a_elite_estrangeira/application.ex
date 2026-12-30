@@ -23,7 +23,7 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.SessionState,
       AEliteEstrangeira.Accounts,
       AEliteEstrangeira.SurfaceBackend,
-      {AEliteEstrangeira.MissionTabs, autostart: true},
+      {AEliteEstrangeira.MissionTabs, autostart: false},
       AEliteEstrangeira.DatabaseBoot,
       AEliteEstrangeira.KnowledgeStation,
       AEliteEstrangeira.FilesystemWatch,

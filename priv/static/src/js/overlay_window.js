@@ -5,6 +5,7 @@ function send(body){try{window.ipc.postMessage(body)}catch(e){}}
 document.getElementById('overlay-close').addEventListener('click',function(ev){ev.stopPropagation();send('overlay_close')});
 document.getElementById('overlay-card').addEventListener('mousedown',function(ev){if(ev.button===0&&!ev.target.closest('button,.fo-cart,.fo-screen'))send('overlay_drag')});
 var state='idle';
+var deliveryState='—';
 var rotating=false;
 function feedback(text){var el=document.getElementById('overlay-feedback');if(el)el.innerHTML=row('Last click',text)}
 function act(action,extra){
@@ -19,7 +20,7 @@ if(action.indexOf('chair_dance')===0){var cd=res.chair_dance||res;extra+=' · da
 feedback(action+' → '+extra);poll();
 }).catch(function(){feedback(action+' → request failed')});
 }
-document.getElementById('btn-green').addEventListener('click',function(){send('overlay_mission');feedback('opening Mission, then start…');setTimeout(function(){act('heartbeat_start')},1200)});
+document.getElementById('btn-green').addEventListener('click',function(){send('overlay_mission');if(state==='running'&&deliveryState==='awaiting_surface'){feedback('opening Mission · reports resume in chat');return}feedback('opening Mission, then start…');setTimeout(function(){act('heartbeat_start')},1200)});
 document.getElementById('btn-yellow').addEventListener('click',function(){act('heartbeat_pause')});
 document.getElementById('btn-red').addEventListener('click',function(){
 send('overlay_rotate_stop');rotating=false;document.getElementById('btn-rotate').textContent='Rotate 4';
@@ -50,21 +51,22 @@ var h=d.heartbeat||{},t=d.tabs||{},c=h.control||{},del=h.delivery||{},p=h.path||
 var carts=h.batteries||h.cartridges||[];
 var active=carts.filter(function(x){return x.active})[0];
 state=c.state||(h.running?'running':'idle');
+deliveryState=del.state||'—';
 document.getElementById('overlay-main').textContent=(active?active.name:'no cartridge seated')+' · cycle '+(h.cycles==null?'—':h.cycles);
 document.getElementById('overlay-grid').innerHTML=
 row('State',state)+row('Ring',(h.ring==null?'—':h.ring+1)+' · piston '+((h.piston||0)+1)+'/'+(h.pistons_per_ring||6))+
 row('Path',(p.path||'—')+' pass '+(p.pass||'—')+'/'+(p.passes_per_path||10))+row('Station',(p.specialization_station||'—')+'/43')+
 row('Delivery',(del.state||'—')+' '+(del.message_seq==null?'—':del.message_seq)+'→'+(del.acknowledged_seq==null?'—':del.acknowledged_seq))+
-row('Operating',d.surface_open?'internal surface':'external chat')+
+row('Operating',del.state==='awaiting_surface'?'Mission closed · reports held':d.surface_open?'internal Mission surface':'external chat')+
 row('Tabs',(t.external_count||0)+' external + '+(t.internal_count||0)+' internal')+row('Chats',((t.corners||{}).distinct_chats||0)+'/4 distinct · '+(((t.match||{}).mode)||'no match'))+row('Route',((t.routing||{}).mode||'follow_command')+' → '+((t.routing||{}).selected_tab||'—')+' · '+((t.routing||{}).delivery_gate||'—'))+
 row('Event',h.current_event||'—')+row('Fusion',h.fusion_chamber&&h.fusion_chamber.name?('2/2 '+h.fusion_chamber.name+' order '+h.fusion_chamber.target_order+' '+h.fusion_chamber.state):'chamber empty 0/2');
 fusionName=h.fusion_chamber&&h.fusion_chamber.name?h.fusion_chamber.name:null;
 document.getElementById('btn-fusion-speedup').disabled=!fusionName||h.fusion_chamber.state!=='training';
 document.getElementById('btn-collect-fusion').disabled=!fusionName||h.fusion_chamber.state!=='ready';
-document.getElementById('overlay-predict').innerHTML=row('Predict',state==='running'?'pause/stop here, report to '+(d.surface_open?'internal Mission':'external chat'):state==='paused'?'continue resumes same cycle':state==='latched'?'SURE? then reset to idle':'start begins at held place')+row('Routed',lastRouted);
+document.getElementById('overlay-predict').innerHTML=row('Predict',state==='running'&&del.state==='awaiting_surface'?'running, but no report reaches chat: open Mission':state==='running'?'pause/stop here, report to '+(d.surface_open?'internal Mission':'external chat'):state==='paused'?'continue resumes same cycle':state==='latched'?'SURE? then reset to idle':'start begins at held place')+row('Routed',lastRouted);
 var green=document.getElementById('btn-green'),yellow=document.getElementById('btn-yellow'),red=document.getElementById('btn-red');
-green.textContent=state==='paused'?'Continue':'Start';
-green.disabled=(state==='running'||state==='latched'||state==='sure');
+green.textContent=state==='paused'?'Continue':state==='running'&&del.state==='awaiting_surface'?'Open Mission':'Start';
+green.disabled=(state==='running'&&del.state!=='awaiting_surface')||state==='latched'||state==='sure';
 yellow.disabled=(state!=='running');
 red.textContent=state==='latched'?'SURE?':(state==='sure'?'Reset':'Stop');
 red.disabled=(state==='idle');
