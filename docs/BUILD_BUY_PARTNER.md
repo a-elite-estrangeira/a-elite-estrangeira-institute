@@ -2,8 +2,6 @@
 
 Detection and decision logic are built internally; identity revocation is partnered and hosting and training are bought. Buying a tool does not create the operation, so no purchase substitutes for the internal capability.
 
-Moderate confidence. The decisions and cost basis are recorded, but the three-year review itself is an open action in ACTION_REGISTER.md. Gap owner: the owner.
-
 ## Decisions by capability
 
 | Capability | Decision | Cost basis |

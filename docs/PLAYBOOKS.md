@@ -2,8 +2,6 @@
 
 Five cases cover response: single session, mass campaign, privileged account, federated identity and pipeline compromise. Severity, SLA and pre-decided action come from one server definition, so every surface acts on the same decision.
 
-High confidence in doctrine as declared. Gap: no exercised result per playbook is recorded here; tabletop execution is an open action in ACTION_REGISTER.md. Owner: the owner.
-
 ## Single session
 
 Observed, validated, correlated, notified, revocation requested, revoked, swept, eradicated, monitored for recurrence. Owner and SLA from severity.

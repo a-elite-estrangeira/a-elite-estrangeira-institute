@@ -2,8 +2,6 @@
 
 Hunting is continuous and incremental over what changed since the last checkpoint, not a periodic sweep. Every hunt must end in an owned artifact or it produced only activity.
 
-Moderate confidence. Cadence and outcome rule are declared, but no hunt result is recorded in this document. Gap: a hunt log with artifact, owner and deadline per hunt. Owner: the owner.
-
 ## Cadence and leads
 
 Cadence: continuous incremental hunts over what entered or changed since the last checkpoint, redacted data only; the schedule is only the safety net. Leads: rare names, rare domains, rare path patterns, new families.

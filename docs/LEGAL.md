@@ -2,8 +2,6 @@
 
 No raw value leaves custody without owner instruction and legal basis. Obligations are recorded outside the repository, so the repository itself carries no legal inventory to leak or stale-date.
 
-Moderate confidence in the limits as declared. Gap: the obligations inventory itself lives outside the repository and its completeness cannot be checked from here; recording it is an open action in ACTION_REGISTER.md. Owner: the owner.
-
 ## Obligations and continuity
 
 Obligations inventory: privacy and data protection duties per jurisdiction, notification windows, and regulator contacts are recorded outside the repository.

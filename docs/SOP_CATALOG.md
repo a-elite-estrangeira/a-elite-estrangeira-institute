@@ -2,8 +2,6 @@
 
 Twelve procedures are catalogued as existing, and the seven detailed below share one pattern: redacted output, recorded state, and no pretense of delivery or confirmation. A procedure not in this catalog is not governed.
 
-Moderate confidence. Seven procedures are detailed; five catalogued procedures — intake and quarantine, hash/dedupe/custody, unknown file type triage, fingerprint and convergence, new source cataloguing — are listed as existing without detail in this document. Gap: detail or a pointer per listed procedure. Owner: the owner.
-
 ## Catalog
 
 | Procedure | Level | Exists |

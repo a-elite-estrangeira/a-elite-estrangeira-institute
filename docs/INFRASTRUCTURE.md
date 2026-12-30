@@ -2,8 +2,6 @@
 
 Infrastructure keeps raw values in custody and moves only redacted payloads outward. Decision logic runs server-side; the client sends intent and holds no authority.
 
-Moderate confidence. Controls are declared in one place, but assurance findings, feed scores and the updater fix have no recorded result here. Gaps: updater proof in the running application; assurance record. Owner: the owner.
-
 ## Controls by function
 
 Collection: host and network logs are normalized, timestamped and hashed before correlation. Dispatch: redacted payload to SIEM/SOAR with severity, SLA, state and action; raw values never leave custody. Feeds: external intelligence is scored for reliability and exchanged in structured format.

@@ -297,7 +297,6 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         ),
       last_improvement: nil,
       last_training: nil,
-      geometry_shadow: nil,
       emergency_latched: false,
       emergency_at: nil,
       emergency_source: nil,
@@ -1164,13 +1163,9 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   def handle_info(:heartbeat, state) do
     state =
       if state.running and not state.emergency_latched and not state.paused do
-        state |> advance() |> schedule()
+        advance(state)
       else
-        %{
-          state
-          | timer: nil,
-            running: state.running and not state.emergency_latched and not state.paused
-        }
+        state
       end
 
     {:noreply, state}
@@ -1298,7 +1293,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         state
       end
 
-    state = state |> award_training(report) |> geometry_shadow(report)
+    state = award_training(state, report)
 
     state = if halted or target_reached, do: cancel(state), else: state
 
@@ -1604,66 +1599,6 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   defp reset_training_xp(_root), do: :ok
 
-  defp geometry_shadow(state, report) do
-    if is_binary(state.root) do
-      metrics = Map.put(metrics(state), :measured_at, DateTime.to_iso8601(DateTime.utc_now()))
-      problem_class = geometry_class(report.action)
-
-      definitions =
-        state.root
-        |> Path.join("hooks/definitions/**/*.json")
-        |> Path.wildcard()
-        |> Enum.sort()
-        |> Enum.flat_map(fn path ->
-          with {:ok, body} <- File.read(path),
-               {:ok, %{} = definition} <- Jason.decode(body) do
-            [Training.enrich(definition, metrics)]
-          else
-            _ -> []
-          end
-        end)
-
-      shadow =
-        definitions
-        |> Training.shadow_select(problem_class, state.current_game)
-        |> Map.put("cycle", report.cycle)
-
-      %{state | geometry_shadow: shadow}
-    else
-      state
-    end
-  rescue
-    _ -> state
-  end
-
-  defp geometry_class(action) do
-    %{
-      "sense_skeleton" => "skeleton",
-      "collect_filesystem" => "filesystem",
-      "collect_database" => "database",
-      "process_pressure" => "pressure",
-      "analyze_security" => "security",
-      "disseminate_tabs" => "tabs"
-    }[action] || action
-  end
-
-  defp geometry_line(state) do
-    case Map.get(state, :geometry_shadow) do
-      %{
-        "chosen" => chosen,
-        "current" => current,
-        "diverged" => diverged,
-        "problemClass" => class,
-        "refused" => refused
-      } ->
-        "Geometry shadow: class #{class}, chosen #{chosen || "none"}, current #{current || "none"}, " <>
-          "diverged #{diverged}, refused #{length(refused)}; shadow records only, it does not act."
-
-      _ ->
-        "Geometry shadow: awaiting measured geometry; shadow records only, it does not act."
-    end
-  end
-
   defp training_line(state) do
     case Map.get(state, :last_training) do
       %{name: name, gained: gained, xp: xp, level: level, next_threshold: next} ->
@@ -1687,7 +1622,6 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         knowledge_line(report),
         hypothesis_line(report.path),
         training_line(state),
-        geometry_line(state),
         improvement_line(state, report),
         "Known: #{report.known}.",
         "To discover: #{report.to_discover}.",
@@ -1899,13 +1833,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     }
   end
 
-  defp schedule(%{running: true, interval_ms: interval} = state)
-       when is_integer(interval) and interval > 0 do
-    state = cancel(state)
-    %{state | timer: Process.send_after(self(), :heartbeat, interval)}
-  end
-
-  defp schedule(state), do: state
+  defp schedule(state), do: cancel(state)
 
   defp cancel(%{timer: timer} = state) when is_reference(timer) do
     Process.cancel_timer(timer)
@@ -2030,7 +1958,6 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       allowed: allowed(state),
       last_improvement: state.last_improvement,
       last_training: Map.get(state, :last_training),
-      geometry_shadow: Map.get(state, :geometry_shadow),
       known: arm.known,
       to_discover: arm.to_discover,
       current_action: arm.action,

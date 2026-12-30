@@ -2,8 +2,6 @@
 
 Access is least-privilege and short-lived: grants and the session last seven minutes and expire automatically. The known gap is the missing second factor, and it stays declared until the owner decides otherwise.
 
-Moderate confidence. Controls and expiry are declared, but admin access has no second factor. Gap: second factor decision and implementation. Owner: the owner.
-
 ## Controls
 
 - Least privilege: browser, API, and admin pipelines are separate; admin routes require admin auth.

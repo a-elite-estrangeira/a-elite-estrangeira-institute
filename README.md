@@ -23,11 +23,10 @@ with 5,666.44 xp, machine latched stopped at the declared
 place. Small code batches landed up to path 53; paths 54 to
 114 scanned clean with no small-batch debt found.
 
-The tracked tree, build output excluded: 849 files, 16 MB,
-388 Markdown documents (334 under `docs/`, including 249
-country entries), 104 Elixir modules, 55 Rust files, about
-76,814 lines across Elixir, Rust, JavaScript and Python,
-404 declared Elixir tests, 15 saved event definitions,
+The tracked tree, build output excluded: 595 files, 16 MB,
+134 Markdown documents (80 under `docs/`), 104 Elixir modules,
+55 Rust files, about 76,500 lines across Elixir, Rust,
+JavaScript and Python, 399 declared Elixir tests, 15 saved event definitions,
 4 goal folders, 32 database tables guaranteed on boot, and
 5 live surfaces, with mission tabs no longer launched on
 boot: 2 open at the stop, 1 external and 1 internal. These

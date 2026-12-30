@@ -194,6 +194,7 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
 
     status =
       Enum.reduce_while(1..200, status, fn _, _acc ->
+        send(server, :heartbeat)
         Process.sleep(10)
         current = MissionHeartbeat.status(server)
         if current.state == "completed", do: {:halt, current}, else: {:cont, current}

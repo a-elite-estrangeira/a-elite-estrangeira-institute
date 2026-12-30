@@ -2,8 +2,6 @@
 
 The owner chairs governance and approves mandatory levels; seats, cadence and risk appetite are declared, but unfilled seats claim no function. A placeholder declares its place until the function runs.
 
-Moderate confidence. Structure and hierarchy are declared, but the product, legal, operations and technology seats are not yet named as filled; that is an open action in ACTION_REGISTER.md. Owner: the owner.
-
 ## Steering and cadence
 
 Steering: the owner chairs; product, legal, operations and technology seats are named as they are filled. Cadence: fixed review of the nine product charters, with maturity, metrics and SLO state.

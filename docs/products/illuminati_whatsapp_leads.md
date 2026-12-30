@@ -2,8 +2,6 @@
 
 WhatsApp Leads is live as simulation only. No real account is connected and no message is sent; its value is proving dispatch rules against simulated users before any real integration is decided.
 
-High confidence that the simulation boundary holds, because connection state is exposed in the API overview and real sending is gated behind a separate decision, vault credentials, and explicit approval. The gap is fidelity: simulated users cannot prove delivery, consent, or rate behavior on a real account. Owner: the institute owner, for the real-integration decision and any approval to send.
-
 Status: live as simulation. Real integration requires a separate owner decision, credentials through the secure vault, and explicit approval before any real send.
 
 Surface: `/illuminati-whatsapp-leads` with simulated users, channels, communities, and groups. Automation can be toggled per channel, community, and group. Simulated users can be added in the interface. Users and automation toggles persist in a local state file across reload and restart; contact hashes only, never real numbers.

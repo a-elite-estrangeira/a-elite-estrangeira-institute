@@ -2,8 +2,6 @@
 
 Project data lives on encrypted storage, and physical access to the owner's machine is the owner's responsibility, not delegated. Automation never touches browser profiles.
 
-High confidence in the rules as declared. Gap: no record here of encryption state verification or its last check date. Owner: the owner.
-
 ## Rules
 
 - Project data lives on encrypted storage.

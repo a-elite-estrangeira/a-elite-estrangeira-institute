@@ -160,7 +160,6 @@ defmodule AEliteEstrangeira.FilesystemWatch do
   @impl true
   def handle_info(:scan, state) do
     state = do_scan(state)
-    if state.interval_ms, do: Process.send_after(self(), :scan, state.interval_ms)
     {:noreply, state}
   end
 

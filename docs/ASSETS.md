@@ -2,8 +2,6 @@
 
 Assets separate into public, internal and secret classes, and the separation decides handling. Secret material never enters the repository copies that carry everything else.
 
-High confidence in the classification, because it matches the repository layout. Gaps: no per-asset owner or review date is recorded here. Owner: the owner.
-
 ## Inventory by class
 
 Source assets are `lib`, `test`, `config`, `tools`, `docs`, `schedules`, and the skeleton: root memory files, `memory/`, `hooks/`, `workspace/`, `agents/`, `channels/`, `subscriptions/` and `user/`. Station schemas live in `priv/repo/migrations`, one per station.

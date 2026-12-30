@@ -2,8 +2,6 @@
 
 Three modes — normal, surge and freeze — govern pace, and every change between them is recorded and auditable. Freeze stops structural change first; it does not stop response.
 
-Moderate confidence. Modes are defined, but surge triggers and deferral lists are named as predefined without being recorded here. Gap: trigger thresholds per mode. Owner: the owner.
-
 ## Modes
 
 Normal: full flow and continuous improvement. Surge: predefined triggers, priorities, deferrals and reinforcement. Freeze: structural changes paused during incident or elevated risk.

@@ -2,8 +2,6 @@
 
 A mission is a folder with a governed birth: creation validates, refuses secret-like text, builds the full folder ring at once, and logs the event, so the mission's memory survives closing the panel.
 
-High confidence in the structure and creation contract as stated. The gap is lifecycle beyond birth: this document does not state how a mission is closed, archived or retired — owner: the owner, to decide the closing rule.
-
 First, the home. A mission has its own home under `workspace/goals/<mission>/`:
 
 - `GOAL.md` — objective and status.

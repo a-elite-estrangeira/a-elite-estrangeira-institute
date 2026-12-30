@@ -28,6 +28,7 @@ defmodule AEliteEstrangeira.Application do
       AEliteEstrangeira.KnowledgeStation,
       AEliteEstrangeira.FilesystemWatch,
       AEliteEstrangeira.MissionHeartbeat,
+      AEliteEstrangeira.CronScheduler,
       {Task.Supervisor, name: AEliteEstrangeira.TaskSupervisor},
       AEliteEstrangeiraWeb.Endpoint
     ]

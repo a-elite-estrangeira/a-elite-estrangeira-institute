@@ -2,8 +2,6 @@
 
 Anything published is assumed read by an adversary. Publication is therefore limited to what that assumption allows, and detection output is redacted before it leaves.
 
-High confidence in the rules as declared. Gap: no review step is recorded for checking a specific publication against these rules before release. Owner: the owner.
-
 ## Rules
 
 - Content enters the project without citing its source.

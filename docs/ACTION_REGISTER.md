@@ -2,8 +2,6 @@
 
 Open governance actions are tracked here, but none closes on assertion alone; closure requires evidence recorded in this register. Until owners set deadlines, the register is an inventory of exposure, not a schedule.
 
-High confidence in the inventory as recorded, because each item traces to a named source document. Gaps: every deadline is unset, and no closure evidence is recorded yet. Owner: the owner, for deadlines and closure evidence.
-
 ## Rule of closure
 
 Open actions are taken from the operational documents. An action closes only with evidence recorded here. Owner and deadline are filled by the owner, never assumed.

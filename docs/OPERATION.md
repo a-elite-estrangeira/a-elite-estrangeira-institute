@@ -2,8 +2,6 @@
 
 Operation is measured on real cases, rehearsed on cadence, and staffed by a named roster. Between conversations the institute keeps working only on declared rails; nothing runs on a hidden schedule.
 
-Moderate confidence. The operating pattern is declared, but roster names are not yet recorded and tabletop cadence execution is an open action in ACTION_REGISTER.md. Owner: the owner.
-
 ## Measures and rehearsal
 
 Real case metrics record the three revocation times with sample and window. Tabletop is executed on cadence and lessons become change with owner and deadline.

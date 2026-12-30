@@ -77,8 +77,6 @@ defmodule AEliteEstrangeira.Alerts do
   @impl true
   def init(_) do
     ensure_seen_table()
-    :timer.send_interval(@check_interval_ms, :check)
-    :timer.send_interval(@log_check_interval_ms, :check_log_volume)
     {:ok, fresh_state()}
   end
 

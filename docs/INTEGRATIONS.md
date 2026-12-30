@@ -2,8 +2,6 @@
 
 An integration counts as containment only after readiness scoring, and never without reliable confirmation. A declaration is not an integration.
 
-Low to moderate confidence. The scoring rule is clear, but scoring every integration is an open action in ACTION_REGISTER.md, and the official WhatsApp channel is not yet established. Owner: the owner.
-
 ## Scoring
 
 Every integration is scored on: log access, revocation capacity, notification speed, audit rights, SLA, escalation contacts, confirmation semantics, failure and retry handling.

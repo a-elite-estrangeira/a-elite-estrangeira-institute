@@ -2,8 +2,6 @@
 
 This index is the single entry point for Institute operations, grouping governance, detection and response, operation, the nine product charters and the living skeleton.
 
-High confidence in the index as the map of the governed set, because every governed document is linked from its group. Gap: index completeness depends on new documents being added here when created; no automated check is recorded in this document. Owner: the owner.
-
 Single entry point for the Institute operations. Naming rules live in [NAMING.md](../NAMING.md).
 
 ## Governance and charter
@@ -49,7 +47,7 @@ Single entry point for the Institute operations. Naming rules live in [NAMING.md
 - [illuminati_invicti_scanner](products/illuminati_invicti_scanner.md)
 - [illuminati_invicti_browser](products/illuminati_invicti_browser.md)
 - [illuminati_whatsapp_leads](products/illuminati_whatsapp_leads.md)
-- [illuminati_lvt_workspace](products/illuminati_lvt_workspace.md) - charter only; not implemented.
+- [illuminati_lvt_workspace](products/illuminati_lvt_workspace.md).
 - [illuminati_bhv_telegram](products/illuminati_bhv_telegram.md)
 
 ## Skeleton

@@ -62,7 +62,6 @@ defmodule AEliteEstrangeira.EtsRegistry do
     end
 
     :persistent_term.put({__MODULE__, name}, config)
-    schedule_sweep(config.sweep_interval_ms)
     {:ok, %{name: name, config: config}}
   end
 
@@ -83,7 +82,6 @@ defmodule AEliteEstrangeira.EtsRegistry do
   @impl true
   def handle_info(:sweep, state) do
     do_sweep(state.name)
-    schedule_sweep(state.config.sweep_interval_ms)
     {:noreply, state}
   end
 
@@ -422,8 +420,6 @@ defmodule AEliteEstrangeira.EtsRegistry do
 
   defp table(name, kind), do: :"#{name}.#{kind}"
 
-  defp schedule_sweep(0), do: :ok
-  defp schedule_sweep(ms), do: Process.send_after(self(), :sweep, ms)
 
   defp valid_key?(key) when is_atom(key), do: key not in [nil, true, false]
   defp valid_key?(key) when is_binary(key), do: byte_size(key) in 1..@max_key_bytes

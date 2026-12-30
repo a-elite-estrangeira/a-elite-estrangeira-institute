@@ -2,8 +2,6 @@
 
 Memory is layered, governed and never silent: curated files are the reading, the database is the record, and every write or divergence leaves a declared trace.
 
-High confidence in the layering and write contract as stated. The gap is conformance over time: whether every write in fact took the governed path — owner: the operator, answerable to the hash watch and the daily log.
-
 First, the layers. `MEMORY.md` at the root is the curated long-term memory: Facts, Preferences and Commitments. `memory/log/` holds the daily log; every governed memory update leaves a dated entry there. `memory/topics/` holds deep state per subject; `memory/people/` and `memory/groups/` hold one page per person or group, each with its index.
 
 Second, the write path. Writes go through the governed path (`POST /api/v1/skeleton/actions`): valid section only, deduplicated, secret-like text refused, and the daily log entry written in the same move. A memory change without its log entry is not a completed change.

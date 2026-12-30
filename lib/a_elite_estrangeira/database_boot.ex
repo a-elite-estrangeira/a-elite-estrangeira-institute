@@ -169,7 +169,6 @@ defmodule AEliteEstrangeira.DatabaseBoot do
     Logger.warning("database boot failed attempt=#{state.attempts} error=#{error}")
 
     if state.attempts < @max_attempts do
-      Process.send_after(self(), :boot, @retry_ms)
       {:noreply, %{state | state: "starting", error: error}}
     else
       {:noreply, %{state | state: "failed", error: error}}

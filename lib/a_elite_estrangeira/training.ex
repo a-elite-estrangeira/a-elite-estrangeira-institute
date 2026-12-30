@@ -15,14 +15,6 @@ defmodule AEliteEstrangeira.Training do
     "verdict standing or disproven from the evidence, not from repetition",
     "practical decision or next step named from the verdict"
   ]
-  @action_geometry %{
-    "sense_skeleton" => {"skeleton", "backend"},
-    "collect_filesystem" => {"filesystem", "backend"},
-    "collect_database" => {"database", "database"},
-    "process_pressure" => {"pressure", "backend"},
-    "analyze_security" => {"security", "backend"},
-    "disseminate_tabs" => {"tabs", "external"}
-  }
   @strategy %{
     "mapBeforeDescending" => true,
     "respawn" => "watchdog",
@@ -46,7 +38,6 @@ defmodule AEliteEstrangeira.Training do
       |> Map.put_new("rubric", @rubric)
       |> Map.put_new("training", awaiting_training(name))
       |> Map.put_new("strategy", @strategy)
-      |> Map.put("geometry", geometry(definition))
 
     if is_map(metrics), do: calibrate(definition, metrics), else: definition
   end
@@ -112,10 +103,6 @@ defmodule AEliteEstrangeira.Training do
 
       definition
       |> Map.put("training", calibrated)
-      |> Map.put(
-        "geometry",
-        measured_geometry(definition, arms, cycle_ms, (ok - breaches) / runs)
-      )
       |> Map.put("level", level_for_xp(calibrated["xp"], xp_levels))
     else
       Map.put(definition, "training", awaiting_training(name, training, actions, runs, cycle_ms))
@@ -171,134 +158,6 @@ defmodule AEliteEstrangeira.Training do
     verdict == "standing" and is_number(first_threshold) and
       Map.get(training, "xp", 0) >= first_threshold and
       is_binary(Map.get(training, "upgradesTo"))
-  end
-
-  def geometry(definition) do
-    actions = surface_actions(definition)
-    known = Enum.filter(actions, &Map.has_key?(@action_geometry, &1))
-
-    %{
-      "range" => known |> Enum.map(&elem(@action_geometry[&1], 0)) |> Enum.uniq(),
-      "elevation" => known |> Enum.map(&elem(@action_geometry[&1], 1)) |> Enum.uniq(),
-      "minDistance" => Enum.count(actions, &String.starts_with?(&1, ["sense_", "collect_"])),
-      "population" => length(actions),
-      "aggro" => "read_only_plus_declared",
-      "velocityMsPerArm" => nil,
-      "intervalMs" => nil,
-      "bestAgainst" => [],
-      "basis" => "declared from surface actions; numbers stay empty until measured"
-    }
-  end
-
-  def shadow_select(definitions, problem_class, current_name \\ nil) do
-    evaluated =
-      definitions
-      |> Enum.with_index()
-      |> Enum.map(fn {definition, index} ->
-        {definition, index, refusal(definition, problem_class)}
-      end)
-
-    refused =
-      for {definition, _index, reason} <- evaluated,
-          reason,
-          do: %{"name" => definition["name"], "reason" => reason}
-
-    scored =
-      evaluated
-      |> Enum.filter(fn {_definition, _index, reason} -> is_nil(reason) end)
-      |> Enum.map(fn {definition, index, _reason} ->
-        score(definition, problem_class, index, current_name)
-      end)
-      |> Enum.sort_by(& &1.sort_key)
-
-    chosen = List.first(scored)
-
-    %{
-      "mode" => "shadow",
-      "problemClass" => problem_class,
-      "chosen" => chosen && chosen.name,
-      "current" => current_name,
-      "diverged" => not is_nil(chosen) and chosen.name != current_name,
-      "refused" => refused,
-      "scores" => Enum.map(scored, &Map.delete(&1, :sort_key)),
-      "basis" =>
-        "hard gates first; then clean bestAgainst, robustness, velocity, population, chance, precision; exact tie keeps current; coverage declared per score"
-    }
-  end
-
-  defp refusal(definition, problem_class) do
-    geometry = definition["geometry"] || geometry(definition)
-    training = definition["training"] || %{}
-
-    cond do
-      (definition["rubric"] || []) == [] -> "no rubric declared before the cycle"
-      (definition["level"] || 1) < (definition["minLevel"] || 1) -> "level below minLevel"
-      problem_class not in (geometry["range"] || []) -> "range does not cover " <> problem_class
-      not is_number(geometry["velocityMsPerArm"]) -> "awaiting measured geometry"
-      not is_number(training["xpPerCycle"]) -> "awaiting measured training"
-      true -> nil
-    end
-  end
-
-  defp score(definition, problem_class, index, current_name) do
-    geometry = definition["geometry"]
-    training = definition["training"] || %{}
-    [_, precision, robustness, chance] = List.first(training["xpLevels"] || [[0, 0, 0, 100]])
-
-    best =
-      Enum.find(geometry["bestAgainst"] || [], &(&1["class"] == problem_class))
-
-    multiplier = if best, do: best["multiplier"], else: 0
-    velocity = geometry["velocityMsPerArm"]
-    population = geometry["population"] || 0
-
-    %{
-      name: definition["name"],
-      best_against_multiplier: multiplier,
-      robustness: robustness,
-      precision: precision,
-      velocity_ms_per_arm: velocity,
-      population: population,
-      coverage: geometry["range"] || [],
-      chance: chance,
-      sort_key:
-        {-multiplier, -robustness, velocity, population, chance, -precision,
-         if(definition["name"] == current_name, do: 0, else: 1), index}
-    }
-  end
-
-  defp measured_geometry(definition, arms, cycle_ms, success_rate) do
-    runs = sum(arms, "runs")
-    total_ms = sum(arms, "total_ms")
-
-    best_against =
-      arms
-      |> Enum.filter(&(number(&1, "runs") > 0))
-      |> Enum.map(fn arm ->
-        arm_runs = number(arm, "runs")
-        breaches = number(arm, "budget_breaches")
-        clean_rate = (number(arm, "ok") - breaches) / arm_runs
-        {class, _layer} = @action_geometry[value(arm, "action")] || {value(arm, "action"), nil}
-
-        %{
-          "class" => class,
-          "runs" => arm_runs,
-          "budgetBreaches" => breaches,
-          "cleanRate" => round2(clean_rate),
-          "multiplier" => round2(clean_rate / max(success_rate, 0.01))
-        }
-      end)
-      |> Enum.sort_by(&{-&1["multiplier"], &1["class"]})
-
-    definition
-    |> geometry()
-    |> Map.merge(%{
-      "velocityMsPerArm" => round2(total_ms / max(runs, 1)),
-      "intervalMs" => round2(cycle_ms),
-      "bestAgainst" => best_against,
-      "basis" =>
-        "velocity=armMs/runs; interval=cycleMs; bestAgainst cleanRate=(ok-budgetBreaches)/runs per class over overall clean rate"
-    })
   end
 
   defp awaiting_training(name, training \\ %{}, actions \\ [], runs \\ 0, cycle_ms \\ nil) do

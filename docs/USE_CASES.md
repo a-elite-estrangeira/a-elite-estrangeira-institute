@@ -2,8 +2,6 @@
 
 A detection rule ships only as a governed use case: scenario, artifacts, tests, tuning, review and expiry. A rule without owner, version and expiry is not governed and does not ship.
 
-High confidence in the requirement as declared. Gap: no use case inventory or expiry list is recorded in this document. Owner: the owner.
-
 ## Required content
 
 Every taxonomy, family or convergence rule carries: scenario, characteristics, expected artifacts, detection opportunity, enrichment, implementation, positive and negative test, tuning, review and expiry.

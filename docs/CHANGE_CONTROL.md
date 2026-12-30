@@ -2,8 +2,6 @@
 
 A change is claimed only after verification, and synchronization is proven file by file at the destination. A build result alone never proves that the right content arrived.
 
-High confidence in the rules as stated; they describe the working method. Gap: no exception path is defined for an urgent change that cannot wait for full verification. Owner: the owner.
-
 ## Verification before claim
 
 Every change is verified before it is claimed: compile clean, tests passing, and a visual check when the change is visual.

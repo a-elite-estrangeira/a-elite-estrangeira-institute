@@ -2,8 +2,6 @@
 
 Career Control is a persistent own-account surface whose session survives by embedding the original browser profile, not by copying it. Collection and sending are not live; import, session health, and resume handling are the proven core.
 
-High confidence in the import boundary and the session-route judgment, because both are stated as tested distinctions — copy versus original, declared expired versus assumed active. Lower confidence in the purpose statement, which names automated applications and full profile management while collection and sending are explicitly not live. The gap is the path from import and resumes to live collection and sending, and its owner-approved order. Owner: the institute owner, for map approval, manual sign-in, and any decision to make collection or sending live.
-
 Status: Brave Personal import with visible session health; collection and sending are not live. Scope: persistent own-account surface at /illuminati-career-control. Purpose: own-account career control across professional platforms — resume versions with swappable PDF, automated applications, and full profile management of certifications and courses. The stated purpose runs ahead of the live state, and that gap is the first fact a decision should price in.
 
 ## Session route

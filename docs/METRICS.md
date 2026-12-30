@@ -2,8 +2,6 @@
 
 Metrics read recorded transition timestamps, not estimates, and no speed metric stands without a quality counter metric. Fast and wrong is recorded as wrong, not as fast.
 
-High confidence in the definitions. Gap: no current values, sample sizes or windows are recorded in this document, so performance cannot be judged from it. Owner: the owner.
-
 ## Equations and counters
 
 - Time to validate = validated_at - detected_at.

@@ -2,8 +2,6 @@
 
 The nine product charters are reviewed on a fixed cadence against maturity, gaps, metrics and SLO state. A product without a recorded decision in review is drifting, whatever its code does.
 
-Moderate confidence. Cadence and record contents are declared, but no review result or date is recorded in this document. Gap: last review record per product. Owner: the owner.
-
 ## Cadence and record
 
 Cadence: fixed review of the nine product charters. Each review records maturity level per layer, gap closed, next level, metric and SLO state.

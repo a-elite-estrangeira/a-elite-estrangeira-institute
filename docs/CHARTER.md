@@ -2,8 +2,6 @@
 
 The Institute exists to detect exposed sessions and credentials and revoke them before use. Critical revocation is pre-authorized; everything with external or legal consequence stays with the owner.
 
-High confidence in mission, authority and scope as declared. Gap: the illuminati_lvt_workspace charter is incomplete; completing it is an open action in ACTION_REGISTER.md. Owner: the owner.
-
 ## Mission and drivers
 
 Mission: detect exposed sessions and credentials, revoke before use, and minimize damage, protecting confidentiality, integrity and availability.

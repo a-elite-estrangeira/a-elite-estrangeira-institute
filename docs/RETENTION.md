@@ -2,8 +2,6 @@
 
 The repository holds names, types, counts, hashes and redacted results — never raw matrix copies. Legal hold suspends deletion, and deletion itself requires owner instruction.
 
-High confidence in the custody rules as declared. Gap: hot and cold retention periods are named by class, not by duration. Owner: the owner.
-
 ## Custody rules
 
 - Raw matrix copies stay outside the repository, in the workspace or encrypted storage.

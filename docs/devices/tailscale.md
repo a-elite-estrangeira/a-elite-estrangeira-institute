@@ -2,8 +2,6 @@
 
 Tailscale is the private link that makes the development workspace and the owner machine one operating surface. It is trusted on narrow terms — private, identity-bound, owner-controlled — and it carries operation, never custody.
 
-High confidence in the boundary and operating rules as stated, because they are declared as standing decisions with a testable refusal at the health check. The gap is the threat model itself: it is asserted, not enumerated, so a change in what the link must withstand would not be visible here until recorded. Owner: the institute owner, for membership, revocation, and any change to the terms on which the link is trusted.
-
 ## Decision value
 
 First, the boundary. Each machine joins the private network with its own device identity; membership is granted and revoked by the owner, and a non-member cannot reach the link at all. Traffic between members is encrypted end to end and addressed inside the private network only. Nothing is published to the public internet, and no port is opened on the owner machine's public interface. It is not a public endpoint and not a tunnel to the open internet.

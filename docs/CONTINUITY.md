@@ -2,8 +2,6 @@
 
 Continuity rests on three copies of the code and on declared recovery paths per failure type. No single machine, process or secret is a single point of loss.
 
-Moderate confidence. The paths are declared and the copies exist, but recovery is not recorded here as exercised end to end. Gap: a timed restore test with its result. Owner: the owner.
-
 ## Copies and baseline
 
 Code lives in three copies: the owner's machine, the development workspace and the GitHub repository. The baseline commit is on main; every change from there is measured against it, with lockfiles checked on push.

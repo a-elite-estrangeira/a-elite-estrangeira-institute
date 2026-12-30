@@ -2,8 +2,6 @@
 
 Correlation runs on hashed, redacted metadata only, server-side. Raw values never enter a pivot, so analysis cannot become a second copy of the exposure.
 
-High confidence in the model as declared. Gap: confidence scoring for a relation is named but its scale is not defined in this document. Owner: the owner.
-
 ## Entities and relations
 
 Entities: matrix, source fingerprint, artifact, parser observation, domain, account hash, session hash, customer, incident, revocation action.
