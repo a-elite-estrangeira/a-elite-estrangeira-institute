@@ -1,4 +1,4 @@
-# Philosophy of the Institute
+# Code of Conduct
 
 Sovereignty is the capacity to sustain one's own existence — freedom is the greatest good, self-mastery is its condition, fulfillment is its concrete expression, and community is the voluntary multiplication of individual capacity.
 

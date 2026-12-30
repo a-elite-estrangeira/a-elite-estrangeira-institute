@@ -37,7 +37,7 @@ are the source, this section is only their last reading.
 
 The governing documents, in the order a reader needs them:
 
-- [Philosophy](CODE_OF_CONDUCT.md) — what we are
+- [Code of Conduct](CODE_OF_CONDUCT.md) — what we are
 - [Schedule](schedules/README.md) — when work runs
 - [Security](SECURITY.md) — what we refuse
 - [Naming](NAMING.md) — what things are called
