@@ -55,7 +55,7 @@ deliveryState=del.state||'—';
 document.getElementById('overlay-main').textContent=(active?active.name:'no cartridge seated')+' · cycle '+(h.cycles==null?'—':h.cycles);
 document.getElementById('overlay-grid').innerHTML=
 row('State',state)+row('Ring',(h.ring==null?'—':h.ring+1)+' · piston '+((h.piston||0)+1)+'/'+(h.pistons_per_ring||6))+
-row('Path',(p.path||'—')+' pass '+(p.pass||'—')+'/'+(p.passes_per_path||10))+row('Station',(p.specialization_station||'—')+'/43')+
+row('Path',(p.path||'—')+' pass '+(p.pass||'—')+'/'+(p.passes_per_path||10))+row('Usage',(h.usage&&h.usage.latest)||'no reading yet')+
 row('Delivery',(del.state||'—')+' '+(del.message_seq==null?'—':del.message_seq)+'→'+(del.acknowledged_seq==null?'—':del.acknowledged_seq))+
 row('Operating',state==='latched'||state==='sure'?'latched stop · reset is separate from start':del.state==='awaiting_surface'?'Mission closed · reports held':d.surface_open?'internal Mission surface':'external chat')+
 row('Tabs',(t.external_count||0)+' external + '+(t.internal_count||0)+' internal')+row('Chats',((t.corners||{}).distinct_chats||0)+'/4 distinct · '+(((t.match||{}).mode)||'no match'))+row('Route',((t.routing||{}).mode||'follow_command')+' → '+((t.routing||{}).selected_tab||'—')+' · '+((t.routing||{}).delivery_gate||'—'))+

@@ -561,25 +561,6 @@ tree, act by element, verify on disk.
   name, so coordinates read from a screenshot are the fallback; a
   modal dialog blocks the surface and must be closed first.
 
-## Provisioning
-
-The surface is fixed before it is operated. `tools/provisioning/provision.ps1`
-makes a Windows machine deterministic for automation:
-
-- Explorer: file extensions visible, opens at This PC, ribbon
-  expanded, same view every run.
-- `.txt` association reported, never forced over a user choice, so no
-  "Application not found" modal blocks a cycle.
-- Operator environment variables guaranteed.
-- Visual effects and toasts off: UIA rectangles and screenshots
-  settle instantly, nothing steals focus mid-cycle.
-- Idempotent: each step checks current state, applies only what
-  differs, logs CHANGED or OK. A second run changes nothing.
-  Installs nothing, removes nothing, touches no network and no
-  startup entries. Every value is per-user and reversible.
-
-Run it, then operate: sense, act, verify on the same map every time.
-
 ## Surface Events
 
 A saved event can carry surface steps instead of only a prompt.
@@ -600,16 +581,6 @@ document, rename it three times, close the own window.
   stops the event and says exactly where.
 - Saved events live in the Events tab with Run, Edit and Delete.
   The Downloads cycle is seeded once; deleting it keeps it deleted.
-
-## Installation Image
-
-`tools/iso/` holds the prepared place for a future customized
-installation image: an unattended answer file (pt-BR, no
-interactive OOBE, local operator account, no stored password)
-that calls the provisioning script at first logon, plus the
-build and virtual-machine test recipe. No image, binary or secret
-ever enters the repository; the provisioning script remains the
-intelligence and the image only the vehicle.
 
 ## Database Rings
 

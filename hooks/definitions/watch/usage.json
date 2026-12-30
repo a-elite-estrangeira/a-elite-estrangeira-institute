@@ -1,0 +1,8 @@
+{
+  "detector": "usage",
+  "enabled": true,
+  "family": "watch",
+  "id": "usage",
+  "pollIntervalSecs": 30,
+  "prompt": "A new usage value crossed the frontier. Report the in/out cost and the ring total."
+}

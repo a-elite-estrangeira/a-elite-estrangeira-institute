@@ -6,7 +6,8 @@ defmodule AEliteEstrangeira.HookWatcher do
   alias AEliteEstrangeira.FilesystemWatch
 
   @detectors %{
-    "filesystem-divergence" => :filesystem_divergence
+    "filesystem-divergence" => :filesystem_divergence,
+    "usage" => :usage
   }
 
   def declarations(root) do
@@ -104,6 +105,17 @@ defmodule AEliteEstrangeira.HookWatcher do
         fn ->
           status = FilesystemWatch.status()
           %{"divergences" => Enum.sort(status.divergences || [])}
+        end
+
+      :usage ->
+        fn ->
+          root = FilesystemWatch.find_root([])
+
+          reading =
+            root &&
+              read_state(Path.join([root, "hooks", "state", "usage-reading.json"]))
+
+          %{"latest" => (reading && reading["latest"]) || nil}
         end
 
       _ ->

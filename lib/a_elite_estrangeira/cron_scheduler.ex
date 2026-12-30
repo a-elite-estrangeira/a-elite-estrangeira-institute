@@ -11,7 +11,8 @@ defmodule AEliteEstrangeira.CronScheduler do
     "filesystem-watch" => {AEliteEstrangeira.FilesystemWatch, :scan},
     "mission-heartbeat" => {AEliteEstrangeira.MissionHeartbeat, :heartbeat},
     "database-boot" => {AEliteEstrangeira.DatabaseBoot, :boot},
-    "filesystem-divergence-watch" => {AEliteEstrangeira.HookWatcher, :poll_enabled}
+    "filesystem-divergence-watch" => {AEliteEstrangeira.HookWatcher, :poll_enabled},
+    "usage-watch" => {AEliteEstrangeira.HookWatcher, :poll_enabled}
   }
 
   @daily_budget 200

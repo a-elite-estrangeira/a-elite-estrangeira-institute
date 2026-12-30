@@ -16,6 +16,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   @max_consecutive_errors 3
   @passes_per_path 10
   @specialization_stations 43
+  @stations_enabled false
   @curve_turn_degrees 137
   @state_rel "hooks/state/mission-heartbeat.json"
   @root_files ~w(AGENTS.md SOUL.md IDENTITY.md USER.md MEMORY.md TOOLS.md HEARTBEAT.md)
@@ -875,6 +876,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         "Green continues, yellow pauses, red latches stop; the swap never overrides a latched stop.",
         "Reply with a short judgment and end with exactly [CONTINUE]."
       ]
+      |> Enum.reject(&is_nil/1)
       |> Enum.join("\n")
 
     state = put_message(%{state | auto_rotate: enabled}, message, "auto_rotate")
@@ -1719,12 +1721,16 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       "#{path.next_turn_cycle}."
   end
 
+  defp station_line(_path) when not @stations_enabled, do: nil
+
   defp station_line(path) do
     "Specialization station #{path.specialization_station}/" <>
       "#{path.specialization_stations}, lap #{path.specialization_lap}: judge " <>
       "this piston through that station first, from the report only; " <>
       "name what it would check in this organ and invent nothing."
   end
+
+  defp knowledge_line(_report) when not @stations_enabled, do: nil
 
   defp knowledge_line(report) do
     case AEliteEstrangeira.KnowledgeStation.detail(
