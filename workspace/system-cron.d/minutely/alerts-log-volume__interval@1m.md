@@ -1,12 +1,12 @@
 ---
-id: ets-sweep
+id: alerts-log-volume
 enabled: true
 mode: task
 schedule:
   kind: interval
-  every: 60s
+  every: 1m
   timezone: UTC
 metadata:
-  owner: EtsRegistry
+  owner: Alerts
 ---
-Run the session registry sweep.
+Run the log volume check.
