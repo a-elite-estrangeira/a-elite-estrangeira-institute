@@ -16,7 +16,7 @@ defmodule AEliteEstrangeira.CronSchedulerTest do
     status = CronScheduler.status(pid)
 
     enabled = Enum.filter(status.jobs, & &1.enabled)
-    assert length(enabled) == 6
+    assert length(enabled) == 7
     assert Enum.all?(enabled, & &1.routed)
     GenServer.stop(pid)
   end

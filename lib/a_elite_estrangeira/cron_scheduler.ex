@@ -10,7 +10,8 @@ defmodule AEliteEstrangeira.CronScheduler do
     "ets-sweep" => {AEliteEstrangeira.EtsRegistry, :sweep},
     "filesystem-watch" => {AEliteEstrangeira.FilesystemWatch, :scan},
     "mission-heartbeat" => {AEliteEstrangeira.MissionHeartbeat, :heartbeat},
-    "database-boot" => {AEliteEstrangeira.DatabaseBoot, :boot}
+    "database-boot" => {AEliteEstrangeira.DatabaseBoot, :boot},
+    "filesystem-divergence-watch" => {AEliteEstrangeira.HookWatcher, :poll_enabled}
   }
 
   def start_link(opts \\ []) do

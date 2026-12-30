@@ -8,10 +8,12 @@ defmodule AEliteEstrangeira.CronDeclarationsTest do
     declarations = CronDeclarations.list(root)
 
     assert Enum.map(declarations, & &1.id) == [
+             "agentic-feature-tour",
              "alerts",
              "alerts-log-volume",
              "database-boot",
              "ets-sweep",
+             "filesystem-divergence-watch",
              "filesystem-watch",
              "memory-log",
              "mission-heartbeat"

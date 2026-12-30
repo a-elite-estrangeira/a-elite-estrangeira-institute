@@ -1,0 +1,8 @@
+{
+  "detector": "filesystem-divergence",
+  "enabled": true,
+  "family": "watch",
+  "id": "filesystem-divergence",
+  "pollIntervalSecs": 60,
+  "prompt": "The set of watched-file divergences changed. Report what diverged and what cleared."
+}
