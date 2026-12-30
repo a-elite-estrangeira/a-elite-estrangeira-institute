@@ -228,7 +228,6 @@ defmodule AEliteEstrangeiraWeb.IlluminatiCareerControlLive do
     do:
       "Import Brave Personal, then the embedded surface opens below. No new sign-in is requested here."
 
-
   defp current_explorer_path(socket) do
     case socket.assigns.explorer do
       %{path: path} -> path

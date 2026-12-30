@@ -75,7 +75,8 @@ TOOL_SCHEMAS = {
     "find_template": _agent_schema(
         {"path": _STR, "template": _STR, "image": _STR,
          "threshold": _NUM}),
-    "cdp_targets": _cdp_schema({}),
+    "cdp_targets": _cdp_schema(
+        {"port": _INT, "url_match": _STR}),
     "cdp_eval": _cdp_schema({"expression": _STR}, ["expression"]),
     "cdp_click": _cdp_schema({"selector": _STR}, ["selector"]),
     "cdp_text": _cdp_schema({"selector": _STR}, ["selector"]),
@@ -84,6 +85,18 @@ TOOL_SCHEMAS = {
     "cdp_mouse_click": _cdp_schema({"selector": _STR}, ["selector"]),
     "cdp_wait_for": _cdp_schema({"selector": _STR}, ["selector"]),
     "cdp_spy": _cdp_schema({}),
+    "cdp_chat_catalog": _cdp_schema(
+        {"port": _INT, "url_match": _STR,
+         "target_index": _INT, "target_id": _STR}),
+    "cdp_chat_new": _cdp_schema(
+        {"port": _INT, "url_match": _STR,
+         "target_index": _INT, "target_id": _STR}),
+    "cdp_chat_send": _cdp_schema(
+        {"message": _STR, "port": _INT, "url_match": _STR,
+         "target_index": _INT, "target_id": _STR}, ["message"]),
+    "cdp_chat_open": _cdp_schema(
+        {"name": _STR, "port": _INT, "url_match": _STR,
+         "target_index": _INT, "target_id": _STR}, ["name"]),
     "cdp_catalog": _cdp_schema({}),
     "cdp_find": _cdp_schema({"role": _STR, "text": _STR}, ["role"]),
     "cdp_act": _cdp_schema({"role": _STR, "text": _STR}, ["role", "text"]),
@@ -185,6 +198,23 @@ def validate_arguments(name: str, arguments: dict) -> str | None:
                 or not all(isinstance(item, str)
                            for item in arguments["terms"])):
             return "argument terms must be a list of strings"
+    if name in ("cdp_targets", "cdp_chat_catalog", "cdp_chat_new",
+                "cdp_chat_send", "cdp_chat_open"):
+        if "port" in arguments and not 1 <= arguments["port"] <= 65535:
+            return "argument port must be in range 1-65535"
+        if "url_match" in arguments and len(arguments["url_match"]) > 500:
+            return "argument url_match longer than 500 chars"
+    if name in ("cdp_chat_catalog", "cdp_chat_new",
+                "cdp_chat_send", "cdp_chat_open"):
+        if "target_index" in arguments and not \
+                0 <= arguments["target_index"] <= 1000:
+            return "argument target_index must be in range 0-1000"
+        if "target_id" in arguments and len(arguments["target_id"]) > 200:
+            return "argument target_id longer than 200 chars"
+    if name == "cdp_chat_send" and len(arguments["message"]) > 4000:
+        return "argument message longer than 4000 chars"
+    if name == "cdp_chat_open" and len(arguments["name"]) > 200:
+        return "argument name longer than 200 chars"
     if name == "cdp_heal_image" and "top_n" in arguments:
         if not 1 <= arguments["top_n"] <= 20:
             return "argument top_n must be in range 1-20"
@@ -226,7 +256,8 @@ def _ps_quote(value: str) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def build_cdp_command(sub: str, arg: str = "", extra: str = "") -> str:
+def build_cdp_command(sub: str, arg: str = "", extra: str = "",
+                      env: dict | None = None) -> str:
     parts = ["&", _ps_quote(CDP_PYTHON), _ps_quote(CDP_HELPER),
              _ps_quote(sub)]
     if sub == "eval":
@@ -237,7 +268,11 @@ def build_cdp_command(sub: str, arg: str = "", extra: str = "") -> str:
         parts.append(_ps_quote(arg))
     if extra or sub == "desktop_set":
         parts.append(_ps_quote(extra))
-    return " ".join(parts)
+    assignments = [
+        "$env:%s=%s" % (name, _ps_quote(value))
+        for name, value in (env or {}).items()
+    ]
+    return "; ".join(assignments + [" ".join(parts)])
 
 
 def handle(message: dict) -> dict | None:
@@ -312,7 +347,28 @@ def handle(message: dict) -> dict | None:
                 extra = str(arguments["top_n"])
             elif sub in ("watch", "record") and arguments.get("seconds") is not None:
                 arg = str(arguments["seconds"])
-            command = build_cdp_command(sub, arg, extra)
+            elif sub == "chat_send":
+                sub = "chat_send64"
+                arg = base64.b64encode(
+                    arguments["message"].encode("utf-8")).decode("ascii")
+            elif sub == "chat_open":
+                sub = "chat_open64"
+                arg = base64.b64encode(
+                    arguments["name"].encode("utf-8")).decode("ascii")
+            env = {}
+            if sub in ("targets", "chat_catalog", "chat_new",
+                       "chat_send", "chat_open"):
+                if arguments.get("port") is not None:
+                    env["CDP_PORT"] = str(arguments["port"])
+                if arguments.get("url_match"):
+                    env["CDP_URL_MATCH"] = arguments["url_match"]
+            if sub in ("chat_catalog", "chat_new",
+                       "chat_send", "chat_open"):
+                if arguments.get("target_index") is not None:
+                    env["CDP_TARGET_INDEX"] = str(arguments["target_index"])
+                if arguments.get("target_id"):
+                    env["CDP_TARGET_ID"] = arguments["target_id"]
+            command = build_cdp_command(sub, arg, extra, env)
             text, is_error = call_agent("execute_command",
                                         {"command": command})
         else:

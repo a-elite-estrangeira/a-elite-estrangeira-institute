@@ -3,7 +3,7 @@ defmodule AEliteEstrangeiraWeb.NoCopy do
 
   use Phoenix.Component
 
-  attr :nonce, :string, default: nil
+  attr(:nonce, :string, default: nil)
 
   def style(assigns) do
     ~H"""

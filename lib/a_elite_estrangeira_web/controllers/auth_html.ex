@@ -3,5 +3,5 @@ defmodule AEliteEstrangeiraWeb.AuthHTML do
 
   use AEliteEstrangeiraWeb, :html
 
-  embed_templates "auth_html/*"
+  embed_templates("auth_html/*")
 end

@@ -25,42 +25,45 @@ defmodule AEliteEstrangeiraWeb.Endpoint do
 
   @permissions_policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=(), fullscreen=(), picture-in-picture=(), display-capture=(), clipboard-read=(), clipboard-write=(), web-share=(), bluetooth=(), serial=(), hid=(), midi=(), encrypted-media=(), xr-spatial-tracking=()"
 
-  socket "/live", Phoenix.LiveView.Socket,
+  socket("/live", Phoenix.LiveView.Socket,
     websocket: [connect_info: @live_connect],
     longpoll: [connect_info: @live_connect]
+  )
 
   if Mix.env() != :test do
-    plug Plug.SSL, host: "localhost:666", hsts: false, exclude: [paths: ["/crl/local-ca.crl"]]
+    plug(Plug.SSL, host: "localhost:666", hsts: false, exclude: [paths: ["/crl/local-ca.crl"]])
   end
 
-  plug Plug.Static,
+  plug(Plug.Static,
     cache_control_for_vsn_requests: "public, max-age=31536000, immutable",
     at: "/",
     from: :a_elite_estrangeira,
     gzip: not code_reloading?,
     only: AEliteEstrangeiraWeb.static_paths(),
     raise_on_missing_only: code_reloading?
+  )
 
   if code_reloading? do
-    socket "/phoenix/live_reload/socket", Phoenix.LiveReloader.Socket
-    plug Phoenix.LiveReloader
-    plug Phoenix.CodeReloader
+    socket("/phoenix/live_reload/socket", Phoenix.LiveReloader.Socket)
+    plug(Phoenix.LiveReloader)
+    plug(Phoenix.CodeReloader)
   end
 
-  plug Plug.RequestId
-  plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
+  plug(Plug.RequestId)
+  plug(Plug.Telemetry, event_prefix: [:phoenix, :endpoint])
 
-  plug Plug.Parsers,
+  plug(Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     length: 1_000_000,
     json_decoder: Phoenix.json_library()
+  )
 
-  plug Plug.Head
-  plug Plug.Session, @session_options
-  plug AEliteEstrangeiraWeb.Plugs.CspNonce
-  plug AEliteEstrangeiraWeb.Plugs.SharedClock
-  plug AEliteEstrangeiraWeb.Plugs.ThemeBoot
-  plug AEliteEstrangeiraWeb.Router
+  plug(Plug.Head)
+  plug(Plug.Session, @session_options)
+  plug(AEliteEstrangeiraWeb.Plugs.CspNonce)
+  plug(AEliteEstrangeiraWeb.Plugs.SharedClock)
+  plug(AEliteEstrangeiraWeb.Plugs.ThemeBoot)
+  plug(AEliteEstrangeiraWeb.Router)
 
   def call(conn, opts) do
     conn

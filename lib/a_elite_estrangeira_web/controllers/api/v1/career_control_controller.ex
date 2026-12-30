@@ -284,7 +284,6 @@ defmodule AEliteEstrangeiraWeb.Api.V1.CareerControlController do
   defp error_text(nil), do: "operator reported failure"
   defp error_text(error), do: inspect(error)
 
-
   defp overview(objective) do
     profiles = BrowserProfileImport.detect()
     personal = Enum.find(profiles, &(&1.name == BrowserProfileImport.profile_name()))

@@ -3,9 +3,9 @@ defmodule AEliteEstrangeiraWeb.SiteLayout do
 
   use AEliteEstrangeiraWeb, :html
 
-  embed_templates "site_layout/*"
+  embed_templates("site_layout/*")
 
-  slot :inner_block, required: true
+  slot(:inner_block, required: true)
 
   def site_shell(assigns) do
     ~H"""

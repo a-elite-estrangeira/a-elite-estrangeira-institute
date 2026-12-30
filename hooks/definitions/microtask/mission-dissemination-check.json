@@ -1,1 +1,118 @@
-{"name": "mission-dissemination-check", "family": "microtask", "objective": "Mission dissemination check: skeleton and tabs on one core", "known": "Allowed read-only. Saved events live in hook definitions; one core holds at most four external tabs and one internal tab", "toDiscover": "What the skeleton declares and which tabs are open with hops relayed", "marker": "[CONTINUE]", "maxCycles": 2, "surface": [{"action": "sense_skeleton"}, {"action": "disseminate_tabs"}]}
+{
+  "academy": "microtask",
+  "family": "microtask",
+  "known": "Allowed read-only. Saved events live in hook definitions; one core holds at most four external tabs and one internal tab",
+  "level": 1,
+  "marker": "[CONTINUE]",
+  "maxCycles": 2,
+  "minLevel": 1,
+  "name": "mission-dissemination-check",
+  "objective": "Mission dissemination check: skeleton and tabs on one core",
+  "rubric": [
+    "objective declared before the cycle, specific and falsifiable",
+    "evidence measured from a real organ or surface, never invented",
+    "known, to discover and allowed declared before acting",
+    "verdict standing or disproven from the evidence, not from repetition",
+    "practical decision or next step named from the verdict"
+  ],
+  "species": "worker",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
+  "surface": [
+    {
+      "action": "sense_skeleton"
+    },
+    {
+      "action": "disseminate_tabs"
+    }
+  ],
+  "toDiscover": "What the skeleton declares and which tabs are open with hops relayed",
+  "training": {
+    "basis": {
+      "actions": [
+        "sense_skeleton",
+        "disseminate_tabs"
+      ],
+      "armMs": 34,
+      "budgetBreaches": 0,
+      "budgetTotalMs": 1300,
+      "cycleMs": 25409.33,
+      "errors": 0,
+      "formula": "xpPerCycle=rubricCount*(ok/runs)*(1-budgetBreaches/runs); buildSeconds=ceil(cycleMs*maxCycles/1000); xpLevels thresholds=xpPerCycle*ringPistons*level*(level+1)/2; precision=100*(1-armMs/budgetTotalMs); robustness=100*ok/runs; chance=100*(errors+budgetBreaches)/runs",
+      "maxCycles": 2,
+      "measuredAt": "2026-12-29T21:25:18Z",
+      "ok": 7,
+      "ringPistons": 6,
+      "rubricCount": 5,
+      "runs": 7,
+      "state": "measured"
+    },
+    "buildSeconds": 51,
+    "capacitySteps": 2,
+    "energyBudgetMs": 350,
+    "upgradesTo": "mission-dissemination-check-2",
+    "xp": 0,
+    "xpLevels": [
+      [
+        30.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        90.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        180.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        300.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        450.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        630.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        840.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        1080.0,
+        97.38,
+        100.0,
+        0.0
+      ],
+      [
+        1350.0,
+        97.38,
+        100.0,
+        0.0
+      ]
+    ],
+    "xpPerCycle": 5.0
+  }
+}

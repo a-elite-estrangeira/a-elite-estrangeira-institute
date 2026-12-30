@@ -3,5 +3,5 @@ defmodule AEliteEstrangeiraWeb.Layouts do
 
   use AEliteEstrangeiraWeb, :html
 
-  embed_templates "layouts/*"
+  embed_templates("layouts/*")
 end

@@ -107,7 +107,13 @@ pub(crate) fn build_external_overlay(
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_ipc_handler(move |request| {
             let body = request.body().trim();
-            if body == "overlay_drag" || body == "overlay_close" || body == "overlay_mission" {
+            if body == "overlay_drag"
+                || body == "overlay_close"
+                || body == "overlay_mission"
+                || body == "overlay_split"
+                || body == "overlay_rotate"
+                || body == "overlay_rotate_stop"
+            {
                 let _ = proxy.send_event(BrowserEvent::OverlayWindow(body.to_string()));
             }
         });

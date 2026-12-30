@@ -81,18 +81,60 @@ def targets(port: int, timeout: float) -> list:
     return [t for t in data if isinstance(t, dict)]
 
 
-def page_ws(port: int, timeout: float, url_match: str) -> str:
-    for target in targets(port, timeout):
-        if (target.get("type") == "page" and target.get("webSocketDebuggerUrl")
-                and (not url_match or url_match in str(target.get("url", "")))):
-            return target["webSocketDebuggerUrl"]
+def page_targets(port: int, timeout: float, url_match: str = "") -> list:
+    return [
+        target for target in targets(port, timeout)
+        if target.get("type") == "page"
+        and target.get("webSocketDebuggerUrl")
+        and (not url_match or url_match in str(target.get("url", "")))
+    ]
+
+
+def target_identity(target: dict, index: int) -> dict:
+    return {
+        "index": index,
+        "id": _cap_str(target.get("id", ""), 200),
+        "title": _cap_str(target.get("title", ""), 200),
+        "type": _cap_str(target.get("type", ""), 64),
+        "url": _cap_str(target.get("url", ""), 500),
+    }
+
+
+def select_target(candidates: list, url_match: str = "",
+                  target_id: str = "", target_index=None) -> tuple:
+    if target_id:
+        for index, target in enumerate(candidates):
+            if str(target.get("id", "")) == target_id:
+                return index, target
+        raise CdpError("targets", f"no page target with id {target_id!r}",
+                       {"urlMatch": url_match, "targetId": target_id,
+                        "available": len(candidates)})
+    if target_index is not None:
+        if not 0 <= target_index < len(candidates):
+            raise CdpError(
+                "targets",
+                f"page target index {target_index} out of range",
+                {"urlMatch": url_match, "targetIndex": target_index,
+                 "available": len(candidates)})
+        return target_index, candidates[target_index]
+    if candidates:
+        return 0, candidates[0]
     raise CdpError("targets",
                    f"no page target matching {url_match!r}" if url_match
                    else "no page target")
 
 
+def page_ws(port: int, timeout: float, url_match: str,
+            target_id: str = "", target_index=None) -> str:
+    _index, target = select_target(
+        page_targets(port, timeout, url_match), url_match,
+        target_id, target_index)
+    return target["webSocketDebuggerUrl"]
+
+
 class Cdp:
-    def __init__(self, port, timeout, url_match):
+    def __init__(self, port, timeout, url_match,
+                 target_id="", target_index=None):
         try:
             import websocket
         except ImportError as exc:
@@ -100,9 +142,14 @@ class Cdp:
         self._timeout_exc = getattr(websocket, "WebSocketTimeoutException",
                                     TimeoutError)
         self.timeout = timeout
+        self.target = None
         try:
+            index, target = select_target(
+                page_targets(port, timeout, url_match), url_match,
+                target_id, target_index)
+            self.target = target_identity(target, index)
             self.ws = websocket.create_connection(
-                page_ws(port, timeout, url_match), timeout=timeout)
+                target["webSocketDebuggerUrl"], timeout=timeout)
         except CdpError:
             raise
         except Exception as exc:

@@ -8,7 +8,21 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
   alias AEliteEstrangeira.SurfaceBackend
 
   @surface_actions ["configure", "arm", "stop", "next_question"]
-  @tab_actions ["open_tab", "close_tab", "relay", "ping_pong"]
+  @tab_actions [
+    "open_tab",
+    "close_tab",
+    "relay",
+    "ping_pong",
+    "team_ping_pong",
+    "bind_chat",
+    "route_tab",
+    "command_seen",
+    "split_tabs",
+    "chat_inventory",
+    "chair_dance_start",
+    "chair_dance_step",
+    "chair_dance_confirm"
+  ]
   @heartbeat_actions [
     "emergency_stop",
     "emergency_reset_request",
@@ -209,11 +223,18 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     |> json(%{error: "unknown action", actions: @actions})
   end
 
+  defp maybe_put(opts, _key, nil), do: opts
+  defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
+
   defp tab_action("open_tab", params) do
     with {:ok, kind} <- parse_kind(params["kind"]),
          id when is_binary(id) <- params["tab"] do
       MissionTabs.open_tab(id, kind,
         url: params["url"],
+        bound: params["bound"] == true,
+        chat_id: params["chat_id"],
+        chat_title: params["chat_title"],
+        agent: params["agent"],
         core: params["core"] || MissionTabs.core(),
         session: params["session"] || MissionTabs.session()
       )
@@ -232,6 +253,51 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
 
       _ ->
         {:error, :invalid_tab}
+    end
+  end
+
+  defp tab_action("route_tab", params) do
+    case params["mode"] do
+      "follow_command" ->
+        MissionTabs.route(:follow_command)
+
+      "pinned" ->
+        if is_binary(params["tab"]),
+          do: MissionTabs.route(:pinned, params["tab"]),
+          else: {:error, :invalid_route}
+
+      _ ->
+        {:error, :invalid_route}
+    end
+  end
+
+  defp tab_action("split_tabs", params) do
+    chats = if is_map(params["chats"]), do: params["chats"], else: %{}
+
+    tabs =
+      for slot <- 1..MissionTabs.max_external() do
+        chat = chats[to_string(slot)] || chats["external-#{slot}"] || %{}
+
+        opts =
+          [url: chat["url"] || MissionTabs.boot_url(), bound: true]
+          |> maybe_put(:chat_id, chat["chat_id"])
+          |> maybe_put(:chat_title, chat["chat_title"])
+          |> maybe_put(:agent, chat["agent"])
+
+        {:ok, tab} = MissionTabs.open_tab("external-#{slot}", :external, opts)
+        tab
+      end
+
+    snapshot = MissionTabs.snapshot()
+    {:ok, %{split: length(tabs), tabs: tabs, layout: snapshot.layout, corners: snapshot.corners}}
+  end
+
+  defp tab_action("command_seen", params) do
+    with tab when is_binary(tab) <- params["tab"],
+         source when is_binary(source) <- params["source"] do
+      MissionTabs.command_seen(tab, source)
+    else
+      _ -> {:error, :invalid_command}
     end
   end
 
@@ -259,7 +325,57 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
     end
   end
 
-  defp deliver(action, params, _result) when action in ["open_tab", "close_tab"] do
+  defp tab_action("bind_chat", params) do
+    with tab when is_binary(tab) <- params["tab"],
+         chat_id when is_binary(chat_id) <- params["chat_id"] do
+      MissionTabs.bind_chat(tab, chat_id,
+        chat_title: params["chat_title"],
+        url: params["url"],
+        bound: params["bound"] != false
+      )
+    else
+      _ -> {:error, :invalid_chat_binding}
+    end
+  end
+
+  defp tab_action("team_ping_pong", params) do
+    with text when is_binary(text) <- params["text"],
+         {rounds, ""} <- Integer.parse(to_string(params["rounds"] || 1)) do
+      MissionTabs.team_ping_pong(text, rounds)
+    else
+      _ -> {:error, :invalid_team_ping_pong}
+    end
+  end
+
+  defp tab_action("chat_inventory", params) do
+    MissionTabs.declare_chat_inventory(chat_list(params))
+  end
+
+  defp tab_action("chair_dance_start", _params), do: MissionTabs.chair_dance_start()
+
+  defp tab_action("chair_dance_step", _params), do: MissionTabs.chair_dance_step()
+
+  defp tab_action("chair_dance_confirm", params) do
+    MissionTabs.chair_dance_confirm(chat_list(params))
+  end
+
+  defp chat_list(params) do
+    if is_list(params["chats"]), do: params["chats"], else: []
+  end
+
+  defp deliver(action, params, _result)
+       when action in [
+              "open_tab",
+              "close_tab",
+              "route_tab",
+              "command_seen",
+              "split_tabs",
+              "bind_chat",
+              "chat_inventory",
+              "chair_dance_start",
+              "chair_dance_step",
+              "chair_dance_confirm"
+            ] do
     broadcast_tab_action(action, params)
   end
 
@@ -269,6 +385,20 @@ defmodule AEliteEstrangeiraWeb.Api.V1.MissionControlController do
       "mission-control-backend",
       {:mission_tab_relay, hop}
     )
+
+    if SurfaceBackend.surface_open?(:mission_control),
+      do: "pushed_to_surface",
+      else: "recorded_only"
+  end
+
+  defp deliver("team_ping_pong", _params, %{hops: hops}) do
+    Enum.each(hops, fn hop ->
+      Phoenix.PubSub.broadcast(
+        AEliteEstrangeira.PubSub,
+        "mission-control-backend",
+        {:mission_tab_relay, hop}
+      )
+    end)
 
     if SurfaceBackend.surface_open?(:mission_control),
       do: "pushed_to_surface",

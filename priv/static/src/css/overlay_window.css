@@ -35,3 +35,9 @@ html,body{margin:0;padding:0;background:transparent;overflow:hidden;font-family:
 .fo-dot.charging{background:#38bdf8;box-shadow:0 0 8px #38bdf8;animation:fo-pulse 2s infinite}
 .fo-dot.held,.fo-dot.breathing{background:#eab308;box-shadow:0 0 8px #eab308}
 .fo-dot.latched,.fo-dot.fault{background:#ef4444;box-shadow:0 0 8px #ef4444;animation:fo-pulse 1s infinite}
+
+.fo-screens{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+.fo-screen{border:1px solid rgba(147,197,253,.35);border-radius:12px;padding:6px 8px;background:rgba(2,6,23,.42);box-shadow:0 10px 26px rgba(0,0,0,.42);cursor:pointer;color:#e0f2fe;text-align:left}
+.fo-screen.selected{border-color:#22c55e;box-shadow:0 0 14px rgba(34,197,94,.5)}
+.fo-screen .name{font-size:11px;font-weight:700;color:#fff}
+.fo-screen .meta{font-size:10px;color:#bfdbfe;margin-top:1px;line-height:1.45}

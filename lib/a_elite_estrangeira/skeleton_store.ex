@@ -1,13 +1,13 @@
 defmodule AEliteEstrangeira.SkeletonStore do
   @moduledoc false
 
-  alias AEliteEstrangeira.FilesystemWatch
+  alias AEliteEstrangeira.{FilesystemWatch, Training}
 
   @sections ~w(Facts Preferences Commitments)
   @max_text 500
   @max_objective 300
   @max_events 20
-  @hook_families ~w(surface microtask)
+  @hook_families ~w(surface microtask game magic)
   @secret_pattern ~r/(password|passwd|token|cookie|secret|api[_-]?key|private[_-]?key)\s*[:=]/i
 
   def root(opts \\ []), do: FilesystemWatch.find_root(opts)
@@ -72,16 +72,19 @@ defmodule AEliteEstrangeira.SkeletonStore do
       when is_binary(objective) do
     with {:ok, root} <- require_root(opts),
          :ok <- validate_text(objective, @max_objective) do
-      entry = %{
-        "name" => hook_name(event, objective),
-        "family" => hook_family(event),
-        "objective" => String.trim(objective),
-        "known" => text_field(event, "known"),
-        "toDiscover" => text_field(event, "toDiscover"),
-        "marker" => text_field(event, "marker", "[CONTINUE]"),
-        "maxCycles" => cycles_field(event),
-        "surface" => surface_field(event)
-      }
+      entry =
+        %{
+          "name" => hook_name(event, objective),
+          "family" => hook_family(event),
+          "objective" => String.trim(objective),
+          "known" => text_field(event, "known"),
+          "toDiscover" => text_field(event, "toDiscover"),
+          "marker" => text_field(event, "marker", "[CONTINUE]"),
+          "maxCycles" => cycles_field(event),
+          "surface" => surface_field(event)
+        }
+        |> Map.merge(Map.take(event, ~w(species level minLevel rubric training strategy)))
+        |> Training.enrich(heartbeat_metrics(root))
 
       dir = Path.join([root, "hooks", "definitions", entry["family"]])
       File.mkdir_p!(dir)
@@ -320,5 +323,16 @@ defmodule AEliteEstrangeira.SkeletonStore do
     File.write!(tmp, body)
     File.rename!(tmp, path)
     :ok
+  end
+
+  defp heartbeat_metrics(root) do
+    path = Path.join(root, "hooks/state/mission-heartbeat.json")
+
+    with {:ok, body} <- File.read(path),
+         {:ok, %{"metrics" => metrics}} <- Jason.decode(body) do
+      metrics
+    else
+      _ -> nil
+    end
   end
 end

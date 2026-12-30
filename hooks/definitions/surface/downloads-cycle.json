@@ -1,1 +1,78 @@
-{"name": "downloads-cycle", "family": "surface", "objective": "Downloads cycle: create text document, rename 3 times", "known": "Downloads folder on this machine", "toDiscover": "Whether create and the 3 renames complete", "marker": "[CONTINUE]", "maxCycles": 6, "surface": [{"action": "open_folder", "folder": "Downloads"}, {"action": "create_text_document", "name": "New Text Document.txt"}, {"action": "rename", "from": "current", "to": "event-1.txt"}, {"action": "rename", "from": "current", "to": "event-2.txt"}, {"action": "rename", "from": "current", "to": "event-final.txt"}, {"action": "close_window"}]}
+{
+  "academy": "surface",
+  "family": "surface",
+  "known": "Downloads folder on this machine",
+  "level": 1,
+  "marker": "[CONTINUE]",
+  "maxCycles": 6,
+  "minLevel": 1,
+  "name": "downloads-cycle",
+  "objective": "Downloads cycle: create text document, rename 3 times",
+  "rubric": [
+    "objective declared before the cycle, specific and falsifiable",
+    "evidence measured from a real organ or surface, never invented",
+    "known, to discover and allowed declared before acting",
+    "verdict standing or disproven from the evidence, not from repetition",
+    "practical decision or next step named from the verdict"
+  ],
+  "species": "land",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
+  "surface": [
+    {
+      "action": "open_folder",
+      "folder": "Downloads"
+    },
+    {
+      "action": "create_text_document",
+      "name": "New Text Document.txt"
+    },
+    {
+      "action": "rename",
+      "from": "current",
+      "to": "event-1.txt"
+    },
+    {
+      "action": "rename",
+      "from": "current",
+      "to": "event-2.txt"
+    },
+    {
+      "action": "rename",
+      "from": "current",
+      "to": "event-final.txt"
+    },
+    {
+      "action": "close_window"
+    }
+  ],
+  "toDiscover": "Whether create and the 3 renames complete",
+  "training": {
+    "basis": {
+      "actions": [
+        "open_folder",
+        "create_text_document",
+        "rename",
+        "rename",
+        "rename",
+        "close_window"
+      ],
+      "cycleMs": 25409.333333333332,
+      "formula": "values stay empty until measured arm runs and cycle time exist",
+      "runs": 0,
+      "state": "awaiting_metrics"
+    },
+    "buildSeconds": null,
+    "capacitySteps": 6,
+    "energyBudgetMs": null,
+    "upgradesTo": "downloads-cycle-2",
+    "xp": 0,
+    "xpLevels": [],
+    "xpPerCycle": null
+  }
+}

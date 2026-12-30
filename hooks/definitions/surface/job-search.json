@@ -1,1 +1,62 @@
-{"name": "job-search", "family": "surface", "objective": "Job search: configure filters, search, collect and apply to verified Easy Apply jobs", "known": "Signed-in profile, resume profile Elixir/Phoenix, Rust, surface automation, security, detection, SIEM, technical leadership, remote preferred, saved resume attached", "toDiscover": "Which matching jobs are open and which Easy Apply applications send with confirmation", "marker": "[CONTINUE]", "maxCycles": 4, "surface": [{"action": "configure_job_filters"}, {"action": "search_jobs"}, {"action": "collect_jobs"}, {"action": "apply_jobs"}]}
+{
+  "academy": "surface",
+  "family": "surface",
+  "known": "Signed-in profile, resume profile Elixir/Phoenix, Rust, surface automation, security, detection, SIEM, technical leadership, remote preferred, saved resume attached",
+  "level": 1,
+  "marker": "[CONTINUE]",
+  "maxCycles": 4,
+  "minLevel": 1,
+  "name": "job-search",
+  "objective": "Job search: configure filters, search, collect and apply to verified Easy Apply jobs",
+  "rubric": [
+    "objective declared before the cycle, specific and falsifiable",
+    "evidence measured from a real organ or surface, never invented",
+    "known, to discover and allowed declared before acting",
+    "verdict standing or disproven from the evidence, not from repetition",
+    "practical decision or next step named from the verdict"
+  ],
+  "species": "land",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
+  "surface": [
+    {
+      "action": "configure_job_filters"
+    },
+    {
+      "action": "search_jobs"
+    },
+    {
+      "action": "collect_jobs"
+    },
+    {
+      "action": "apply_jobs"
+    }
+  ],
+  "toDiscover": "Which matching jobs are open and which Easy Apply applications send with confirmation",
+  "training": {
+    "basis": {
+      "actions": [
+        "configure_job_filters",
+        "search_jobs",
+        "collect_jobs",
+        "apply_jobs"
+      ],
+      "cycleMs": 25409.333333333332,
+      "formula": "values stay empty until measured arm runs and cycle time exist",
+      "runs": 0,
+      "state": "awaiting_metrics"
+    },
+    "buildSeconds": null,
+    "capacitySteps": 4,
+    "energyBudgetMs": null,
+    "upgradesTo": "job-search-2",
+    "xp": 0,
+    "xpLevels": [],
+    "xpPerCycle": null
+  }
+}

@@ -1,1 +1,50 @@
-{"name": "open-ask-ai", "family": "microtask", "objective": "Open Ask AI: command opens the panel through the catalog", "known": "Allowed panel-only. The Ask AI panel is present on every page of the house", "toDiscover": "Whether the panel opens by command, in how many milliseconds, and that the run is recorded", "marker": "[CONTINUE]", "maxCycles": 1, "surface": [{"action": "open_ask_ai"}]}
+{
+  "academy": "microtask",
+  "family": "microtask",
+  "known": "Allowed panel-only. The Ask AI panel is present on every page of the house",
+  "level": 1,
+  "marker": "[CONTINUE]",
+  "maxCycles": 1,
+  "minLevel": 1,
+  "name": "open-ask-ai",
+  "objective": "Open Ask AI: command opens the panel through the catalog",
+  "rubric": [
+    "objective declared before the cycle, specific and falsifiable",
+    "evidence measured from a real organ or surface, never invented",
+    "known, to discover and allowed declared before acting",
+    "verdict standing or disproven from the evidence, not from repetition",
+    "practical decision or next step named from the verdict"
+  ],
+  "species": "air",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
+  "surface": [
+    {
+      "action": "open_ask_ai"
+    }
+  ],
+  "toDiscover": "Whether the panel opens by command, in how many milliseconds, and that the run is recorded",
+  "training": {
+    "basis": {
+      "actions": [
+        "open_ask_ai"
+      ],
+      "cycleMs": 25409.333333333332,
+      "formula": "values stay empty until measured arm runs and cycle time exist",
+      "runs": 0,
+      "state": "awaiting_metrics"
+    },
+    "buildSeconds": null,
+    "capacitySteps": 1,
+    "energyBudgetMs": null,
+    "upgradesTo": "open-ask-ai-2",
+    "xp": 0,
+    "xpLevels": [],
+    "xpPerCycle": null
+  }
+}

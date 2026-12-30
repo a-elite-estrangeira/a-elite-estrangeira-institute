@@ -9,6 +9,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
   alias AEliteEstrangeira.Fusion
   alias AEliteEstrangeira.FilesystemWatch
   alias AEliteEstrangeira.Microtask
+  alias AEliteEstrangeira.Training
 
   @default_interval_ms 30_000
   @max_history 20
@@ -290,6 +291,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
           )
         ),
       last_improvement: nil,
+      last_training: nil,
       emergency_latched: false,
       emergency_at: nil,
       emergency_source: nil,
@@ -394,6 +396,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         max_ack_lag_ms: nil,
         arm_stats: %{},
         last_improvement: nil,
+        last_training: nil,
         emergency_latched: false,
         emergency_at: nil,
         emergency_source: nil,
@@ -410,6 +413,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         paused_at: nil,
         error: nil
       })
+      |> tap(fn reset_state -> reset_training_xp(reset_state.root) end)
       |> put_message(
         "Cycles reset to zero by #{source}: ring 1, piston 1/#{length(Microtask.catalog())}, cycle 0, path 1 pass 1/10, specialization station 1/43.\nReply with a short judgment and end with exactly [CONTINUE].",
         "cycles_reset",
@@ -1288,6 +1292,8 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         state
       end
 
+    state = award_training(state, report)
+
     state = if halted or target_reached, do: cancel(state), else: state
 
     if announce do
@@ -1506,6 +1512,104 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     })
   end
 
+  defp award_training(state, report) do
+    name = state.current_game
+
+    if is_binary(name) and is_binary(state.root) and report.ok and
+         not report.budget_breach do
+      path =
+        state.root
+        |> Path.join("hooks/definitions/**/" <> name <> ".json")
+        |> Path.wildcard()
+        |> List.first()
+
+      with path when is_binary(path) <- path,
+           {:ok, body} <- File.read(path),
+           {:ok, %{} = definition} <- Jason.decode(body) do
+        rubric = Map.get(definition, "rubric", [])
+        metrics = Map.put(metrics(state), :measured_at, DateTime.to_iso8601(DateTime.utc_now()))
+
+        awarded =
+          if rubric == [] do
+            {:error, "rubric required before xp"}
+          else
+            case Training.award(definition, length(rubric), length(rubric), metrics) do
+              {:ok, updated, gained} when gained > 0 -> {:ok, updated, gained}
+              _ -> Training.award(definition, length(rubric), length(rubric))
+            end
+          end
+
+        case awarded do
+          {:ok, updated, gained} when gained > 0 ->
+            File.write(path, Jason.encode!(updated, pretty: true) <> "\n")
+            training = updated["training"] || %{}
+            xp = training["xp"] || 0
+
+            next_threshold =
+              Enum.find_value(training["xpLevels"] || [], fn
+                [threshold | _] when is_number(threshold) and xp < threshold -> threshold
+                _ -> nil
+              end)
+
+            %{
+              state
+              | last_training: %{
+                  name: name,
+                  gained: gained,
+                  xp: xp,
+                  level: updated["level"] || 1,
+                  next_threshold: next_threshold,
+                  cycle: report.cycle,
+                  basis: "piston ok inside budget, rubric declared before the cycle"
+                }
+            }
+
+          _ ->
+            state
+        end
+      else
+        _ -> state
+      end
+    else
+      state
+    end
+  end
+
+  defp reset_training_xp(root) when is_binary(root) do
+    root
+    |> Path.join("hooks/definitions/**/*.json")
+    |> Path.wildcard()
+    |> Enum.each(fn path ->
+      with {:ok, body} <- File.read(path),
+           {:ok, %{} = definition} <- Jason.decode(body),
+           %{} = training <- definition["training"],
+           true <- (training["xp"] || 0) != 0 or (definition["level"] || 1) != 1 do
+        updated =
+          definition
+          |> Map.put("level", 1)
+          |> Map.put("training", Map.put(training, "xp", 0))
+
+        File.write(path, Jason.encode!(updated, pretty: true) <> "\n")
+      else
+        _ -> :ok
+      end
+    end)
+  end
+
+  defp reset_training_xp(_root), do: :ok
+
+  defp training_line(state) do
+    case Map.get(state, :last_training) do
+      %{name: name, gained: gained, xp: xp, level: level, next_threshold: next} ->
+        target = if next, do: "next level at #{next} xp", else: "top declared level reached"
+
+        "Training: #{name} +#{gained} xp this cycle, xp #{xp}, level #{level}, #{target}."
+
+      _ ->
+        "Training: no xp this cycle; xp is earned only by a piston ok inside budget with a rubric declared before the cycle."
+    end
+  end
+
   defp announce_piston(state, report) do
     message =
       [
@@ -1516,6 +1620,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         station_line(report.path),
         knowledge_line(report),
         hypothesis_line(report.path),
+        training_line(state),
         improvement_line(state, report),
         "Known: #{report.known}.",
         "To discover: #{report.to_discover}.",
@@ -1857,6 +1962,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       marker: "[CONTINUE]",
       allowed: allowed(state),
       last_improvement: state.last_improvement,
+      last_training: Map.get(state, :last_training),
       known: arm.known,
       to_discover: arm.to_discover,
       current_action: arm.action,
@@ -1927,13 +2033,14 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
 
   defp cartridges(state) do
     root = Map.get(state, :root)
+    metrics = Map.put(metrics(state), :measured_at, DateTime.to_iso8601(DateTime.utc_now()))
 
     if is_binary(root) do
       root
       |> Path.join("hooks/definitions/**/*.json")
       |> Path.wildcard()
       |> Enum.sort()
-      |> Enum.map(&cartridge(state, root, &1))
+      |> Enum.map(&cartridge(state, root, &1, metrics))
       |> Enum.uniq_by(& &1.name)
       |> Enum.with_index(1)
       |> Enum.map(fn {cartridge, index} -> Map.put(cartridge, :load_order, index) end)
@@ -1942,7 +2049,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
     end
   end
 
-  defp cartridge(state, root, path) do
+  defp cartridge(state, root, path, metrics) do
     rel = Path.relative_to(path, Path.join(root, "hooks/definitions"))
     family = Path.dirname(rel)
     name = Path.basename(rel, ".json")
@@ -2064,6 +2171,10 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       power: power,
       tier: tier(power),
       training_seconds: Fusion.training_seconds(power),
+      training:
+        if(definition,
+          do: definition |> Training.enrich(metrics) |> Map.get("training")
+        ),
       breeding_order: breeding_order,
       stats: stats,
       fusion_state: fusion_state,

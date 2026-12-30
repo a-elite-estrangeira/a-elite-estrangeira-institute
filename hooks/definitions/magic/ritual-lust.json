@@ -1,1 +1,134 @@
-{"family": "magic", "known": "Green continues, yellow pauses, red latches stop; station consults the database; nothing irreversible without the owner", "marker": "[CONTINUE]", "maxCycles": 10, "name": "ritual-lust", "objective": "Ritual of lust: read, name the desire plainly, tunnel one ring, verdict", "surface": [{"action": "sense_skeleton"}, {"action": "collect_filesystem"}, {"action": "collect_database"}, {"action": "process_pressure"}, {"action": "analyze_security"}, {"action": "disseminate_tabs"}], "toDiscover": "Whether the ritual reading changes the next decision in real life, measured at the last pass"}
+{
+  "academy": "magic",
+  "family": "magic",
+  "known": "Green continues, yellow pauses, red latches stop; station consults the database; nothing irreversible without the owner",
+  "level": 1,
+  "marker": "[CONTINUE]",
+  "maxCycles": 10,
+  "minLevel": 1,
+  "name": "ritual-lust",
+  "objective": "Ritual of lust: read, name the desire plainly, tunnel one ring, verdict",
+  "rubric": [
+    "objective declared before the cycle, specific and falsifiable",
+    "evidence measured from a real organ or surface, never invented",
+    "known, to discover and allowed declared before acting",
+    "verdict standing or disproven from the evidence, not from repetition",
+    "practical decision or next step named from the verdict"
+  ],
+  "species": "long_range",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
+  "surface": [
+    {
+      "action": "sense_skeleton"
+    },
+    {
+      "action": "collect_filesystem"
+    },
+    {
+      "action": "collect_database"
+    },
+    {
+      "action": "process_pressure"
+    },
+    {
+      "action": "analyze_security"
+    },
+    {
+      "action": "disseminate_tabs"
+    }
+  ],
+  "toDiscover": "Whether the ritual reading changes the next decision in real life, measured at the last pass",
+  "training": {
+    "basis": {
+      "actions": [
+        "sense_skeleton",
+        "collect_filesystem",
+        "collect_database",
+        "process_pressure",
+        "analyze_security",
+        "disseminate_tabs"
+      ],
+      "armMs": 35,
+      "budgetBreaches": 0,
+      "budgetTotalMs": 3650,
+      "cycleMs": 25409.33,
+      "errors": 0,
+      "formula": "xpPerCycle=rubricCount*(ok/runs)*(1-budgetBreaches/runs); buildSeconds=ceil(cycleMs*maxCycles/1000); xpLevels thresholds=xpPerCycle*ringPistons*level*(level+1)/2; precision=100*(1-armMs/budgetTotalMs); robustness=100*ok/runs; chance=100*(errors+budgetBreaches)/runs",
+      "maxCycles": 10,
+      "measuredAt": "2026-12-29T21:25:18Z",
+      "ok": 20,
+      "ringPistons": 6,
+      "rubricCount": 5,
+      "runs": 20,
+      "state": "measured"
+    },
+    "buildSeconds": 255,
+    "capacitySteps": 6,
+    "energyBudgetMs": 1050,
+    "upgradesTo": "ritual-lust-2",
+    "xp": 0,
+    "xpLevels": [
+      [
+        30.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        90.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        180.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        300.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        450.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        630.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        840.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        1080.0,
+        99.04,
+        100.0,
+        0.0
+      ],
+      [
+        1350.0,
+        99.04,
+        100.0,
+        0.0
+      ]
+    ],
+    "xpPerCycle": 5.0
+  }
+}

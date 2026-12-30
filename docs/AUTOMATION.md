@@ -199,6 +199,70 @@ declares the external and internal counts with launched_on_boot.
 Opening a surface reuses those tabs instead of creating the
 first ones; a sixth tab is refused by kind.
 
+Routing is declared on the same core. Follow command selects the
+screen that last commanded the machine; pinned selects one named
+screen until the owner changes it. The live overlay shows all five
+screens in front of the owner, external one to four and internal,
+each with kind, slot, cycle and delivery sequence, and a click pins
+that screen while the follow button returns to the last command. A
+screen is bound only when a real surface is attached to it; a
+registered screen without that attachment declares
+registered_unbound, and routing never claims a message was shown
+there. The internal Mission surface binds when it opens. Beside
+follow command, split four opens the four external screens as
+real frameless windows already positioned one in each corner of
+the monitor, like a snapped split, with no title bar, close or
+maximize controls on the split windows, so the owner watches the
+machine operate on all four at once; the overlay stays in front.
+Rotate four, beside split four, walks the four windows clockwise
+around the corners, top left to top right to bottom right to
+bottom left and back, one step every six seconds. Each step
+swings inward on an arc with a slight settle, the window
+breathing smaller mid-swing and returning to its exact quadrant,
+so the four seats rotate like a board without losing their chat,
+team or route identity. Pressing rotate again, split four or the
+red emergency stop ends the rotation at declared corners.
+
+Each external screen also declares its corner, team and seated
+agent: top left and top right form the top team, bottom left and
+bottom right form the bottom team, and the internal screen is the
+referee. A corner is recognized as a distinct chat only when a
+real chat identity is bound to it. The same chat identity bound to
+more than one corner is declared duplicate, and an unbound corner
+is declared unassigned; four windows showing one conversation are
+four mirrors, not four agents. The two-versus-two ping-pong serves
+from both top corners to the bottom corners in one recorded round
+and returns crossed from bottom to top. It is recorded as live
+only when four distinct chat identities are bound; otherwise the
+same movement is a rehearsal and says so. Every overlay click
+answers on the overlay itself with the action, its delivery and
+the measured result, and start and two-versus-two open the
+internal Mission surface first, because piston and hop messages
+fall in the conversation only while that surface is open; with
+it closed the same action is recorded only and says so.
+
+The chat list is read dynamically from the page itself in each
+external tab. The operator selects one page target deterministically
+by filtered index or exact target id, expands the chat switcher and
+the side-chat section through the element catalog, and reports the
+window geometry, current row, search filter, archived view and the
+new-chat control before acting. Exact element names win over
+substring matches. A new side chat is opened one tab at a time only
+after the search filter is verified empty; the first message, the
+resulting thread identity and the rechecked chat list are the hold
+before the next tab pushes. Opening a named chat sets the search
+filter, verifies one exact row, clicks it and verifies the thread.
+The chat list is also declared to the core as an inventory of main
+and side chats, and the overlay shows it beside the seats. The
+chair dance manages the four seats one at a time: it removes
+one seat, holds, and refuses the next chair until the chat list
+is rechecked and the removal is confirmed gone. A side chat
+confirms only when it is absent from the rechecked list. The
+main chat is not deletable; when its duplicate seats dance, only
+the seat is gone and the verdict says so. The dance ends with
+every seat removed and declared unassigned, ready for distinct
+chats to be bound.
+
 Emergency stop is industrial and latching. The red stop button in
 the Ask AI header is idle and disabled while nothing is running and activates by
 itself when a run is happening, heartbeat or panel work, showing
@@ -347,8 +411,17 @@ verifies; a click without a verified effect is not done.
 
 - spy: map the current surface by role, with actionable elements,
   names, visibility and rectangles.
-- find / act: locate by role and name, act with a real mouse, then
-  read the surface again and report whether it changed.
+- targets / chat_catalog: list page targets with filtered index and
+  exact id; select one target, expand its chat switcher and side
+  chats, and report dynamic rows, current chat, search filter,
+  archived view, window geometry and new-chat control.
+- chat_new / chat_send / chat_open: open a new side chat only with
+  an empty verified filter, send and verify the thread identity,
+  or filter by exact chat name and open the unique row. Each step
+  holds for verification before the next tab.
+- find / act: locate by role and name, exact name before substring,
+  act with a real mouse, then read the surface again and report
+  whether it changed.
 - path: the ancestor chain of an element, root to target.
 - heal: when the exact name fails, ranked candidates by role, name
   tokens and PT/EN synonyms. Ask in one language, find in the other.
@@ -799,3 +872,31 @@ resumes the declared place, and research advances in measured steps
 with a verdict at the last pass. Evolution keeps the same shape: new
 definitions appear as new cartridges, new parts seat by the same
 swap, and the three buttons never grow a fourth.
+
+## Training
+
+Training is general, not a family trick. Every definition in every
+family is a trainable unit: species says how it works, academy is
+its family, level and minLevel gate it, and a rubric declared
+before the first cycle says what counts as success. Training values
+are not copied constants: they are recalibrated from measured arm
+runs, successes, errors, budget breaches, arm milliseconds, budget
+milliseconds and measured ring wall time every time the heartbeat
+status is read and every time a definition is saved. Experience per
+cycle is the rubric count multiplied by the measured success rate
+and budget adherence. Build seconds are the measured cycle time
+multiplied by the definition's maximum cycles. Experience bands
+use cumulative ring counts, with precision from arm time against
+budget, robustness from successful runs and chance from errors and
+budget breaches. A definition whose actions have no measured runs
+declares awaiting metrics and keeps those values empty instead of
+borrowing another unit's numbers. Experience is awarded only when
+the full rubric passes; a failed or partial cycle gains nothing,
+and a definition without a rubric or measured metrics cannot gain
+at all. Upgrade is a declared chain to the next definition and
+opens only with accumulated experience and a standing verdict,
+never automatically. Strategy holds for every unit: map before
+descending, respawn by watchdog, loot to the owner, never pull
+what is irreversible without the owner, and leave alive over loot.
+A level that rises without the rubric hardening is theatre and is
+declared failed.

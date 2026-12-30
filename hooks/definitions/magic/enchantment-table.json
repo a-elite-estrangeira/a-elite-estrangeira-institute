@@ -1,10 +1,28 @@
 {
+  "academy": "magic",
   "family": "magic",
   "known": "Green continues, yellow pauses, red latches stop; station consults the database; nothing irreversible without the owner",
+  "level": 8,
   "marker": "[CONTINUE]",
   "maxCycles": 10,
+  "minLevel": 1,
   "name": "enchantment-table",
   "objective": "Enchantment table: chamber of two, empire and adventure mechanics tested against real life, one ring, verdict",
+  "rubric": [
+    "type declared from the three ritual types before generation",
+    "five ingredients present: desire, time, image, direction, balance",
+    "thirteen steps adapted, invocation own wording, no original reproduced",
+    "direction after the ritual and practical decision named",
+    "claim-to-page map for every structural claim"
+  ],
+  "species": "long_range",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
   "surface": [
     {
       "action": "sense_skeleton"
@@ -26,11 +44,91 @@
     }
   ],
   "toDiscover": "Whether the ritual reading changes the next decision in real life, measured at the last pass",
-  "rubric": [
-    "type declared from the three ritual types before generation",
-    "five ingredients present: desire, time, image, direction, balance",
-    "thirteen steps adapted, invocation own wording, no original reproduced",
-    "direction after the ritual and practical decision named",
-    "claim-to-page map for every structural claim"
-  ]
+  "training": {
+    "basis": {
+      "actions": [
+        "sense_skeleton",
+        "collect_filesystem",
+        "collect_database",
+        "process_pressure",
+        "analyze_security",
+        "disseminate_tabs"
+      ],
+      "armMs": 2580,
+      "budgetBreaches": 3,
+      "budgetTotalMs": 32350,
+      "cycleMs": 25365.67,
+      "errors": 0,
+      "formula": "xpPerCycle=rubricCount*(ok/runs)*(1-budgetBreaches/runs); buildSeconds=ceil(cycleMs*maxCycles/1000); xpLevels thresholds=xpPerCycle*ringPistons*level*(level+1)/2; precision=100*(1-armMs/budgetTotalMs); robustness=100*ok/runs; chance=100*(errors+budgetBreaches)/runs",
+      "maxCycles": 10,
+      "measuredAt": "2026-12-29T23:49:33.366000Z",
+      "ok": 184,
+      "ringPistons": 6,
+      "rubricCount": 5,
+      "runs": 184,
+      "state": "measured"
+    },
+    "buildSeconds": 254,
+    "capacitySteps": 6,
+    "energyBudgetMs": 1050,
+    "upgradesTo": "enchantment-table-2",
+    "xp": 893.78,
+    "xpLevels": [
+      [
+        29.52,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        88.56,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        177.12,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        295.2,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        442.8,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        619.92,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        826.56,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        1062.72,
+        92.02,
+        100.0,
+        1.63
+      ],
+      [
+        1328.4,
+        92.02,
+        100.0,
+        1.63
+      ]
+    ],
+    "xpPerCycle": 4.92
+  }
 }

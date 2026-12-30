@@ -91,7 +91,7 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   end
 
   defp ensure_tab(id, kind, url) do
-    case MissionTabs.open_tab(id, kind, url: url) do
+    case MissionTabs.open_tab(id, kind, url: url, bound: id == "internal") do
       {:ok, tab} ->
         tab
 
@@ -179,7 +179,8 @@ defmodule AEliteEstrangeiraWeb.IlluminatiMissionControlLive do
   def handle_event("open_muse_internal", _params, socket) do
     visible = not socket.assigns.muse_internal_visible
 
-    {:ok, _tab} = MissionTabs.open_tab("internal", :internal, url: socket.assigns.url)
+    {:ok, _tab} =
+      MissionTabs.open_tab("internal", :internal, url: socket.assigns.url, bound: true)
 
     socket =
       socket

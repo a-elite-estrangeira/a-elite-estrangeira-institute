@@ -18,7 +18,7 @@ class ServerTests(unittest.TestCase):
         tools = server.handle(
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         )["result"]["tools"]
-        self.assertEqual(len(tools), 50)
+        self.assertEqual(len(tools), 54)
         self.assertTrue(all("properties" in t["inputSchema"] for t in tools))
 
     def test_notification_no_execute(self):

@@ -39,6 +39,10 @@ commands:
   screenshot <path.png>        Page.captureScreenshot to a PNG file
   hard_reload [selector]       cache-disabled reload, wait for complete
   spy                          map surface elements by catalog role
+  chat_catalog                 expand chat switcher and list dynamic chats
+  chat_new                     verify empty filter, open new side chat, hold
+  chat_send64 <base64>         send message in current chat, verify, hold
+  chat_open64 <base64>         filter chats by exact name, open it, hold
   find <role> [text]           actionable elements of a role, optional text
   act <role> <text>            click by role+text, verify surface changed
   watch [secs]                 live surface diffs until deadline (default 30)
@@ -65,6 +69,8 @@ environment:
   CDP_PORT       loopback CDP port, default 9222 (1-65535)
   CDP_TIMEOUT    total deadline per CDP call, default 30 (0.1-300)
   CDP_URL_MATCH  only pick a page target whose URL contains this
+  CDP_TARGET_INDEX  page target index after URL filter, starting at 0
+  CDP_TARGET_ID  exact page target id after URL filter
   DESKTOP_CACHE_TTL    desktop branch cache seconds, default 30 (0=off)
   DESKTOP_CACHE_PATH   desktop branch cache file (default: system temp)
   DESKTOP_BRANCH_MAX_NODES  per-window node cap, default 1500
@@ -75,7 +81,9 @@ COMMANDS = {
     "click": (1, 1), "mouse_click": (1, 1), "text": (1, 1),
     "query": (1, 1), "wait_for": (1, 2), "resize": (1, 1),
     "screenshot": (1, 1), "hard_reload": (0, 1),
-    "spy": (0, 0), "catalog": (0, 0), "find": (1, 2),
+    "spy": (0, 0), "chat_catalog": (0, 0), "chat_new": (0, 0),
+    "chat_send64": (1, 1), "chat_open64": (1, 1), "catalog": (0, 0),
+    "find": (1, 2),
     "act": (2, 2), "watch": (0, 1), "path": (2, 2), "heal": (2, 2),
     "record": (1, 1), "replay64": (1, 1), "desktop": (0, 0),
     "desktop_find": (1, 1), "desktop_act": (1, 1),
@@ -192,6 +200,14 @@ _LAZY_EXPORTS = {
     "_validate_surface_steps": "windows_surface_run",
     "_write_png": "cdp_client",
     "page_ws": "cdp_client",
+    "page_targets": "cdp_client",
+    "select_target": "cdp_client",
+    "target_identity": "cdp_client",
+    "chat_catalog": "web_surface",
+    "chat_new": "web_surface",
+    "chat_send": "web_surface",
+    "chat_open": "web_surface",
+    "CHAT_CATALOG_JS": "web_surface",
     "heal_image_act": "image_template",
     "rank_template_matches": "image_template",
 }
@@ -221,9 +237,13 @@ def heal_image(template_path, top_n=5, screen_path=None):
         template_path, top_n=top_n, screen_path=screen_path)
 
 
-def targets(port, timeout):
+def targets(port, timeout, url_match=""):
     import cdp_client
-    return cdp_client.targets(port, timeout)
+    return [
+        cdp_client.target_identity(target, index)
+        for index, target in enumerate(
+            cdp_client.page_targets(port, timeout, url_match))
+    ]
 
 
 def _write_png(path, data_b64):
@@ -453,6 +473,26 @@ def _url_match() -> str:
     return match
 
 
+def _target_index():
+    raw = os.environ.get("CDP_TARGET_INDEX", "")
+    if not raw:
+        return None
+    try:
+        index = int(raw, 10)
+    except (TypeError, ValueError):
+        raise ValueError(f"CDP_TARGET_INDEX must be an integer, got {raw!r}")
+    if not 0 <= index <= 1000:
+        raise ValueError(f"CDP_TARGET_INDEX out of range 0-1000: {index}")
+    return index
+
+
+def _target_id() -> str:
+    target_id = os.environ.get("CDP_TARGET_ID", "")
+    if len(target_id) > 200 or "\x00" in target_id:
+        raise ValueError("CDP_TARGET_ID is invalid")
+    return target_id
+
+
 def _check_text_arg(name: str, value: str, limit: int) -> str:
     if not value or not value.strip():
         raise ValueError(f"{name} must not be empty")
@@ -575,6 +615,17 @@ def _validate_args(command: str, args: list) -> dict:
             raise ValueError(f"eval64 argument is not base64 UTF-8: {exc}")
         _check_text_arg("expression", parsed["expression"],
                         MAX_EXPRESSION_CHARS)
+    elif command in ("chat_send64", "chat_open64"):
+        _check_text_arg(command + " argument", args[0],
+                        MAX_EXPRESSION_CHARS * 2)
+        try:
+            parsed["text"] = base64.b64decode(
+                args[0], validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError) as exc:
+            raise ValueError(f"{command} argument is not base64 UTF-8: {exc}")
+        _check_text_arg(
+            "message" if command == "chat_send64" else "chat name",
+            parsed["text"], 4000 if command == "chat_send64" else 200)
     elif command == "resize":
         match = re.fullmatch(r"(\d{1,5})x(\d{1,5})", args[0])
         if not match:
@@ -632,18 +683,21 @@ def main(argv: list | None = None) -> int:
         port = _env_port()
         timeout = _env_timeout()
         url_match = _url_match()
+        target_index = _target_index()
+        target_id = _target_id()
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         print(USAGE, end="", file=sys.stderr)
         return 2
     cdp = None
-    tunnel_commands = ("spy", "find", "act", "watch", "desktop",
+    tunnel_commands = ("spy", "chat_catalog", "chat_new", "chat_send64",
+                       "chat_open64", "find", "act", "watch", "desktop",
                        "desktop_find", "desktop_act", "desktop_set",
                        "surface_run", "resume_swap", "job_search")
     tunnel_started = time.monotonic()
     try:
         if command == "targets":
-            emit(targets(port, timeout))
+            emit(targets(port, timeout, url_match))
             return 0
         if command in ("catalog", "desktop", "desktop_find",
                        "desktop_act", "desktop_set", "resume_swap",
@@ -654,7 +708,9 @@ def main(argv: list | None = None) -> int:
             code = _dispatch(None, command, parsed, timeout)
         else:
             import cdp_client
-            cdp = cdp_client.Cdp(port, timeout, url_match)
+            cdp = cdp_client.Cdp(
+                port, timeout, url_match,
+                target_id=target_id, target_index=target_index)
             code = _dispatch(cdp, command, parsed, timeout)
         if command in tunnel_commands:
             tunnel = _database_tunnel()
@@ -675,6 +731,30 @@ def main(argv: list | None = None) -> int:
     finally:
         if cdp is not None:
             cdp.close()
+
+
+def _catalog_target(items, role, text):
+    candidates = [
+        item for item in items
+        if item["role"] == role and item["visible"]
+        and not item["disabled"] and text in item["name"].lower()
+    ]
+    if not candidates:
+        return None
+    normalized = " ".join(text.split())
+    exact = [
+        item for item in candidates
+        if " ".join(item["name"].lower().split()) == normalized
+    ]
+    if exact:
+        return exact[0]
+    starts = [
+        item for item in candidates
+        if " ".join(item["name"].lower().split()).startswith(normalized)
+    ]
+    if starts:
+        return starts[0]
+    return candidates[0]
 
 
 def _dispatch(cdp, command, parsed, timeout):
@@ -801,7 +881,29 @@ def _dispatch(cdp, command, parsed, timeout):
               "before": before, "after": after})
         return 0 if ok else 1
     elif command == "spy":
-        emit(surface(cdp))
+        result = surface(cdp)
+        result["target"] = getattr(cdp, "target", None)
+        emit(result)
+    elif command == "chat_catalog":
+        import web_surface
+        result = web_surface.chat_catalog(cdp)
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "chat_new":
+        import web_surface
+        result = web_surface.chat_new(cdp)
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "chat_send64":
+        import web_surface
+        result = web_surface.chat_send(cdp, parsed["text"])
+        emit(result)
+        return 0 if result.get("ok") else 1
+    elif command == "chat_open64":
+        import web_surface
+        result = web_surface.chat_open(cdp, parsed["text"])
+        emit(result)
+        return 0 if result.get("ok") else 1
     elif command == "catalog":
         try:
             import element_catalog
@@ -821,14 +923,12 @@ def _dispatch(cdp, command, parsed, timeout):
         found = [item for item in surface(cdp)["actionable"]
                  if item["role"] == role
                  and (not text or text in item["name"].lower())]
-        emit({"role": role, "text": parsed["text"], "found": found})
+        emit({"role": role, "text": parsed["text"], "found": found,
+              "target": getattr(cdp, "target", None)})
     elif command == "act":
         role, text = parsed["role"].lower(), parsed["text"].lower()
         before = surface(cdp)
-        target = next((item for item in before["actionable"]
-                       if item["role"] == role and item["visible"]
-                       and not item["disabled"]
-                       and text in item["name"].lower()), None)
+        target = _catalog_target(before["actionable"], role, text)
         if target is None:
             emit({"ok": False, "error": "not found", "role": role,
                   "text": parsed["text"]})
@@ -842,6 +942,7 @@ def _dispatch(cdp, command, parsed, timeout):
             time.sleep(0.6)
             after = surface(cdp)
             emit({"ok": True, "acted": target,
+                  "pageTarget": getattr(cdp, "target", None),
                   "changed": (before["path"] != after["path"]
                               or before["counts"] != after["counts"]),
                   "before": {"path": before["path"],
@@ -909,10 +1010,7 @@ def _dispatch(cdp, command, parsed, timeout):
             role = str(step.get("role", "")).lower()
             text = str(step.get("text", "")).lower()
             before = surface(cdp)
-            target = next((item for item in before["actionable"]
-                           if item["role"] == role and item["visible"]
-                           and not item["disabled"]
-                           and text in item["name"].lower()), None)
+            target = _catalog_target(before["actionable"], role, text)
             if target is None:
                 candidates = heal_candidates(cdp, role, text)
                 results.append({"step": step, "ok": False,

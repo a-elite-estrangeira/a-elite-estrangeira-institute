@@ -1,1 +1,66 @@
-{"name": "swap-resume", "family": "surface", "objective": "Swap resume: select PDFs, drag-and-drop on the external page, save and verify each ring", "known": "Signed-in profile, generated full and lean resume PDFs, internal file explorer", "toDiscover": "Whether each drop lands, saves and verifies in the modal", "marker": "[CONTINUE]", "maxCycles": 4, "surface": [{"action": "select_resume", "variant": "full"}, {"action": "drop_resume", "variant": "full"}, {"action": "select_resume", "variant": "lean"}, {"action": "drop_resume", "variant": "lean"}]}
+{
+  "academy": "surface",
+  "family": "surface",
+  "known": "Signed-in profile, generated full and lean resume PDFs, internal file explorer",
+  "level": 1,
+  "marker": "[CONTINUE]",
+  "maxCycles": 4,
+  "minLevel": 1,
+  "name": "swap-resume",
+  "objective": "Swap resume: select PDFs, drag-and-drop on the external page, save and verify each ring",
+  "rubric": [
+    "objective declared before the cycle, specific and falsifiable",
+    "evidence measured from a real organ or surface, never invented",
+    "known, to discover and allowed declared before acting",
+    "verdict standing or disproven from the evidence, not from repetition",
+    "practical decision or next step named from the verdict"
+  ],
+  "species": "land",
+  "strategy": {
+    "doNotPullBoss": true,
+    "leaveAlive": true,
+    "lootOwner": "owner",
+    "mapBeforeDescending": true,
+    "respawn": "watchdog"
+  },
+  "surface": [
+    {
+      "action": "select_resume",
+      "variant": "full"
+    },
+    {
+      "action": "drop_resume",
+      "variant": "full"
+    },
+    {
+      "action": "select_resume",
+      "variant": "lean"
+    },
+    {
+      "action": "drop_resume",
+      "variant": "lean"
+    }
+  ],
+  "toDiscover": "Whether each drop lands, saves and verifies in the modal",
+  "training": {
+    "basis": {
+      "actions": [
+        "select_resume",
+        "drop_resume",
+        "select_resume",
+        "drop_resume"
+      ],
+      "cycleMs": 25409.333333333332,
+      "formula": "values stay empty until measured arm runs and cycle time exist",
+      "runs": 0,
+      "state": "awaiting_metrics"
+    },
+    "buildSeconds": null,
+    "capacitySteps": 4,
+    "energyBudgetMs": null,
+    "upgradesTo": "swap-resume-2",
+    "xp": 0,
+    "xpLevels": [],
+    "xpPerCycle": null
+  }
+}

@@ -159,7 +159,12 @@ defmodule AEliteEstrangeiraWeb.AuthController do
     conn
     |> no_store()
     |> assign(:page_title, title <> " | A Elite Estrangeira")
-    |> render(:account, view: view, title: title, markup: account_markup(view), css: account_css())
+    |> render(:account,
+      view: view,
+      title: title,
+      markup: account_markup(view),
+      css: account_css()
+    )
   end
 
   defp account_markup(view) do
