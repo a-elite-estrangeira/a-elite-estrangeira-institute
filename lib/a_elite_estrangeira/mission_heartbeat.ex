@@ -1624,6 +1624,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
         knowledge_line(report),
         hypothesis_line(report.path),
         training_line(state),
+        usage_line(),
         improvement_line(state, report),
         "Known: #{report.known}.",
         "To discover: #{report.to_discover}.",
@@ -1739,6 +1740,26 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
          ) do
       nil -> "Knowledge: database station unavailable this piston; declared, not invented."
       detail -> "Knowledge: " <> detail <> "."
+    end
+  end
+
+  defp usage_reading do
+    root = AEliteEstrangeira.FilesystemWatch.find_root([])
+
+    reading =
+      root &&
+        case File.read(Path.join([root, "hooks", "state", "usage-reading.json"])) do
+          {:ok, body} -> Jason.decode!(body)
+          _ -> nil
+        end
+
+    %{latest: (reading && reading["latest"]) || nil}
+  end
+
+  defp usage_line do
+    case usage_reading().latest do
+      nil -> "Usage: no frontier reading yet; internal piston costs 0 in / 0 out."
+      latest -> "Usage: last frontier crossing " <> latest <> "; internal piston costs 0 in / 0 out."
     end
   end
 
@@ -1981,6 +2002,7 @@ defmodule AEliteEstrangeira.MissionHeartbeat do
       target_ring: state.target_ring,
       path: path_at(state.cycles + 1),
       delivery: delivery(state.message_seq, state.delivered_seq, state.acknowledged_seq),
+      usage: usage_reading(),
       paused: state.paused,
       paused_at: state.paused_at,
       emergency: emergency_public(state),

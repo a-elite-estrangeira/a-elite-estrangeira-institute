@@ -16,6 +16,7 @@ defmodule AEliteEstrangeira.CronScheduler do
   }
 
   @daily_budget 200
+  @treasury_tokens 600_000_000
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -56,6 +57,19 @@ defmodule AEliteEstrangeira.CronScheduler do
   def runs_per_day(%{kind: "daily"}), do: 1
   def runs_per_day(%{kind: "runonce"}), do: 1
   def runs_per_day(_job), do: 0
+
+  def frontier_crossings_per_day(latest) when is_binary(latest) do
+    case Regex.run(~r/([0-9.]+)k in/, latest) do
+      [_, amount] ->
+        per_crossing = round(String.to_float(amount) * 1000)
+        if per_crossing > 0, do: div(@treasury_tokens, per_crossing), else: nil
+
+      _ ->
+        nil
+    end
+  end
+
+  def frontier_crossings_per_day(_latest), do: nil
 
   def within_budget?(jobs) do
     jobs

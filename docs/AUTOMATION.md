@@ -878,3 +878,19 @@ declared failed.
 
 External split screens and split rotation are off
 by default; they open only when the owner asks to see them.
+
+## Usage Watch
+
+Frontier cost is measured, not declared. A watcher in
+`tools/operator/usage_watch.py` reads the chat surface DOM every two
+seconds, discovers its debug port alone, and publishes each new
+in/out value the moment it is born, visible or not, to
+`hooks/state/usage-reading.json` with an append-only log in
+`hooks/logs/usage-reading.jsonl`. One reading feeds every surface:
+the watch organ in `hooks/definitions/watch/usage.json` decides
+silent or wake on the machine rhythm, the overlay declares the last
+crossing, and each piston report carries the usage line beside
+training. Internal pistons cost 0 in / 0 out; only a frontier
+crossing pays, and a crossing that was never captured is declared
+as no reading instead of an invented number. Course stations are
+off in piston reports while the usage objective runs.
