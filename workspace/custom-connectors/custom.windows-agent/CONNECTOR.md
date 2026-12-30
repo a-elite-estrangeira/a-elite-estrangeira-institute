@@ -1,6 +1,6 @@
 # Windows Agent
 
-- `custom.windows-agent` connects Muse to the Windows HTTP agent on the user's Windows machine over Tailscale HTTPS. It authenticates with the registered `api_key` credential as a bearer header and calls only `windows-agent.example.ts.net`.
+- `custom.windows-agent` connects Muse to the Windows HTTP agent on the user's Windows machine over Tailscale HTTPS. It authenticates with the registered `api_key` credential as a bearer header and discovers its own MagicDNS host from the tailnet at call time, so no host value is stored here.
 
 - The helper is `~/workspace/custom-connectors/custom.windows-agent/bin/agent.py`. It sends GET or POST requests through the Tailscale tunnel proxy and reads the POST JSON body from stdin.
 
@@ -15,7 +15,7 @@
   "provider": "windows-agent",
   "auth_scheme": "api_key",
   "placement": "bearer_header",
-  "api_hosts": ["windows-agent.example.ts.net"]
+  "api_hosts": ["<discovered MagicDNS host>"]
 }
 ```
 
@@ -89,3 +89,8 @@ python3 ~/workspace/custom-connectors/custom.windows-agent/bin/agent.py POST /li
 ## Related skills
 
 - Use `muse.skill_search` to find other skills and `muse.connector_search` to find other connectors.
+
+## Serve
+
+- One file, two roles: `agent.py serve` starts the agent server with the 25 machine tools on port 8742, bound to loopback and the tailnet address it discovers at startup; `agent.py GET|POST /<tool>` is the client.
+- The server token is created on first start under the agent home and shown in its terminal. No host, token or machine value lives in this repository.
