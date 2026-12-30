@@ -45,6 +45,6 @@ are the source, this section is only their last reading.
 
 ## License
 
-Copyright (c) 2026, A Elite Estrangeira.
+Copyright © 2026, A Elite Estrangeira
 
 A Elite Estrangeira source code is governed by the [LICENSE](LICENSE).
