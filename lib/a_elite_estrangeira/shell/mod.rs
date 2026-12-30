@@ -1,3 +1,4 @@
+pub(crate) mod animations;
 pub(crate) mod ban_marker;
 pub(crate) mod boot;
 pub(crate) mod browser_event;

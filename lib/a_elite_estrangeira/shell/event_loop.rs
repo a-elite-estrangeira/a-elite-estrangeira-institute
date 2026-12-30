@@ -13,6 +13,9 @@ use crate::shell::embedded_brave::{classify_title, imported_profile_dir, Embedde
 use crate::shell::mission_tabs::{
     grid_layout, MissionTabs, TabKind, MAX_EXTERNAL_TABS, MISSION_CORE, MISSION_SESSION,
 };
+use crate::shell::animations::split_rotation::{
+    next_split_cell, swing_position, SplitRotation, ROTATE_ANIMATION, ROTATE_PERIOD,
+};
 use crate::shell::external_overlay::{anchor_position, ExternalOverlay};
 use crate::shell::overlay::{apply_overlay_region, invalidate_overlay_region};
 use crate::shell::phoenix_process::stop_phoenix_global;
@@ -20,93 +23,6 @@ use crate::shell::shell_log::{js_escape, log};
 use crate::shell::webviews::*;
 
 const SCROLL_COALESCE_WINDOW: Duration = Duration::from_millis(32);
-const ROTATE_PERIOD: Duration = Duration::from_millis(6_000);
-const ROTATE_ANIMATION: Duration = Duration::from_millis(1_400);
-const ROTATE_FRAME: Duration = Duration::from_millis(16);
-const ROTATE_SWING_PX: f64 = 36.0;
-
-fn next_split_cell(cell: usize) -> usize {
-    match cell {
-        0 => 1,
-        1 => 3,
-        3 => 2,
-        _ => 0,
-    }
-}
-
-fn swing_position(from: (f64, f64), to: (f64, f64), progress: f64) -> (f64, f64, f64) {
-    let t = progress.clamp(0.0, 1.0);
-    if t == 0.0 {
-        return (from.0, from.1, 1.0);
-    }
-    if t == 1.0 {
-        return (to.0, to.1, 1.0);
-    }
-    let back = 1.2;
-    let eased = 1.0 + (back + 1.0) * (t - 1.0).powi(3) + back * (t - 1.0).powi(2);
-    let dx = to.0 - from.0;
-    let dy = to.1 - from.1;
-    let length = (dx * dx + dy * dy).sqrt().max(1.0);
-    let swing = (std::f64::consts::PI * t).sin() * ROTATE_SWING_PX;
-    (
-        from.0 + dx * eased - dy / length * swing,
-        from.1 + dy * eased + dx / length * swing,
-        1.0 - 0.04 * (std::f64::consts::PI * t).sin(),
-    )
-}
-
-struct SplitRotation {
-    enabled: bool,
-    cells: [usize; MAX_EXTERNAL_TABS],
-    from: [usize; MAX_EXTERNAL_TABS],
-    to: [usize; MAX_EXTERNAL_TABS],
-    started: Option<Instant>,
-    next_at: Option<Instant>,
-}
-
-impl SplitRotation {
-    fn new() -> Self {
-        Self {
-            enabled: false,
-            cells: [0, 1, 2, 3],
-            from: [0, 1, 2, 3],
-            to: [0, 1, 2, 3],
-            started: None,
-            next_at: None,
-        }
-    }
-
-    fn deadline(&self) -> Option<Instant> {
-        if !self.enabled {
-            return None;
-        }
-        match self.started {
-            Some(_) => Some(Instant::now() + ROTATE_FRAME),
-            None => self.next_at,
-        }
-    }
-
-    fn reset(&mut self) {
-        self.enabled = false;
-        self.cells = [0, 1, 2, 3];
-        self.from = self.cells;
-        self.to = self.cells;
-        self.started = None;
-        self.next_at = None;
-    }
-
-    fn stop(&mut self) {
-        if self.started.is_some() {
-            self.cells = self.to;
-        }
-        self.enabled = false;
-        self.from = self.cells;
-        self.to = self.cells;
-        self.started = None;
-        self.next_at = None;
-    }
-}
-
 struct ScrollCoalescer {
     pending_delta: f64,
     flush_at: Option<Instant>,
@@ -926,32 +842,6 @@ mod tests {
             overlay.contains("setwindowrgn(main_hwnd, std::ptr::null_mut()"),
             "empty overlay region must clear the window region"
         );
-    }
-
-    #[test]
-    fn split_rotation_walks_the_four_corners_clockwise() {
-        assert_eq!(next_split_cell(0), 1);
-        assert_eq!(next_split_cell(1), 3);
-        assert_eq!(next_split_cell(3), 2);
-        assert_eq!(next_split_cell(2), 0);
-        let mut cells = [0, 1, 2, 3];
-        for _ in 0..4 {
-            cells = cells.map(next_split_cell);
-        }
-        assert_eq!(cells, [0, 1, 2, 3]);
-    }
-
-    #[test]
-    fn swing_arcs_inward_and_settles_on_the_next_corner() {
-        let start = swing_position((0.0, 0.0), (683.0, 0.0), 0.0);
-        assert_eq!(start, (0.0, 0.0, 1.0));
-        let middle = swing_position((0.0, 0.0), (683.0, 0.0), 0.5);
-        assert!(middle.1 > 30.0, "top edge swings toward the center");
-        assert!(middle.2 < 1.0, "window breathes smaller mid-swing");
-        let end = swing_position((0.0, 0.0), (683.0, 0.0), 1.0);
-        assert_eq!(end, (683.0, 0.0, 1.0));
-        let down = swing_position((683.0, 0.0), (683.0, 384.0), 0.5);
-        assert!(down.0 < 683.0, "right edge swings toward the center");
     }
 
     #[test]

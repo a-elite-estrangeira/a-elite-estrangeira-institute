@@ -214,7 +214,14 @@ real frameless windows already positioned one in each corner of
 the monitor, like a snapped split, with no title bar, close or
 maximize controls on the split windows, so the owner watches the
 machine operate on all four at once; the overlay stays in front.
-Rotate four, beside split four, walks the four windows clockwise
+Rotate four is the first saved animation. Its movement lives in
+one place, shell animations split rotation: the clockwise corner
+order, the swing arc, the timing and the stop and reset state,
+with its own tests beside it. The event loop only applies the
+declared positions to the real windows, the overlay only carries
+the button, and the next animation enters as a sibling in the
+same animations home instead of growing the event loop. Rotate
+four, beside split four, walks the four windows clockwise
 around the corners, top left to top right to bottom right to
 bottom left and back, one step every six seconds. Each step
 swings inward on an arc with a slight settle, the window
