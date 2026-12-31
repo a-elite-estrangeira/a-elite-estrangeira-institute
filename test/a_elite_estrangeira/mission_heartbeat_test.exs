@@ -244,7 +244,7 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     server = start_heartbeat(runner: runner)
     messages = for _ <- 1..21, do: MissionHeartbeat.tick(server).message
     assert Enum.at(messages, 0) =~ "Path 1, pass 1/10, heading 0 degrees"
-    assert Enum.at(messages, 0) =~ "Specialization station 1/43, lap 1"
+    refute Enum.at(messages, 0) =~ "Specialization station"
     refute Enum.at(messages, 0) =~ "Curve turn"
     assert Enum.at(messages, 0) =~ "Hypothesis for this path: the skeleton organ"
     assert Enum.at(messages, 9) =~ "Path 1, pass 10/10"
@@ -252,7 +252,7 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     assert Enum.at(messages, 10) =~ "the filesystem_watch organ"
     assert Enum.at(messages, 10) =~ "Curve turn: the previous path completed 10 passes"
     assert Enum.at(messages, 10) =~ "Path 2, pass 1/10, heading 137 degrees"
-    assert Enum.at(messages, 10) =~ "Specialization station 2/43, lap 1"
+    refute Enum.at(messages, 10) =~ "Knowledge:"
     assert Enum.at(messages, 20) =~ "Path 3, pass 1/10, heading 274 degrees"
     assert Enum.all?(messages, &String.ends_with?(&1, "[CONTINUE]."))
     status = MissionHeartbeat.status(server)
@@ -546,8 +546,8 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
     assert List.last(status.notices).kind == "game_played"
     ping = Enum.find(status.batteries, &(&1.name == "ping-pong"))
     assert ping.animated and ping.active and ping.motion == "breathing"
-    assert ping.power > 0 and ping.tier in 1..4
-    assert ping.training_seconds == 2000 * ping.power
+    assert status.synthesizer_clock.position in 1..12
+    assert status.synthesizer_clock.opposite in 1..12
     refute Map.has_key?(ping, :path)
 
     status = MissionHeartbeat.next_game("owner", server)
@@ -571,47 +571,7 @@ defmodule AEliteEstrangeira.MissionHeartbeatTest do
 
     knowledge = Enum.find(status.batteries, &(&1.name == "knowledge-test"))
     ping = Enum.find(status.batteries, &(&1.name == "ping-pong"))
-    assert ping.breeding_order == min(240, div(ping.stats.life, 20))
     assert knowledge.load_order < ping.load_order
-
-    status = MissionHeartbeat.fuse_batteries("ping-pong", "knowledge-test", 3, server)
-    assert status.fusion_chamber.capacity == 2
-    assert status.fusion_chamber.occupied == 2
-    assert status.fusion_chamber.state == "training"
-
-    assert status.fusion_chamber.target_order ==
-             min(240, ping.breeding_order + knowledge.breeding_order + 4)
-
-    assert status.fusion_chamber.powerup_cost == 4
-    assert status.fusion_chamber.training_seconds == 2000 * status.fusion_chamber.target_order
-    assert List.last(status.notices).kind == "fusion_training"
-
-    fused = Enum.find(status.batteries, &(&1.name == "ping-pong-knowledge-test"))
-    assert fused.state == "training"
-    assert fused.motion == "charging"
-    assert fused.excluded_reason == "training"
-    assert fused.power == status.fusion_chamber.target_order
-
-    # Chamber full and excluded engine both refuse a second fusion.
-    assert MissionHeartbeat.fuse_batteries("ping-pong", "mission-heartbeat", server).fusion_chamber.name ==
-             "ping-pong-knowledge-test"
-
-    # Collect before ready refuses; owner speedup declares cost and finishes.
-    assert MissionHeartbeat.collect_fusion("ping-pong-knowledge-test", server).current_game !=
-             "ping-pong-knowledge-test"
-
-    status = MissionHeartbeat.fusion_speedup("ping-pong-knowledge-test", server)
-    assert status.fusion_chamber.state == "ready"
-    assert status.fusion_chamber.speedup_cost > 0
-    assert List.last(status.notices).kind == "fusion_speedup"
-
-    status = MissionHeartbeat.collect_fusion("ping-pong-knowledge-test", server)
-    assert status.current_game == "ping-pong-knowledge-test"
-    assert status.fusion_chamber.occupied == 0
-    assert List.last(status.notices).kind == "game_fused"
-    fused = Enum.find(status.batteries, &(&1.name == status.current_game))
-    assert fused.power > ping.power
-    assert fused.fusion_state == "collected"
 
     status = MissionHeartbeat.remove_battery("knowledge-test-2", server)
     refute Enum.any?(status.batteries, &(&1.name == "knowledge-test-2"))

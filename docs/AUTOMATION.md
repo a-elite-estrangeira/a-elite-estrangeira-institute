@@ -815,29 +815,16 @@ report only. One call seats a game, one call swaps to the next ready
 cartridge, and with auto-rotate on the cartridge swaps itself at the
 last pass of each path. Remove takes a cartridge out of the panel and
 keeps its file for restore; the engine cartridge never removes.
-Create writes a new knowledge-test game and seats it. Fusion is a
-chamber, not an instant sum: exactly two ready objective cartridges
-occupy its capacity of two, one fusion trains at a time, and the
-result is collected only when training is ready or the owner speeds
-it up. Each cartridge carries measured stats; its breeding order is
-its life divided by twenty, capped at 240, and tiers are the order
-bands 1-74, 75-149, 150-219 and 220-240. The target order is the
-parents' orders added, plus only the increment of a powerup level
-the owner chose (levels 1 to 6 cost 1, 2, 4, 8, 15 and 20 and add
-1, 2, 4, 8, 15 and 20), capped at 240. Training time is two
-thousand seconds per target-order point, declared with start and
-ready times; speedup cost is the remaining time in whole hours,
-rounded up. Excluded cartridges never fuse, with the reason
-declared: fault, the engine itself, chained, worker, listed, or
-already training. Fusion is universal, not a cartridge trick: one
-engine owns capacity, powerups, order, tier, training and speedup
-for every kind that carries measured life - cartridge, game,
-definition of any family, belonging part, resident, specialization
-station, surface and goal. Two parents of different kinds fuse by
-the same chamber and the same declared cost; the result keeps the
-family of its own kind, so there is no fusion folder to lose the
-origin in. The engine itself, chained, worker, listed, fault and
-training parents never fuse, whatever their kind. Definitions load
+Create writes a new knowledge-test game and seats it. The
+personality synthesizer clock governs the hour instead of any
+chamber: twelve positions, each with a temperament and the opposite
+that completes it, hour modulo twelve with zero becoming twelve.
+The heartbeat public state carries the current position,
+temperament, opposite and local time, and every piston message
+names the clock line, so time is a declared ingredient of the run
+and never a hidden scale. Cartridges keep their measured stats,
+charge, motion and load order; nothing combines two cartridges
+into a third. Definitions load
 in declared order, duplicates by name are removed keeping the
 first, and load order is part of the machine. The same declared
 shape covers the neighbouring mechanics: removed cartridges restore
@@ -894,3 +881,20 @@ training. Internal pistons cost 0 in / 0 out; only a frontier
 crossing pays, and a crossing that was never captured is declared
 as no reading instead of an invented number. Course stations are
 off in piston reports while the usage objective runs.
+
+## Book tunneling
+
+A book is tunneled in batches of twenty pages by four readers in
+parallel, each batch closing the whole operating cycle before the
+next batch starts: direction declares the question, collection
+reads the twenty pages for real, processing extracts usable
+technique without naming sources, analysis crosses it against the
+document being built, dissemination reports to the owner with the
+measured frontier cost. Before starting, the balance is computed
+from the page count and the text type: pages divided by twenty is
+the batch count, readers divide the rounds, and the cycle target
+is set so pages per cycle stay near ten. A 172-page seminar book
+balances at nine batches, three rounds and twenty cycles; the
+same book at one ring per batch would cost fifty-four cycles for
+the same result. Fewer cycles, same book, less frontier cost, no
+phase skipped.
