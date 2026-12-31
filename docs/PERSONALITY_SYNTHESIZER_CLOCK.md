@@ -1,7 +1,13 @@
 # Personality Synthesizer Clock
 
-The clock governs. The cron is the clock, the personality
-synthesizer is the dial. Time is not altered; time is ridden.
+The clock governs as a parameter, not as a separate organ.
+Every cron carries a synthesizer parameter pointing here:
+table, position by hour, opposite completing, language of
+the clock and governed tone. The content stays in this
+reference; only the reference travels into each cron prompt,
+so each scheduled action does what it already did, and goes
+further in the temperament of the hour. Time is not
+altered; time is ridden.
 Each hour falls on one position of the dial, and the opposite
 position completes it before action. Time is a named
 ingredient in every piston message, beside desire, image,
@@ -41,8 +47,8 @@ hour before action; the same word at the complementary hour
 holds, at the equal hour it bores. The clock executes at
 once: the script looks up the language of the hour and
 generates text before send, the piston hook runs the language
-on every cycle, the hourly cron declares position, opposite
-and language and fires the script, and the operator opens the
+on every cycle, every cron declares position, opposite
+and language through its synthesizer parameter, and the operator opens the
 surface, starts the UIA through the emergency and prints the
 launched browsers.
 

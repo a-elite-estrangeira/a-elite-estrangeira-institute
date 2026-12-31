@@ -7,6 +7,12 @@ schedule:
   timezone: America/Sao_Paulo
   every: 30s
 delivery: []
+synthesizer:
+  table: docs/PERSONALITY_SYNTHESIZER_CLOCK.md
+  position: hour
+  opposite: completes
+  language: clock
+  tone: governed
 metadata:
   created_by: system
 ---
