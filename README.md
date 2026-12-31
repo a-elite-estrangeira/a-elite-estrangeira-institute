@@ -21,6 +21,18 @@ The public rooms of the institute:
 - [Wiki](https://github.com/kaua-silbershlach-parodes/a-elite-estrangeira-institute/wiki)
 - [Discussions](https://github.com/kaua-silbershlach-parodes/a-elite-estrangeira-institute/discussions)
 
+## The clock
+
+The [Personality Synthesizer Clock](docs/PERSONALITY_SYNTHESIZER_CLOCK.md)
+governs the heartbeat. At 23:00 the dial reads position 11:
+authoritarian stereotype, exceeded only by twelve, completed
+by its opposite 5, practical, constant, dependent, flexible.
+The tone the hour asks for is authoritarian and direct,
+governed by the practical constancy of the opposite: short
+command, no counterproductive pride, honored closing. Time
+is a named ingredient, and the opposite completes the
+temperament of the hour before action.
+
 ## Measured
 
 Snapshot measured 2026-12-30, not estimated. The heartbeat
